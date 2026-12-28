@@ -46,15 +46,17 @@ uniform sampler2D uDetail;
 const vec4 D_MASK[10] = vec4[10](vec4(0.), vec4(1.,0.,0.,0.), vec4(0.,1.,0.,0.), vec4(0.,0.,1.,0.), vec4(0.,0.,1.,0.), vec4(0.,0.,.3,.7), vec4(0.,0.,1.,0.), vec4(0.,0.,.25,.75), vec4(0.), vec4(1.,0.,0.,0.));
 const float D_TILE[10] = float[10](1., .95, .9, .55, .8, .5, 1.6, .5, 1., .45);
 const vec4 D_AMP[10] = vec4[10](vec4(0.,0.,0.,.10), vec4(.009,.20,.2,.26), vec4(.020,.36,.3,.20), vec4(.010,.22,.5,.30), vec4(.010,.10,.4,.12), vec4(.0,.10,.55,.22), vec4(.012,.12,.4,.10), vec4(.006,.75,.5,.55), vec4(0.,0.,0.,0.), vec4(.022,.40,.2,.16));
-/** Box-projected detail. Returns height in x and broad mottling in y. */
+float dSide = 0.; // which side of the box a fragment uses; no slope is taken where neighbours differ
+vec2 side(vec3 v, float s, int m) { return m == 7 ? (s > 1.5 ? v.zx : v.zy) * vec2(.12, 1.) : s < .5 ? v.zy : s > 1.5 ? v.xz : v.xy; } // wood: grain runs along the barrel
+/** Box-projected detail. Returns height in x and broad mottling in y. Explicit gradients keep the seams of the box invisible. */
 vec2 detail(vec3 p, vec3 n, int m) {
-  vec3 a = abs(n); vec2 uv = a.x > a.y && a.x > a.z ? p.zy : a.y > a.z ? p.xz : p.xy;
-  if (m == 7) uv = a.y > a.x ? p.zx * vec2(.12, 1.) : p.zy * vec2(.12, 1.); // grain runs along the barrel
-  return vec2(dot(texture(uDetail, uv * D_TILE[m]), D_MASK[m]), texture(uDetail, uv * vec2(.030, .055) + .37).a);
+  vec3 a = abs(n), dx = dFdx(p), dy = dFdy(p); dSide = m == 7 ? (a.y > a.x ? 2. : 0.) : a.x > a.y && a.x > a.z ? 0. : a.y > a.z ? 2. : 1.;
+  vec2 uv = side(p, dSide, m), gx = side(dx, dSide, m), gy = side(dy, dSide, m), broad = vec2(.030, .055); float k = D_TILE[m];
+  return vec2(dot(textureGrad(uDetail, uv * k, gx * k, gy * k), D_MASK[m]), textureGrad(uDetail, uv * broad + .37, gx * broad, gy * broad).a);
 }
 /** Tilts the normal by a height field using screen derivatives. */
 vec3 bump(vec3 N, vec3 p, float h) {
   vec3 dx = dFdx(p), dy = dFdy(p), r1 = cross(dy, N), r2 = cross(N, dx); float det = dot(dx, r1);
-  vec2 g = vec2(dFdx(h), dFdy(h)); g *= step(max(abs(g.x), abs(g.y)), 1.3 * max(length(dx), length(dy))); // no spike where the projection axis changes
+  vec2 g = vec2(dFdx(h), dFdy(h)) * step(fwidth(dSide), .1); g *= step(max(abs(g.x), abs(g.y)), 1.3 * max(length(dx), length(dy))); // no spike where the projection axis changes
   return normalize(abs(det) * N - sign(det) * (g.x * r1 + g.y * r2));
 }`;
