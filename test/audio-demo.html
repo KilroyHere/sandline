@@ -1,0 +1,31 @@
+<!doctype html><meta charset="utf-8"><title>Sandline audio demo</title>
+<style>body{font:15px/1.5 system-ui;margin:24px auto;max-width:860px;padding:0 16px;background:#1d1f22;color:#ddd}h2{font-size:16px;margin:22px 0 6px;color:#e8c98a}button{font:inherit;margin:0 6px 6px 0;padding:6px 12px;background:#33373d;color:#eee;border:1px solid #555;border-radius:4px;cursor:pointer}button:hover{background:#454b53}label{margin-right:18px}p{margin:4px 0 8px;color:#aaa}</style>
+<h1 style="font-size:20px">Sandline audio demo</h1>
+<p>Serve the repository root and open /test/audio-demo.html. Every button plays through the game's own mixer. Headphones, please.</p>
+<div><label>Distance <input id="d" type="range" min="40" max="3800" value="250"> <span id="dv"></span></label>
+<label><input id="w" type="checkbox"> behind a wall</label><label><input id="h" type="checkbox"> covered hall</label>
+<label>Player <select id="p"></select></label><label>Volume <input id="v" type="range" min="0" max="100" value="80"></label></div>
+<div id="out"></div><p id="s"></p>
+<script type="module">
+import { createAudio, voiceRate } from '../public/js/audio.js';
+const A = createAudio(), $ = id => document.getElementById(id), D = () => +$('d').value, me = () => $('p').value, GUN = ['AK-47', 'M4', 'AWP', 'MP9', 'Deagle', 'USP'], FLOORS = [0, 4, 8, 7]; // sand, stone, wood, metal
+for (let i = 0; i < 9; i++) { const o = document.createElement('option'); o.value = 'b' + i; o.textContent = `b${i} (voice x${voiceRate('b' + i).toFixed(2)})`; $('p').append(o); }
+A.listener(0, 64, 0, 0, 0); A.setOccluder(() => $('w').checked ? .75 : 0);
+const wall = k => $('w').checked ? .75 * k : 0, at = () => [D() * .5, 50, -D() * .866], later = (ms, f) => setTimeout(f, ms), one = (n, gain = 1) => A.play(n, { x: at()[0], y: 50, z: at()[2], gain });
+let floor = 0;
+const run = (n, gap, loud = true) => { for (let i = 0; i < n; i++) later(i * gap, () => A.step(FLOORS[floor], at()[0], 0, at()[2], false, loud, wall(1))); };
+const G = {
+  'Voices (new)': { 'Hurt': () => A.pain(me(), 30, ...at()), 'Death': () => A.die(me(), false, ...at()), 'Death by head shot (thud only)': () => A.die(me(), true, ...at()),
+    'Rifle hit, then cry': () => { A.shot(0, 0, 60, 0, true); one('flesh', .8); A.pain(me(), 30, ...at()); }, 'Sprayed down: 5 hits, death': () => { for (let i = 0; i < 5; i++) later(i * 100, () => { A.shot(0, 0, 60, 0, true); one('flesh', .8); i < 4 ? A.pain(me(), 27, ...at()) : A.die(me(), false, ...at()); }); },
+    'Grenade among five': () => { one('explosion'); for (let i = 0; i < 5; i++) A.pain('b' + i, 40, ...at()); } },
+  'Gear and movement': { 'Gear rustle alone (new)': () => one('gear'), 'Someone runs (steps + gear)': () => run(8, 340), 'You run': () => { for (let i = 0; i < 8; i++) later(i * 340, () => A.step(FLOORS[floor], 0, 0, 0, true)); }, 'Landing': () => A.land(at()[0], 0, at()[2], false, 400), 'Jump': () => A.jump(at()[0], 0, at()[2], false), 'Next floor': () => { floor = (floor + 1) % 4; run(2, 340); } },
+  'Gunfire at the chosen distance': Object.fromEntries(GUN.map((n, w) => [n, () => A.shot(w, ...at(), false, wall(.55))])),
+  'Distant report alone (new)': Object.fromEntries(GUN.slice(0, 5).map((n, w) => [n, () => one('far' + w)])),
+  'An enemy handles his gun': { 'Reload (AK, whole)': () => { one('magout', .7); later(1440, () => one('magin', .7)); later(2060, () => one('bolt', .7)); }, 'Draw': () => one('draw', .6), 'Scope': () => one('scope', .8) },
+};
+for (const h in G) { const t = document.createElement('h2'); t.textContent = h; $('out').append(t); for (const n in G[h]) { const b = document.createElement('button'); b.textContent = n; b.onclick = () => { A.unlock(); G[h][n](); }; $('out').append(b); } }
+const show = () => { $('dv').textContent = `${D()} in (${(D() * .0254).toFixed(0)} m)`; }; show(); $('d').oninput = show;
+$('h').onchange = () => A.setSpace($('h').checked ? 1 : 0); $('v').oninput = () => A.setVolume($('v').value / 100);
+setInterval(() => { const s = A.stats; $('s').textContent = `${s.ready} of ${s.total} sounds ready, synthesis ${s.synthMs.toFixed(0)} ms, longest slice ${s.maxSliceMs.toFixed(1)} ms, ${s.voices} voices playing`; }, 250);
+window.demo = { A, G };
+</script>
