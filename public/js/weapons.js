@@ -27,20 +27,20 @@ export class Arsenal {
   // on: { fire(w, yawOff, pitchOff), melee(heavy), nade(), dry(), reload(w, sec), draw(w), scope(level) }
   constructor(on, rng = Math.random) { this.on = on; this.rng = rng; this.mag = new Int16Array(10); this.res = new Int16Array(10); this.slots = [0, 5, 6, 7, 8, 9]; this.endless = false; this.give(0, 5); } // endless: magazines still run dry, the pouch does not
 
-  give(primary, secondary) {
+  give(primary, secondary, nades = 7) { // primary -1: none yet. nades: one bit each for 7, 8, 9
     this.slots[0] = primary; this.slots[1] = secondary; this.mag.fill(0); this.res.fill(0);
-    for (const w of [primary, secondary]) { this.mag[w] = WEAPONS[w].mag; this.res[w] = WEAPONS[w].reserve; }
-    this.mag[7] = this.mag[8] = this.mag[9] = 1; this.cur = primary; this.last = secondary; this.next = 0; this.reloading = 0; this.reloadTotal = 1;
+    for (const w of [primary, secondary]) if (w >= 0) { this.mag[w] = WEAPONS[w].mag; this.res[w] = WEAPONS[w].reserve; }
+    this.mag[7] = nades & 1; this.mag[8] = nades >> 1 & 1; this.mag[9] = nades >> 2 & 1; if (primary < 0) primary = secondary; this.cur = primary; this.last = secondary; this.next = 0; this.reloading = 0; this.reloadTotal = 1;
     this.idx = 0; this.since = 9; this.bloom = 0; this.scope = 0; this.rescope = 0; this.held = false; this.held2 = false; this.throwing = 0;
     this.viewP = 0; this.viewY = 0; this.drawn = 0; this.sway = 1; // sign of the last sideways kick for semi-autos
     this.next = WEAPONS[primary].draw * .5;
   }
   get def() { return WEAPONS[this.cur]; }
   get maxSpeed() { return this.scope ? 110 : this.def.speed; }
-  refill() { for (const w of [this.slots[0], this.slots[1]]) this.res[w] = WEAPONS[w].reserve; }
+  refill() { for (const w of [this.slots[0], this.slots[1]]) if (w >= 0) this.res[w] = WEAPONS[w].reserve; }
 
   select(w) {
-    if (w === this.cur || !this.slots.includes(w) || this.throwing) return;
+    if (!(w >= 0) || w === this.cur || !this.slots.includes(w) || this.throwing) return;
     if (w > 6 && !this.mag[w]) return;
     this.last = this.cur; this.cur = w; this.cancel(); this.idx = 0; this.bloom = 0; this.next = WEAPONS[w].draw; this.on.draw(w);
   }
@@ -71,7 +71,7 @@ export class Arsenal {
     if (this.reloading > 0 && (this.reloading -= dt) <= 0) {
       this.reloading = 0; const w = this.cur, n = Math.min(d.mag - this.mag[w], this.res[w]); this.mag[w] += n; if (!this.endless) this.res[w] -= n;
     }
-    if (this.throwing > 0 && (this.throwing -= dt) <= 0) { this.throwing = 0; this.on.nade(this.cur); this.mag[this.cur] = 0; const l = this.last > 6 ? this.slots[0] : this.last; this.select(l); this.last = this.slots[1]; }
+    if (this.throwing > 0 && (this.throwing -= dt) <= 0) { this.throwing = 0; this.on.nade(this.cur); this.mag[this.cur] = 0; const l = this.last > 6 ? this.slots[0] < 0 ? this.slots[1] : this.slots[0] : this.last; this.select(l); this.last = this.slots[1]; }
     const cycle = 60 / d.rpm;
     if (this.since > cycle * 1.25) this.idx = Math.max(0, this.idx - Math.max(9, this.idx * 5.5) * dt);
     this.bloom *= Math.exp(-dt * 5);
@@ -91,7 +91,7 @@ export class Arsenal {
     if (this.mag[this.cur]) { if (cmd.fire && (d.auto || press) && this.next <= 0 && !this.reloading) this.shoot(body, cycle); }
     else if (!this.reloading && this.next <= 0) { // an empty gun reloads by itself, also while the trigger is still held
       const other = this.cur === this.slots[0] ? this.slots[1] : this.slots[0]; if (press) this.on.dry();
-      if (this.res[this.cur]) { if (press || this.next < -.12) this.startReload(); } else if (press && this.mag[other] + this.res[other] > 0) this.select(other);
+      if (this.res[this.cur]) { if (press || this.next < -.12) this.startReload(); } else if (press && other >= 0 && this.mag[other] + this.res[other] > 0) this.select(other);
     }
     this.held = !!cmd.fire;
   }

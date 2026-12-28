@@ -1,6 +1,6 @@
 # Sandline
 
-A first-person shooter that runs in the browser: Source-style movement, spray patterns, ten weapons, rigid-body physics, bots and online multiplayer. Modes: free for all, team deathmatch and round-based elimination.
+A first-person shooter that runs in the browser: Source-style movement, spray patterns, ten weapons, rigid-body physics, bots and online multiplayer. Modes: free for all, team deathmatch, round-based elimination and bomb defusal with money and a buy menu (B to buy, hold E to plant or defuse).
 
 ## Play with friends
 

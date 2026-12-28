@@ -12,7 +12,7 @@ import { Game } from './game.js';
 const A = createAudio(); let R, game, net, input, view, world, state = 'loading', busy = false;
 const ui = createUI({
   onPlay: play, onResume: () => { A.unlock(); input.lock(); }, onLeave: leave, onLoadout: l => { game?.setLoadout({ ...l }); if (state === 'game') { ui.loadout(false); relock(); } },
-  onSettings: apply, onChat: s => { game?.chat(s); if (state === 'game' && !input.locked) relock(); }, onHover: () => A.play('hover'), onClick: () => { A.unlock(); A.play('click'); },
+  onBuy: item => { const no = game?.bomb.request(item); A.play(no ? 'dry' : 'magin'); }, onSettings: apply, onChat: s => { game?.chat(s); if (state === 'game' && !input.locked) relock(); }, onHover: () => A.play('hover'), onClick: () => { A.unlock(); A.play('click'); },
 });
 function apply(s) { A.setVolume(s.volume); if (!R) return; R.setQuality(s.quality); R.setFov(game.me ? game.fov() : 62); }
 
@@ -53,7 +53,7 @@ async function play(o) {
   if (busy) return; busy = true; A.unlock(); input.lock(); ui.setStatus('Joining match'); await Promise.race([ready, new Promise(r => setTimeout(r, 12000))]); // never load physics during a fight
  
   const online = o.mode !== 'practice' && net.kind !== 'offline'; let code = (o.code || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12);
-  if (o.mode === 'quick') code = { tdm: 'publicteam', elim: 'publicelim' }[o.gameMode] || 'public';
+  if (o.mode === 'quick') code = { tdm: 'publicteam', elim: 'publicelim', bomb: 'publicbomb' }[o.gameMode] || 'public';
   code ||= 'public'; let r;
   for (let i = 1; i < 6; i++) { // quick play rolls over to the next public match when one is full
     r = await game.start({ net: online ? net : null, code: i > 1 ? code + i : code, name: o.name, gameMode: o.gameMode, bots: o.bots, difficulty: o.difficulty, loadout: { ...ui.settings.loadout } }).catch(e => { console.error(e); return 'error'; });
@@ -72,7 +72,7 @@ let choosing = false; // loadout picker is open, so losing the pointer lock is n
 function key(k) {
   const me = game.me, g = me?.gun; if (!g || state !== 'game') return;
   if (/^Digit[1-6]$/.test(k)) g.select(g.slots[+k[5] - 1]); else if (k === 'KeyG') { const n = [7, 8, 9], i = n.indexOf(g.cur); for (let j = 1; j < 4; j++) if (g.mag[n[(i + j) % 3]]) { g.select(n[(i + j) % 3]); break; } } else if (k === 'KeyQ') g.select(g.last); else if (k === 'KeyR') me.cmd.reload = true;
-  else if (k === 'KeyF') { if (!g.reloading && !g.scope) view.inspect(); } else if (k === 'KeyB') { choosing = true; ui.loadout(true); input.unlock(); }
+  else if (k === 'KeyF') { if (!g.reloading && !g.scope) view.inspect(); } else if (k === 'KeyB') { if (game.match.mode === 3 && !game.bomb.open()) return; choosing = true; ui.loadout(true); input.unlock(); }
   else if (k === 'KeyT' || k === 'Enter') { input.clear(); ui.openChat(); }
 }
 function readInput(dt) {
@@ -81,8 +81,8 @@ function readInput(dt) {
   if (!me.alive && game.spec && input.fire && !clicked) game.spec = game.nextSpec(game.spec); clicked = input.fire;
   if (me.alive) { me.yaw -= dx; if (Math.abs(me.yaw) > 1e3) me.yaw %= 2 * Math.PI; me.pitch = Math.max(-1.553, Math.min(1.553, me.pitch + (s.invertY ? dy : -dy))); }
   const c = me.cmd, off = ui.isTyping(); c.f = off ? 0 : (input.down('KeyW', 'ArrowUp') ? 1 : 0) - (input.down('KeyS', 'ArrowDown') ? 1 : 0); c.s = off ? 0 : (input.down('KeyD', 'ArrowRight') ? 1 : 0) - (input.down('KeyA', 'ArrowLeft') ? 1 : 0);
-  c.jump = !off && input.down('Space'); c.duck = input.down('KeyC', 'ControlLeft', 'ControlRight'); c.walk = input.down('ShiftLeft', 'ShiftRight'); c.autoHop = s.autoHop; c.fire = input.fire || input.down('KeyV'); c.fire2 = input.fire2;
-  if (input.wheel) { const i = g.slots.indexOf(g.cur); let n = i; do n = (n + (input.wheel > 0 ? 1 : 5)) % 6; while (g.slots[n] > 6 && !g.mag[g.slots[n]]); g.select(g.slots[n]); input.wheel = 0; }
+  c.jump = !off && input.down('Space'); c.duck = input.down('KeyC', 'ControlLeft', 'ControlRight'); c.walk = input.down('ShiftLeft', 'ShiftRight'); c.autoHop = s.autoHop; c.fire = input.fire || input.down('KeyV'); c.fire2 = input.fire2; c.use = !off && input.down('KeyE');
+  if (input.wheel) { const i = g.slots.indexOf(g.cur); let n = i; do n = (n + (input.wheel > 0 ? 1 : 5)) % 6; while (g.slots[n] < 0 || g.slots[n] > 6 && !g.mag[g.slots[n]]); g.select(g.slots[n]); input.wheel = 0; }
 }
 
 const vm = { speed: 0, forward: 0, side: 0, ground: true, vy: 0, lookDX: 0, lookDY: 0, duck: 0, reloading: false, scoped: false, recoilP: 0, recoilY: 0, ammo: 1 };
@@ -106,9 +106,9 @@ function loop(t) {
   game.sim?.cull(cam); R.render(dt, state !== 'game' || !game.me?.alive || game.frozen(), gap);
 }
 function drawHud(t, me, g) {
-  const m = game.match, d = g.def, s = game.scores(); hud.hp = me.hp; hud.armor = Math.round(me.armor); hud.ammo = g.mag[g.cur]; hud.reserve = g.res[g.cur]; hud.weapon = g.cur; hud.slots = g.slots; hud.nades = g.mag[g.cur]; hud.counts = g.mag; hud.mode = m.mode; hud.round = m.round; hud.freeze = m.mode === 2 && m.rs === 0 ? m.left : 0; hud.aliveA = game.alive(1); hud.aliveB = game.alive(2); hud.spectating = !me.alive && game.spec ? game.spec.name : ''; hud.blind = Math.min(1, me.blind / 1.4); hud.names = game.nameTags(R.camera, innerWidth, innerHeight); hud.time = m.left; hud.scoreA = s[0]; hud.scoreB = s[1]; hud.team = me.team; hud.teamMode = !!m.mode; if (t > paceAt) { paceAt = t + 1000; const q = R.pace; hud.pace = ` of ${Math.round(1 / q.refresh / q.every)}, ${Math.round((q.late || 0) * 100)}% late, detail ${R.stats.scale.toFixed(2)}`; } hud.limit = m.limit;
-  hud.fps = R.stats.fps; hud.ping = game.net?.ping ?? 0; hud.spread = Math.tan(g.spread(me.body) * Math.PI / 180) / Math.tan(R.camera.fov * Math.PI / 360) * innerHeight / 2; hud.scoped = g.scope > 0; hud.alive = me.alive; hud.protect = me.protect; hud.reloadFrac = g.reloading ? 1 - g.reloading / d.reload : 0; ui.hud(hud);
-  if (t > radarAt) { radarAt = t + 50; if (ui.settings.minimap) ui.drawRadar(me.x, me.z, me.yaw, game.radarDots()); const tab = state === 'game' && input.down('Tab') || m.phase === 1; if (tab) { ui.scoreboard(true, game.rows(), { teamMode: !!m.mode }); } else if (game.tab) ui.scoreboard(false, []); game.tab = tab; }
+  const m = game.match, d = g.def, s = game.scores(); hud.hp = me.hp; hud.armor = Math.round(me.armor); hud.ammo = g.mag[g.cur]; hud.reserve = g.res[g.cur]; hud.weapon = g.cur; hud.slots = g.slots; hud.nades = g.mag[g.cur]; hud.counts = g.mag; hud.mode = m.mode; hud.round = m.round; hud.freeze = (m.mode === 2 || m.mode === 3 && !m.phase) && m.rs === 0 ? m.left : 0; hud.aliveA = game.alive(1); hud.aliveB = game.alive(2); hud.spectating = !me.alive && game.spec ? game.spec.name : ''; hud.blind = Math.min(1, me.blind / 1.4); hud.names = game.nameTags(R.camera, innerWidth, innerHeight); hud.time = m.left; hud.scoreA = s[0]; hud.scoreB = s[1]; hud.team = me.team; hud.teamMode = !!m.mode; if (t > paceAt) { paceAt = t + 1000; const q = R.pace; hud.pace = ` of ${Math.round(1 / q.refresh / q.every)}, ${Math.round((q.late || 0) * 100)}% late, detail ${R.stats.scale.toFixed(2)}`; } hud.limit = m.limit;
+  hud.fps = R.stats.fps; hud.ping = game.net?.ping ?? 0; hud.spread = Math.tan(g.spread(me.body) * Math.PI / 180) / Math.tan(R.camera.fov * Math.PI / 360) * innerHeight / 2; hud.scoped = g.scope > 0; hud.alive = me.alive; hud.protect = me.protect; hud.reloadFrac = g.reloading ? 1 - g.reloading / d.reload : 0; if (m.mode === 3) game.bomb.hud(hud, R.camera, innerWidth, innerHeight); ui.hud(hud);
+  if (t > radarAt) { radarAt = t + 50; if (ui.settings.minimap) ui.drawRadar(me.x, me.z, me.yaw, game.radarDots(), m.mode === 3 ? game.bomb.spots : null); const tab = state === 'game' && input.down('Tab') || m.phase === 1; if (tab) { ui.scoreboard(true, game.rows(), { teamMode: !!m.mode }); } else if (game.tab) ui.scoreboard(false, []); game.tab = tab; }
 }
 // Runs off a worker-backed timer, so a background tab still reports itself instead of freezing for everyone else.
 let sentAt = 0;

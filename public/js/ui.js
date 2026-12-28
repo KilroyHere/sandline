@@ -3,6 +3,7 @@
 import { buildMap, BOUNDS } from './map.js';
 import { WEAPONS } from './weapons.js';
 import { installSprite, weaponIcon, setWeaponIcon, iconHTML, wordmarkHTML } from './icons.js';
+import { createBombUI } from './bombui.js';
 
 const GUNS = WEAPONS.map(d => d.name), LOW_AMMO = WEAPONS.map(d => d.mag > 1 ? Math.ceil(d.mag * .26) : -1);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -15,6 +16,7 @@ const MODES = { // label, one line under the picker
   ffa: ['Free for all', 'Everyone against everyone. Respawn and keep going.'],
   tdm: ['Team deathmatch', 'Blue against orange. Every kill counts for your team.'],
   elim: ['Elimination', 'One life per round. First team to win 7 rounds.'],
+  bomb: ['Bomb defusal', 'Plant the bomb or stop it. Earn money, buy guns, swap sides after six rounds.'],
 }, MODE_IDS = Object.keys(MODES), NONE = [], SLOTS = 6, TAGS = 8;
 const COLORS = ['#3dffb0', '#ffffff', '#ffe53d', '#4fd8ff', '#ff5cc8', '#ff4b1e'];
 const NAMES = ['Rook', 'Marlow', 'Vesper', 'Tamsin', 'Osprey', 'Calder', 'Juniper', 'Bram', 'Sable', 'Wren', 'Dov', 'Isolde'];
@@ -149,7 +151,7 @@ ${panel('settings', 'Settings', `
   ${slider('crosshair.size', 'Length', 0, 20, 1)}${slider('crosshair.gap', 'Gap', 0, 16, 1)}${slider('crosshair.thick', 'Thickness', 1, 6, 1)}
   ${toggle('crosshair.dot', 'Centre dot')}${toggle('crosshair.dynamic', 'Opens up when you move or fire')}
   <h3>Game</h3>${toggle('autoHop', 'Hold Space to keep hopping')}${toggle('hitMarks', 'Hit markers and kill messages')}${toggle('minimap', 'Show radar')}${toggle('showFps', 'Show frame rate and ping')}`)}
-${panel('controls', 'Controls', `<dl class="keys">${key('Move', 'W', 'A', 'S', 'D')}${key('Aim', 'Mouse')}${key('Fire', 'Left click')}${key('Scope or stab', 'Right click')}${key('Jump', 'Space')}${key('Crouch', 'C', 'Ctrl')}${key('Walk quietly', 'Shift')}${key('Reload', 'R')}${key('Weapons', '1-3', 'Wheel')}${key('Last weapon', 'Q')}${key('HE grenade', '4')}${key('Flashbang', '5')}${key('Smoke', '6')}${key('Next grenade', 'G')}${key('Inspect', 'F')}${key('Loadout', 'B')}${key('Scores', 'Tab')}${key('Chat', 'T')}${key('Menu', 'Esc')}</dl>
+${panel('controls', 'Controls', `<dl class="keys">${key('Move', 'W', 'A', 'S', 'D')}${key('Aim', 'Mouse')}${key('Fire', 'Left click')}${key('Scope or stab', 'Right click')}${key('Jump', 'Space')}${key('Crouch', 'C', 'Ctrl')}${key('Walk quietly', 'Shift')}${key('Reload', 'R')}${key('Weapons', '1-3', 'Wheel')}${key('Last weapon', 'Q')}${key('HE grenade', '4')}${key('Flashbang', '5')}${key('Smoke', '6')}${key('Next grenade', 'G')}${key('Inspect', 'F')}${key('Plant or defuse', 'E')}${key('Loadout or buy', 'B')}${key('Scores', 'Tab')}${key('Chat', 'T')}${key('Menu', 'Esc')}</dl>
   <p class="tip">A mouse is best. On a trackpad, hold <kbd>V</kbd> to fire while you aim.</p>`)}
 <section id="load" role="dialog" aria-label="Loadout" hidden><header><h2>Loadout</h2><p>Press a number to pick, <kbd>B</kbd> to close</p></header><div class="grid">${[0, 1, 2, 3].map(w => gunCard(w, w + 1)).join('')}</div><div class="grid two">${[4, 5].map(w => gunCard(w, w + 1)).join('')}</div></section>
 <div id="stat" role="status" hidden></div>`;
@@ -229,7 +231,7 @@ export function createUI(handlers = {}) {
   };
   root.addEventListener('click', e => {
     const b = e.target.closest('button');
-    if (!b) { if (screen === 'paused' && e.target.closest('#pause') && !e.target.closest('.rail')) { if (loadEl.hidden) { closePanel(); H.onResume?.(); } else api.loadout(false); } return; }
+    if (!b) { if (screen === 'paused' && e.target.closest('#pause') && !e.target.closest('.rail')) { if (!api.loadoutOpen) { closePanel(); H.onResume?.(); } else api.loadout(false); } return; }
     const d = b.dataset; if (!d.gun) H.onClick?.();
     if (d.act) act[d.act](b); else if (d.panel) showPanel(d.panel, b); else if (d.gun) pick(+d.gun); else if (d.tog) { put(d.tog, !get(d.tog)); changed(); }
     else if (d.col) { S.crosshair.color = d.col; changed(); } else if (d.join) play('join', d.join);
@@ -255,6 +257,8 @@ export function createUI(handlers = {}) {
     if (n >= 1 && n <= 6) pick(n - 1); else if (e.code === 'KeyB' || e.key === 'Escape') { if (!e.repeat) api.loadout(false); } else return;
     e.preventDefault(); e.stopImmediatePropagation();
   }, true);
+
+  const bomb = createBombUI(root, H);
 
   // ---------- chat ----------
   const chat = $('#chat'), chatIn = $('#chat input'), chatUl = $('#chat ul'); let chatOpen = false, chatOpening = false;
@@ -336,6 +340,7 @@ export function createUI(handlers = {}) {
   };
   const sizeRadar = () => { const px = Math.round(12 * parseFloat(getComputedStyle(doc.documentElement).fontSize) * Math.min(2, devicePixelRatio || 1)); if (px !== rpx) { rpx = px; radar.width = radar.height = px; } };
   addEventListener('resize', sizeRadar);
+  const LETTERS = '"Sofia Sans Extra Condensed", "Avenir Next Condensed", "Arial Narrow", sans-serif';
   const DOT = ['#ff4b1e', '#66c1f0', '#ffae42'];
 
   // ---------- scoreboard ----------
@@ -409,16 +414,16 @@ export function createUI(handlers = {}) {
       const t = Math.max(0, Math.ceil(h.time)); if (t !== L.t) { L.t = t; const s = t % 60; tT.textContent = (t / 60 | 0) + (s < 10 ? ':0' : ':') + s; const e = t <= 10; if (e !== L.end) { L.end = e; tBox.classList.toggle('end', e); } }
       if (h.scoreA !== L.a) aT.textContent = L.a = h.scoreA; if (h.scoreB !== L.b) bT.textContent = L.b = h.scoreB;
       const mode = h.mode ?? (h.teamMode ? 1 : 0);
-      if (mode !== L.mode) { L.mode = mode; L.team = mode > 0; L.limit = L.na = L.nb = -1; hudEl.classList.toggle('tdm', L.team); hudEl.classList.toggle('elim', mode === 2); aL.textContent = L.team ? 'Blue' : 'You'; bL.textContent = L.team ? 'Orange' : 'Best'; }
-      if (h.limit !== L.limit || h.round !== L.round) { L.limit = h.limit; L.round = h.round; lim.textContent = mode === 2 ? h.round ? 'Round ' + h.round : 'First to ' + (h.limit || 7) : h.limit ? 'First to ' + h.limit : ''; }
-      if (mode === 2) { const na = h.aliveA | 0, nb = h.aliveB | 0; if (na !== L.na) { L.na = na; aN.textContent = na + ' alive'; } if (nb !== L.nb) { L.nb = nb; bN.textContent = nb + ' alive'; } }
+      if (mode !== L.mode) { L.mode = mode; L.team = mode > 0; L.limit = L.na = L.nb = -1; if (mode !== 3) bomb.off(); $('#pause [data-act=loadout]').hidden = mode === 3; hudEl.classList.toggle('tdm', L.team); hudEl.classList.toggle('elim', mode >= 2); aL.textContent = L.team ? 'Blue' : 'You'; bL.textContent = L.team ? 'Orange' : 'Best'; }
+      if (h.limit !== L.limit || h.round !== L.round) { L.limit = h.limit; L.round = h.round; lim.textContent = mode >= 2 ? h.round ? 'Round ' + h.round : 'First to ' + (h.limit || 7) : h.limit ? 'First to ' + h.limit : ''; }
+      if (mode >= 2) { const na = h.aliveA | 0, nb = h.aliveB | 0; if (na !== L.na) { L.na = na; aN.textContent = na + ' alive'; } if (nb !== L.nb) { L.nb = nb; bN.textContent = nb + ' alive'; } }
       const fz = h.freeze > 0 ? Math.ceil(h.freeze) : 0;
       if (fz !== L.freeze) { if (!fz !== !L.freeze) frz.hidden = !fz; L.freeze = fz; if (fz) { text(frzT, h.round ? `Round ${h.round} starts in` : 'Round starts in'); frzN.textContent = fz; } }
       const sp = h.spectating || ''; if (sp !== L.spec) { L.spec = sp; spec.hidden = !sp; if (sp) text(specN, sp); }
       const out = !h.alive; if (out !== L.out) { L.out = out; hudEl.classList.toggle('out', out); }
       const bl = h.blind > 0 ? Math.round((1 - (1 - Math.min(1, h.blind)) ** 2) * 100) / 100 : 0; // holds near white, then clears smoothly
       if (bl !== L.blind) { if (!bl !== !L.blind) blind.hidden = !bl; L.blind = bl; blind.style.opacity = bl; }
-      paintTags(h.names || NONE, h.team);
+      paintTags(h.names || NONE, h.team); if (mode === 3) bomb.paint(h);
 
       const sc = !!h.scoped && !!h.alive && w === 2; if (sc !== L.scope) { L.scope = sc; scope.hidden = !sc; }
       const x = !!h.alive && w !== 2; if (x !== L.xh) { L.xh = x; xh.el.style.display = x ? '' : 'none'; }
@@ -446,7 +451,7 @@ export function createUI(handlers = {}) {
       const was = !scEl.hidden, now = performance.now(); if (!visible) { if (was) scEl.hidden = true; return; }
       if (was && now - scAt < 100) return; scAt = now; scEl.hidden = false;
       const i = typeof info === 'string' ? { title: info } : info || {}, team = i.teamMode ?? L.team;
-      text(scEl.querySelector('h2'), i.title || MODES[L.mode === 2 ? 'elim' : team ? 'tdm' : 'ffa'][0]);
+      text(scEl.querySelector('h2'), i.title || MODES[L.mode === 3 ? 'bomb' : L.mode === 2 ? 'elim' : team ? 'tdm' : 'ffa'][0]);
       text(scEl.querySelector('header span'), i.sub || (matchCode ? 'Invite code ' + matchCode : ''));
       scEl.classList.toggle('ffa', !team);
       if (list) { order.length = 0; for (const r of list) order.push(r); order.sort(byKills); }
@@ -471,10 +476,10 @@ export function createUI(handlers = {}) {
       li.append(String(msg)); chatUl.appendChild(li); clearTimeout(li._t); li._t = setTimeout(() => li.classList.add('old'), 9000);
     },
     openChat() { if (chatOpen || screen !== 'game') return; chatOpen = true; chat.classList.add('open'); chatIn.value = ''; chatIn.focus({ preventScroll: true }); chatOpening = true; }, // the T that opened it must not be typed
-    loadout(open = loadEl.hidden) { loadEl.hidden = !open; },
-    get loadoutOpen() { return !loadEl.hidden; },
+    loadout(open = !api.loadoutOpen) { if (L.mode === 3 && screen !== 'menu') { loadEl.hidden = true; bomb.open(open && screen === 'game'); } else { loadEl.hidden = !open; bomb.open(false); } },
+    get loadoutOpen() { return !loadEl.hidden || bomb.isOpen; },
     isTyping,
-    drawRadar(px, pz, yaw, dots) {
+    drawRadar(px, pz, yaw, dots, marks) { // marks: site letters and the bomb, {x, z, label, on}
       if (!S.minimap || screen !== 'game') return; if (!rpx) sizeRadar(); mapImg ||= buildRadar();
       const R = rpx / 2, k = R / RANGE, c = Math.cos(yaw), s = Math.sin(yaw), m = k / MAPS;
       ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, rpx, rpx);
@@ -485,6 +490,11 @@ export function createUI(handlers = {}) {
       for (let i = 0; i < dots.length; i++) {
         const d = dots[i], dx = (d.x - px) * k, dz = (d.z - pz) * k; let x = dx * c - dz * s, y = dx * s + dz * c; const l = Math.hypot(x, y), e = R - 4 * u; if (l > e) { x *= e / l; y *= e / l; }
         ctx.fillStyle = d.enemy ? DOT[0] : DOT[d.team] || '#f7ecd9'; ctx.beginPath(); ctx.arc(x, y, 3 * u, 0, 6.2832); ctx.fill(); ctx.stroke();
+      }
+      if (marks) for (let i = 0; i < marks.length; i++) {
+        const d = marks[i]; if (!d.on) continue; const dx = (d.x - px) * k, dz = (d.z - pz) * k; let x = dx * c - dz * s, y = dx * s + dz * c; const l = Math.hypot(x, y), e = R - 7 * u; if (l > e) { x *= e / l; y *= e / l; }
+        if (d.label) { ctx.font = `800 ${13 * u}px ${LETTERS}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 3 * u; ctx.fillStyle = '#f7ecd9'; ctx.strokeText(d.label, x, y); ctx.fillText(d.label, x, y); }
+        else { ctx.fillStyle = '#ff4b1e'; ctx.lineWidth = u; ctx.fillRect(x - 3.5 * u, y - 2.5 * u, 7 * u, 5 * u); ctx.strokeRect(x - 3.5 * u, y - 2.5 * u, 7 * u, 5 * u); }
       }
       ctx.fillStyle = '#fff'; ctx.lineWidth = 1.2 * u; ctx.beginPath(); ctx.moveTo(0, -5.5 * u); ctx.lineTo(4 * u, 4.5 * u); ctx.lineTo(0, 2.4 * u); ctx.lineTo(-4 * u, 4.5 * u); ctx.closePath(); ctx.stroke(); ctx.fill();
     },

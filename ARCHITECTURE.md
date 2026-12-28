@@ -127,6 +127,7 @@ S.reset()                       // new match: props back in place
 onSound(name, x,y,z, speed)     // shell_stone shell_sand shell_wood shell_metal gundrop magdrop bodyfall prop_wood prop_metal prop_ceramic prop_cardboard glass_break pot_break lamp
 ```
 ## models/* v2 (agent: models). Same public API, plus
+Soldier mesh: `node tools/soldier/kit.mjs` dresses the baked body in `tools/soldier/base-data.js` and writes `soldier-data.js`; `tools/soldier/view.html` shows it.
 One SkinnedMesh per soldier (gun may be a second mesh). `model.bones` = {pelvis, spine, chest, neck, head, upperArmL, foreArmL, handL, upperArmR, foreArmR, handR, thighL, shinL, footL, thighR, shinR, footR} (THREE.Bone).
 Every bone's local -Y axis points toward its child joint in bind pose (pelvis/spine/chest/neck/head: +Y toward the child; feet: -Z toward the toes).
 `model.ragdollParts` = [{bone, parent /*part bone name|null*/, shape:'capsule'|'box', half:[x,y,z] | radius,halfLen, offset:[x,y,z] /*shape centre in bone space*/, mass, limits:{...}}], 11 to 13 parts; unlisted bones keep their local pose.
@@ -139,6 +140,8 @@ Every bone's local -Y axis points toward its child joint in bind pose (pelvis/sp
 # Phase 3: tactics
 Weapon ids: 8 flashbang, 9 smoke grenade (`nade: true` like 7). Slots: [primary, secondary, 6, 7, 8, 9]; keys 4 HE, 5 flash, 6 smoke, G cycles grenades. One of each per life.
 Match mode: 0 free for all, 1 team deathmatch, 2 elimination (teams, one life per round, 100 s rounds, first to 7 rounds, 5 s freeze between rounds, spectate teammates when dead). UI gameMode id: 'elim'.
+Match mode 3, bomb defusal (gameMode 'bomb'): `rounds.js` holds the rules alone (sides, money, shop, bomb, round end; no drawing, sound or network), `bomb.js` joins them to Game,
+`squad.js` plans for the bots, `bombview.js` and `bombui.js` draw. The host decides everything; clients send a "use" flag and buy requests. State messages carry `k` (bomb) and `q` (purses) so any client can take over as host.
 - `world.smokes`: array of {x,y,z,r,density 0..1} maintained by lead. `smokeBlocks(world, ax,ay,az, bx,by,bz)` in combat.js returns true when the segment is hidden.
 - effects.js: `R.fx.smoke(id, x,y,z)` starts a cloud radius 145 that blooms in ~1 s, holds until 15 s, clears by 18 s; opaque enough to hide a player at any quality, soft, sunlit on one side, drifting slowly, no hard edges against walls, camera inside = near-uniform grey; `R.fx.smokeClear()`. `R.fx.flash(x,y,z)` tiny bright pop + thin smoke.
 - ui.js: `hud.blind` 0..1 (white overlay, opacity only), `hud.names` array of {name,x,y (screen px),hp,visible} reused each frame, max 8, `hud.mode`, `hud.round`, `hud.freeze` seconds, `hud.aliveA/aliveB`, `hud.spectating` name or ''. Slots up to 6 with counts from `hud.counts[weaponId]`.
