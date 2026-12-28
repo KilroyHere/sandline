@@ -273,14 +273,15 @@ void main() {
 const BLOB_VS = HEAD + /* glsl */`
 uniform mat4 viewMatrix, projectionMatrix; in vec3 position; in vec4 iPos; in float iSun; out vec2 vQ; out float vA; out float vS;
 void main() {
-  vQ = position.xy * 58. - normalize(SUN.xz) * 22.; vA = iPos.w; vS = iSun;
+  vQ = position.xy * 58. - normalize(SUN.xz) * 26.; vA = iPos.w; vS = iSun;
   gl_Position = projectionMatrix * viewMatrix * vec4(iPos.x + vQ.x, iPos.y + .35, iPos.z + vQ.y, 1.);
 }`;
 const BLOB_FS = HEAD + /* glsl */`
 in vec2 vQ; in float vA; in float vS; out vec4 frag;
-void main() { // contact shadow plus a soft capsule cast away from the sun
-  vec2 d = -normalize(SUN.xz); float t = clamp(dot(vQ, d), 0., 56.), r = length(vQ - d * t);
-  float c = smoothstep(25., 3., length(vQ)) * .55, s = smoothstep(15. + t * .10, 5. - t * .05, r) * (1. - t / 100.) * .62 * vS;
+void main() { // contact shadow plus a standing figure cast away from the sun: legs, shoulders, head, softer the further it falls
+  vec2 d = -normalize(SUN.xz); float t = clamp(dot(vQ, d), 0., 62.), r = length(vQ - d * t);
+  float w = 7.5 + 5. * smoothstep(12., 34., t) - 6. * smoothstep(46., 56., t), soft = 2. + t * .075;
+  float c = smoothstep(21., 2., length(vQ)) * .55, s = smoothstep(w + soft, w - soft, r) * (1. - t / 260.) * .74 * vS;
   float a = max(c, s) * vA; frag = vec4(mix(vec3(1.), vec3(.30, .32, .38), a), 1.);
 }`;
 const GLOW_VS = HEAD + /* glsl */`
