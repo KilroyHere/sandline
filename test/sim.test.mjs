@@ -44,6 +44,13 @@ test('a body keeps the speed he had, and a bullet hardly moves him', () => {
   assert.ok(runner < -40 && runner > -170, `runner slid ${runner}`); assert.ok(Math.abs(shot) < 45, `shot moved ${shot}`); assert.ok(thrown > 40 && thrown < 200, `blast threw ${thrown}`);
 });
 
+test('where a man is hit decides how he falls', () => {
+  // power 1, shot from the front, a tenth and a third of a second later: how far head and hips went along the bullet
+  const go = part => { const n = 6, out = [0, 0, 0, 0]; for (let i = 0; i < n; i++) { const m = new MockSoldier().stand(-1000, 0, -60, 0), at = b => m.bones[b].getWorldPosition(new THREE.Vector3()), h = at('head'), p = at('pelvis'); S.ragdoll(m, { dx: 0, dy: 0, dz: 1, part, x: -1000, y: [64, 50, 38, 16][part], z: -66, power: 1 }); run(.1); out[0] += (at('head').z - h.z) / n; run(.23); out[1] += (at('head').z - h.z) / n; out[2] += (at('pelvis').z - p.z) / n; out[3] += (h.y - at('head').y) / n; run(1); S.release(m); } return out; };
+  const [head, chest, belly, leg] = [0, 1, 2, 3].map(go), f = a => a.map(v => v.toFixed(1)).join(' ');
+  assert.ok(head[0] > 4, `the head snaps back at once: ${f(head)}`); assert.ok(chest[3] < 17, `the legs carry him for a moment, free fall would be 21: ${f(chest)}`); assert.ok(chest[1] > 9 && chest[2] > 4, `knocked back: ${f(chest)}`); assert.ok(belly[2] > belly[1], `folds over the wound: ${f(belly)}`); assert.ok(Math.abs(leg[1]) < 8, `a leg shot does not throw the trunk: ${f(leg)}`);
+});
+
 test('clutter at rest stays at rest', () => {
   S.reset(); run(1); assert.equal(S.active.length, 0); const was = S.props.map(r => [...r.a.slice(7, 10)]);
   for (const r of S.props) r.body.wakeUp(); S.busy = 2; run(5);

@@ -212,7 +212,7 @@ export class Game {
     this.noise(e, 1);
   }
   struck(t, dmg, part, x, y, z, dx, dy, dz) {
-    const s = this.shot; if (s.real) this.dealt(s.e, t, dmg, part, s.w, dx, dy, dz); this.R.fx.blood(x, y, z, dx, dy, dz); if (t.kind !== 'me') this.A.play('flesh', { x, y, z, gain: .8 });
+    const s = this.shot, l = t.last; l.x = x - (t.rx ?? t.x); l.y = y - (t.ry ?? t.y); l.z = z - (t.rz ?? t.z); l.at = this.time; if (s.real) this.dealt(s.e, t, dmg, part, s.w, dx, dy, dz); this.R.fx.blood(x, y, z, dx, dy, dz); if (t.kind !== 'me') this.A.play('flesh', { x, y, z, gain: .8 });
     const r = this.world.trace(x, y, z, x + dx * 90, y + dy * 90, z + dz * 90); if (r.f < 1 && !r.startSolid) this.R.fx.splat?.(x + dx * 90 * r.f, y + dy * 90 * r.f, z + dz * 90 * r.f, r.nx, r.ny, r.nz);
     if (t.alive) this.flinchBody(t, part, dx, dy, dz, s.w, dmg);
   }
@@ -263,10 +263,10 @@ export class Game {
     const dx = t.x - src.x, dz = t.z - src.z, l = Math.hypot(dx, dz) || 1; this.collapse(t, w, dx / l, dz / l, !!head);
   }
   collapse(t, w, dx, dz, head) {
-    this.syncModel(t); const m = t.model, L = t.last, x = t.rx ?? t.x, y = t.ry ?? t.y, z = t.rz ?? t.z, sim = this.sim;
+    this.syncModel(t); const m = t.model, L = t.last, x = t.rx ?? t.x, y = t.ry ?? t.y, z = t.rz ?? t.z, sim = this.sim, nade = w > 6;
     if (t.kind === 'me') { m.root.visible = true; this.poseModel(t, .016); } // my own body has not been drawn until now
     if (!sim) { m.die(dx, dz, head); return; }
-    const nade = w > 6, taken = sim.ragdoll(m, { vx: t.vx, vy: t.vy, vz: t.vz, dx: L.dx || dx, dy: L.dy, dz: L.dz || dz, part: L.part, x, y: y + LIFT[L.part] - 18 * t.duckAmt * .7, z, power: nade ? 2.5 : [1, .95, 2.4, .6, 1.1, .6, .5][w] ?? 1, blast: nade }); m.taken = taken !== false; if (!m.taken) { m.die(dx, dz, head); return; }
+    const taken = sim.ragdoll(m, { vx: t.vx, vy: t.vy, vz: t.vz, dx: L.dx || dx, dy: L.dy, dz: L.dz || dz, part: L.part, ...(this.time - L.at < .25 && !nade ? { x: x + L.x, y: y + L.y, z: z + L.z } : { x, y: y + LIFT[L.part] - 18 * t.duckAmt * .7, z }), power: nade ? 2.5 : [1, .95, 2.4, .6, 1.1, .6, .5][w] ?? 1, blast: nade }); m.taken = taken !== false; if (!m.taken) { m.die(dx, dz, head); return; }
     m.setGunVisible?.(false); if (t.weapon < 7) sim.dropGun(t.weapon, x - Math.sin(t.yaw) * 14, y + 48 - 14 * t.duckAmt, z - Math.cos(t.yaw) * 14, t.yaw, t.pitch, t.vx * .8, 30, t.vz * .8);
   }
   throwNade(e, o, kind = 7) { if (this.nades.length >= 6) this.nades.shift(); this.nades.push({ kind, id: ++this.nadeId, age: 0, x: num(o[0]), y: num(o[1]), z: num(o[2]), vx: clamp(num(o[3]), -1500, 1500), vy: clamp(num(o[4]), -1500, 1500), vz: clamp(num(o[5]), -1500, 1500), fuse: NADE.fuse, by: e, team: e.team, spin: 0 }); }

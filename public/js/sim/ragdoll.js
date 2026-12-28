@@ -20,6 +20,14 @@ const JOINT = {
 };
 const LIVE = { torso: .62, limb: .5 };                    // cloth and webbing on stone, times the ground's own friction
 const ZONE = [['head'], ['chest', 'spine'], ['pelvis', 'spine'], ['thighL', 'thighR', 'shinL', 'shinR', 'footL', 'footR']];
+// How a wound takes a body down, by zone. Speeds along the shot in m/s at power 1; `stand` is how long (s) the legs still
+// carry him, `legs` and `rest` stretch the time the muscles take to let go after that.
+// Head: it whips away and he goes over like a plank. Chest: knocked back a step, then the knees go. Stomach: folds over it. Leg: swept.
+const FALL = [
+  { head: 3.2, chest: 1.25, pelvis: .3, stand: .14, legs: 1.5, rest: .5 }, { head: .5, chest: 1.7, pelvis: .75, stand: .2, legs: 1.7, rest: 1.1 },
+  { head: -.5, chest: -.1, pelvis: 1.5, stand: .1, legs: 1.3, rest: .7 }, { head: -.3, chest: -.15, pelvis: .35, stand: .08, legs: 1, rest: 1.3 },
+];
+const LOAD = 30;                                         // legs that carry a man are held this much harder than the ones of a man in the air
 const ROUND = 7;                                         // kg m/s a power 1 rifle round leaves in a body. The real thing is 4 to 6
 
 const tidy = name => name.replace(/[LR]$/, ''), isLeft = name => name.endsWith('L');
@@ -90,8 +98,7 @@ export class Ragdoll {
   /** The killing blow. */
   strike(o, torso) {
     const { by, parts } = this, { dx = 0, dy = 0, dz = 0, part: zone = 1, blast } = o, power = o.power ?? 1, rnd = () => Math.random() - .5;
-    this.limp = !blast && zone === 0 ? .3 : 1;             // a head shot switches everything off at once
-    this.weak = null;
+    const fall = FALL[zone] || FALL[1]; this.limp = blast ? .4 : fall.rest; this.legs = blast ? .4 : fall.legs; this.stand = blast ? 0 : fall.stand; this.weak = null;
     if (blast) {
       const k = clamp(power, .2, 1.6), l = Math.hypot(dx, dz) || 1, X = dx / l, Z = dz / l;
       // Thrown as a whole, turning: the trunk catches more of the wave than the feet, which are left behind.
@@ -100,7 +107,7 @@ export class Ragdoll {
         const c = p.body.worldCom(), rx = c.x - o0.x, ry = c.y - o0.y, rz = c.z - o0.z, m = p.d.mass, loose = p.limb ? .9 : .25;
         p.body.applyImpulse({ x: (X * 2.9 * k + w.y * rz - w.z * ry + rnd() * loose) * m, y: (1.75 * k + w.z * rx - w.x * rz + rnd() * loose) * m, z: (Z * 2.9 * k + w.x * ry - w.y * rx + rnd() * loose) * m }, true);
       }
-      this.limp = .4; return;
+      return;
     }
     // the part nearest the wound
     let hit = null, best = 1e9; const has = Number.isFinite(o.x) && Number.isFinite(o.y) && Number.isFinite(o.z);
@@ -108,9 +115,9 @@ export class Ragdoll {
     hit ||= torso;
     const J = Math.min(ROUND * power, hit.d.mass * (zone === 0 ? 3.4 : 2.6)), c = hit.body.worldCom(), q = has ? nearestOn(hit, o.x, o.y, o.z) : c;
     hit.body.applyImpulseAtPoint({ x: dx * J, y: dy * J, z: dz * J }, { x: c.x + (q.x - c.x) * .6, y: c.y + (q.y - c.y) * .6, z: c.z + (q.z - c.z) * .6 }, true);
-    // What pushes people is mostly their own flinch: the trunk recoils from the wound, never thrown.
-    const flinch = zone === 0 ? .3 : zone === 3 ? .15 : .62 + .2 * power;
-    for (const p of parts) if (!p.limb) { const k = p.d.mass * flinch * (p.kind === 'pelvis' ? .35 : p.kind === 'head' ? 1.25 : 1); p.body.applyImpulse({ x: dx * k + rnd() * p.d.mass * .22, y: 0, z: dz * k + rnd() * p.d.mass * .22 }, true); }
+    // What moves people is mostly their own recoil from the wound; heavier rounds only add to it.
+    const force = .7 + .3 * Math.min(power, 2.4);
+    for (const p of parts) if (!p.limb) { const k = p.d.mass * force * (fall[p.kind] ?? fall.chest); p.body.applyImpulse({ x: dx * k + rnd() * p.d.mass * .22, y: 0, z: dz * k + rnd() * p.d.mass * .22 }, true); }
     if (zone === 3) this.weak = hit.name.slice(-1);      // that leg goes at once, the other tries for a moment
   }
 
@@ -120,10 +127,10 @@ export class Ragdoll {
     for (const p of this.parts) if (p.joint) this.untwist(p);
     if (t < 1.1) for (const p of this.parts) {
       if (!p.joint) continue; const s = p.spec, left = p.name.slice(-1) === this.weak, leg = p.kind === 'thigh' || p.kind === 'shin' || p.kind === 'foot';
-      let give = s.give * p.wild * this.limp; if (this.weak && leg) give *= left ? .25 : 2; if (this.weak && !leg) give *= 1.3;
-      const held = 1 - smooth(t / give), going = p.fold === p.start ? 0 : smooth(t / give) * (1 - smooth((t - give) / .45)) * (this.limp < .5 ? .6 : 1);
+      let give = s.give * p.wild * (leg ? this.legs : this.limp); if (this.weak && leg) give *= left ? .25 : 2; if (this.weak && !leg) give *= 1.3;
+      const wait = leg && !left ? this.stand : 0, u = t - wait, held = 1 - smooth(u / give), going = p.fold === p.start ? 0 : smooth(u / give) * (1 - smooth((u - give) / .45)) * (this.limp < .5 ? .6 : 1);
       if (held > 0 || going > 0 || !p.loosened) {
-        const k = s.hold * held + (s.pull || 22) * going, c = s.slack + Math.sqrt(s.hold) * 1.1 * held; if (!(held > 0) && !(going > 0)) p.loosened = true;
+        const k = s.hold * (leg && !left && this.stand ? LOAD : 1) * held + (s.pull || 22) * going, c = s.slack + Math.sqrt(s.hold * (leg && !left && this.stand ? LOAD : 1)) * 1.1 * held; if (!(held > 0) && !(going > 0)) p.loosened = true;
         const f = held / (held + going * .4 + 1e-4); for (let a = 0; a < 3; a++) p.raw.jointConfigureMotor(p.joint.handle, 3 + a, p.start[a] * f + p.fold[a] * (1 - f), 0, p.over ? 0 : k, c);
       }
       if (p.closing && !p.over) { const f = smooth(t / .4); for (let a = 0; a < 3; a++) p.raw.jointSetLimits(p.joint.handle, 3 + a, p.loose[a][0] + (p.limits[a][0] - p.loose[a][0]) * f, p.loose[a][1] + (p.limits[a][1] - p.loose[a][1]) * f); if (f >= 1) p.closing = false; }
