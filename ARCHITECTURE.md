@@ -17,7 +17,10 @@ readable silhouettes. Original designs, no real brand logos, no Valve assets or 
 
 Existing (read them, do not change without telling the lead): `physics.js` (World.trace / clear / solidAt, step, newBody,
 TICK 1/128), `map.js` (buildMap, buildGeometry, MAT, MATS, SUN, BOUNDS, lamps, palms), `baked.js` (LIGHT: base64 of 3 bytes
-per vertex, linear = (b/255)^2*1.6 of ambient irradiance+bounce; NAV: [x,y,z,...neighbours]).
+per vertex, linear = (b/255)^2*1.6 of ambient irradiance+bounce; LIGHTMAP: brightness of the same light every 5 to 8 inches,
+packed, only valid for the chart layout LAYOUT that buildGeometry returns; NAV: [x,y,z,...neighbours]). Any change to map.js brushes,
+decoration included, needs `npm run bake` (about 20 s); without it the game still runs with plainer light. test/world.test.mjs pins down
+what the rules read from the map: decoration may change freely, solid brushes and NAV only on purpose.
 Lead owns: `weapons.js`, `combat.js`, `game.js`, `main.js`.
 
 ## Shared ids

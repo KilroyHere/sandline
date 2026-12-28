@@ -3,8 +3,8 @@
 // three's own colour management is switched off, nothing here uses its built-in materials.
 import * as THREE from './vendor/three.module.min.js';
 import { Pacer } from './pace.js';
-import { MAT, SUN, BOUNDS, lamps, palms, buildMap, buildGeometry } from './map.js';
-import { LIGHT } from './baked.js';
+import { MAT, SUN, BOUNDS, lamps, palms, ATLAS, buildMap, buildGeometry } from './map.js';
+import { LIGHT, LIGHTMAP, LAYOUT } from './baked.js';
 import { LAYER, buildTextures, breathe } from './textures.js';
 import { createEffects } from './effects.js';
 import { detailTexture, DETAIL_GLSL } from './models/detail.js';
@@ -29,14 +29,14 @@ vec3 skyBase(vec3 d) {
   float h = max(d.y, 0.), s = max(dot(d, SUN), 0.);
   vec3 c = mix(vec3(1.12, 1.03, .86), vec3(.46, .82, 1.0), 1. - exp(-h * 7.));
   c = mix(c, vec3(.11, .37, .66), 1. - exp(-h * 1.55));
-  return c + vec3(1., .72, .42) * (.10 * pow(s, 5.) + .16 * pow(s, 40.));
+  float s5 = s * s; s5 *= s5 * s; float s40 = s5 * s5; s40 *= s40; s40 *= s40; return c + vec3(1., .72, .42) * (.10 * s5 + .16 * s40);
 }
 vec3 haze(vec3 col, vec3 dir, float dist) {
   float f = 1. - exp(-max(dist - 250., 0.) * .000085);
   return mix(col, skyBase(vec3(dir.x, max(dir.y, .015) * .5, dir.z)) * .92, f);
 }
 vec3 finish(vec3 c) {
-  vec3 z = pow(max(c, vec3(1e-5)), vec3(TONE_A)), a = min(z / (pow(z, vec3(TONE_D)) * TONE_B + TONE_C), vec3(1.)); // Lottes' filmic curve
+  vec3 e = log2(max(c, vec3(1e-5))) * TONE_A, a = min(exp2(e) / (exp2(e * TONE_D) * TONE_B + TONE_C), vec3(1.)); // Lottes' filmic curve
   a = max(mix(vec3(dot(a, vec3(.2126, .7152, .0722))), a, 1.14), 0.);
   a = mix(a * 12.92, 1.055 * pow(max(a, .0031308), vec3(1. / 2.4)) - .055, step(.0031308, a));
   return a + (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5) / 255.; // dither against banding
@@ -44,29 +44,31 @@ vec3 finish(vec3 c) {
 `;
 const SHADOW = /* glsl */`
 uniform sampler2DShadow uShadow; uniform mat4 uShadowM; uniform vec4 uShadowP; // size, 1/size, depth bias, normal offset
-float shadowAt(vec3 p, vec3 n) {
-  vec3 q = (uShadowM * vec4(p + n * uShadowP.w, 1.)).xyz;
+float shadowTent(vec3 q, vec2 g) { // g: depth per unit of map, so every tap compares against the surface itself
   if (any(lessThan(q, vec3(0.))) || any(greaterThan(q, vec3(1.)))) return 1.;
-  float z = q.z - uShadowP.z;
-  vec2 u = q.xy * uShadowP.x + .5, b = floor(u), f = u - b; b = (b - .5) * uShadowP.y;
+  vec2 u = q.xy * uShadowP.x + .5, b = floor(u), f = u - b, c = (b - .5) * uShadowP.y; float z = q.z - uShadowP.z; g *= uShadowP.y; // tap offsets below count in texels
+  #define S(ox, oy) texture(uShadow, vec3(c + vec2(ox, oy) * uShadowP.y, z + dot(g, vec2(ox, oy) - f)))
   #if QUALITY > 0 // 5x5 tent out of 9 hardware bilinear taps
-    vec2 w0 = 4. - 3. * f, w1 = vec2(7.), w2 = 1. + 3. * f, t = vec2(uShadowP.y);
+    vec2 w0 = 4. - 3. * f, w1 = vec2(7.), w2 = 1. + 3. * f;
     vec2 o0 = (3. - 2. * f) / w0 - 2., o1 = (3. + f) / w1, o2 = f / w2 + 2.;
-    #define S(ox, oy) texture(uShadow, vec3(b + vec2(ox, oy) * t, z))
     float s = w0.x * w0.y * S(o0.x, o0.y) + w1.x * w0.y * S(o1.x, o0.y) + w2.x * w0.y * S(o2.x, o0.y)
             + w0.x * w1.y * S(o0.x, o1.y) + w1.x * w1.y * S(o1.x, o1.y) + w2.x * w1.y * S(o2.x, o1.y)
             + w0.x * w2.y * S(o0.x, o2.y) + w1.x * w2.y * S(o1.x, o2.y) + w2.x * w2.y * S(o2.x, o2.y);
     return s / 144.;
   #else // 3x3 tent out of 4
-    vec2 w0 = 3. - 2. * f, w1 = 1. + 2. * f, t = vec2(uShadowP.y), o0 = (2. - f) / w0 - 1., o1 = f / w1 + 1.;
-    #define S(ox, oy) texture(uShadow, vec3(b + vec2(ox, oy) * t, z))
+    vec2 w0 = 3. - 2. * f, w1 = 1. + 2. * f, o0 = (2. - f) / w0 - 1., o1 = f / w1 + 1.;
     return (w0.x * w0.y * S(o0.x, o0.y) + w1.x * w0.y * S(o1.x, o0.y) + w0.x * w1.y * S(o0.x, o1.y) + w1.x * w1.y * S(o1.x, o1.y)) / 16.;
   #endif
 }
+// curved and moving things: step off the surface
+float shadowAt(vec3 p, vec3 n) { return shadowTent((uShadowM * vec4(p + n * uShadowP.w, 1.)).xyz, vec2(0.)); }
+// flat faces: follow their plane instead, so shade starts right at the foot of a wall
+float shadowOn(vec3 p, vec3 n, vec2 slope) { return shadowTent((uShadowM * vec4(p + n * .3, 1.)).xyz, slope); }
 `;
 const FLASH = /* glsl */`
 uniform vec4 uFlash; uniform vec3 uFlashC; // one short-lived point light for muzzle flashes and explosions; w = 1 / radius^2
 vec3 flashAt(vec3 p, vec3 n) {
+  if (uFlashC.x <= 0.) return vec3(0.); // nearly always
   vec3 l = uFlash.xyz - p; float d2 = dot(l, l), k = max(1. - d2 * uFlash.w, 0.);
   return uFlashC * (k * k * (.35 + .65 * max(dot(n, l) * inversesqrt(d2 + 1.), 0.)));
 }
@@ -74,24 +76,28 @@ vec3 flashAt(vec3 p, vec3 n) {
 
 // ------------------------------------------------------------------ static world
 const WORLD_VS = HEAD + /* glsl */`
-uniform mat4 viewMatrix, projectionMatrix;
-in vec3 position; in vec4 nl; in vec2 uv; in vec4 light; // nl = normal + layer, light = sqrt encoded ambient + tint
-out vec3 vP, vN, vL; out vec2 vUv; flat out float vLayer; flat out float vTint;
+uniform mat4 viewMatrix, projectionMatrix; uniform mat3 uShadowG; // turns a normal into the slope of its plane in shadow map space
+in vec3 position; in vec4 nl; in vec2 uv, lm; in vec4 light, edge; // nl = normal + layer, light = sqrt encoded ambient colour + tint, lm = light map, edge = distance to each sharp edge
+out vec3 vP, vN, vL; out vec4 vE, vM; out vec2 vUv; flat out float vLayer; flat out float vTint;
 void main() {
-  vP = position; vN = nl.xyz / 127.; vLayer = nl.w; vUv = uv; vL = light.rgb * light.rgb * 1.6; vTint = light.a * 2.;
+  vP = position; vN = nl.xyz / 127.; vec3 c = uShadowG * vN; vM.zw = clamp(-c.xy / (abs(c.z) > 1e-6 ? c.z : 1e-6), -8., 8.); vLayer = nl.w; vUv = uv; vL = light.rgb * light.rgb * 1.6; vM.xy = lm; vE = edge / 16.; vTint = light.a * 2.;
   gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.);
 }`;
 const WORLD_FS = COMMON + SHADOW + FLASH + /* glsl */`
-uniform sampler2DArray uTex, uNrm; uniform vec3 cameraPosition;
-in vec3 vP, vN, vL; in vec2 vUv; flat in float vLayer; flat in float vTint;
+uniform sampler2DArray uTex, uNrm; uniform sampler2D uLightMap; uniform vec3 cameraPosition;
+in vec3 vP, vN, vL; in vec4 vE, vM; in vec2 vUv; flat in float vLayer; flat in float vTint;
 out vec4 frag;
 const float GLOSS[14] = float[14](0., .02, .03, .02, .06, .12, .04, .45, .05, .08, 0., .9, 0., .4);
+const float RELIEF[14] = float[14](.45, .28, .24, .28, .6, .42, .1, .06, .1, .4, .1, 0., 0., .1); // strength of the fine grain in the normal
+// close fit to skyBase away from the sun, for faint mirrors: a fifth of the cost
+vec3 skyMirror(float y) { float k = 1. - clamp(y, 0., 1.); k *= k; return mix(vec3(.20, .50, .76), vec3(1.12, 1.03, .86), k * k); }
+float fresnel(float c) { float k = 1. - max(c, 0.), q = k * k; return q * q * k; }
 const vec3 PLASTER[4] = vec3[4](vec3(0), vec3(.55, .39, .235), vec3(.66, .565, .42), vec3(.52, .26, .165));
 void main() {
   vec3 toC = cameraPosition - vP; float dist = length(toC); vec3 V = toC / dist, N = normalize(vN);
   int L = int(vLayer + .5); bool flatFace = N.y > .5;
   vec4 t = texture(uTex, vec3(vUv, vLayer)); vec2 nt = texture(uNrm, vec3(vUv, vLayer)).xy * 2. - 1.004;
-  vec3 alb = t.rgb;
+  vec3 dp1 = dFdx(vP), dp2 = dFdy(vP); float lm = texture(uLightMap, vM.xy).r; vec3 alb = t.rgb, light = vL * (lm * lm);
   // broad variation in world space: x stains, y dirt. Stretched vertically on walls so it reads as weathering
   vec2 mc = abs(N.y) > .5 ? vP.xz / 1150. : vec2(vP.x + vP.z, vP.y * .42 + N.x * 300.) / 760.;
   vec2 macro = texture(uTex, vec3(mc, ${LAYER.detail}.)).gb;
@@ -100,40 +106,58 @@ void main() {
     alb = mix(alb, PLASTER[L] * (.94 + .12 * macro.y), fill); nt *= (1. - fill) * (1. - .6 * clean);
   }
   #if QUALITY > 0 // fine grain up close
-    float near = clamp(1.2 - dist / 420., 0., 1.);
-    vec2 dc = abs(N.y) > .5 ? vP.xz : abs(N.x) > .7 ? vP.zy : vP.xy;
-    float grain = texture(uTex, vec3(dc / 46., ${LAYER.detail}.)).r;
+    float near = clamp(1.2 - dist / 420., 0., 1.), grain = .5; vec2 fine = vec2(0.); int axis = abs(N.y) > .5 ? 1 : abs(N.x) > .7 ? 0 : 2;
+    if (near > 0.) {
+      vec3 dc = vec3(axis == 1 ? vP.xz : axis == 0 ? vP.zy : vP.xy, ${LAYER.detail}. * 46.) / 46.; vec2 g1 = (axis == 1 ? dp1.xz : axis == 0 ? dp1.zy : dp1.xy) / 46., g2 = (axis == 1 ? dp2.xz : axis == 0 ? dp2.zy : dp2.xy) / 46.;
+      vec3 g = textureGrad(uNrm, dc, g1, g2).xyz; grain = g.z; fine = (g.xy * 2. - 1.004) * near * RELIEF[L];
+    }
     if (L < 10) alb *= 1. + (grain - .5) * .42 * near;
   #endif
   if (L < 11) alb *= .84 + .32 * macro.x;
   if (!flatFace && L != 11 && L != 6) { // splashed dust and grime at the foot of walls
     float d = smoothstep(58., 0., vP.y - macro.y * 46.);
-    alb = mix(alb, alb * vec3(.76, .69, .60), d * .7);
-    alb = mix(alb, vec3(.50, .355, .21), smoothstep(13., 1., vP.y - macro.x * 9.) * .55);
+    alb = mix(alb, alb * vec3(.76, .69, .60), d * .5);
+    alb = mix(alb, vec3(.50, .355, .21), smoothstep(13., 1., vP.y - macro.x * 9.) * .34);
   }
   if (L == 5) alb = mix(alb, vec3(.52, .375, .225) * (.85 + .3 * t.a), smoothstep(.50, .74, macro.y) * .55); // blown sand on paving
   alb *= vTint;
 
   // cotangent frame from screen derivatives, no tangents stored
-  vec3 dp1 = dFdx(vP), dp2 = dFdy(vP); vec2 du1 = dFdx(vUv), du2 = dFdy(vUv);
+  vec2 du1 = dFdx(vUv), du2 = dFdy(vUv);
   vec3 a = cross(dp2, N), b = cross(N, dp1), T = a * du1.x + b * du2.x, B = a * du1.y + b * du2.y;
   float inv = inversesqrt(max(max(dot(T, T), dot(B, B)), 1e-20));
-  vec3 Nb = normalize((T * nt.x + B * nt.y) * inv + N * sqrt(max(1. - dot(nt, nt), .05)));
+  vec3 Nb = (T * nt.x + B * nt.y) * inv + N * sqrt(max(1. - dot(nt, nt), .05));
+  #if QUALITY > 0
+    Nb += axis == 1 ? vec3(fine.x, 0., fine.y) : axis == 0 ? vec3(0., fine.y, fine.x) : vec3(fine, 0.);
+    // Nothing built has a razor edge: round the last inch towards the neighbouring face, chip it a little and rub it lighter
+    float e = min(min(vE.x, vE.y), min(vE.z, vE.w)), ex = dFdx(e), ey = dFdy(e), px = max(abs(ex), abs(ey));
+    if (e < 3. && px < 1.6 && L != 0 && L < 10) {
+      float k = smoothstep(1.5, .15, e - (grain - .4) * 1.3 - (macro.y - .5)) * smoothstep(1.6, .5, px); vec3 o = -(a * ex + b * ey);
+      Nb += o * (k * .8 * inversesqrt(max(dot(o, o), 1e-12))); alb *= 1. + k * (L == 7 ? .1 : .34 * grain);
+    }
+  #endif
+  Nb = normalize(Nb);
 
   float ng = dot(N, SUN), sun = 0., nl = 0.;
   bool under = L == ${LAYER.cloth} && N.y < -.5; // sunlight glows through awnings
   if (under) { sun = shadowAt(vP + vec3(0., 7., 0.), vec3(0.)); nl = .30; }
-  else if (ng > 0.) { sun = shadowAt(vP, N) * smoothstep(0., .08, ng); nl = max(dot(Nb, SUN), 0.); }
-  vec3 amb = vL * (1. + .55 * (Nb.y - N.y) + .25 * dot(Nb - N, V)) * 1.12 + vec3(.040, .038, .040);
+  else if (ng > 0.) { sun = shadowOn(vP, N, vM.zw) * smoothstep(0., .08, ng); nl = max(dot(Nb, SUN), 0.); }
+  vec3 amb = light * (1. + .55 * (Nb.y - N.y) + .25 * dot(Nb - N, V)) * 1.2 + vec3(.040, .038, .040);
   vec3 col = alb * (amb + SUNC * (sun * nl) + flashAt(vP, Nb));
 
   float gloss = GLOSS[L];
-  if (gloss > .1) {
-    vec3 R = reflect(-V, L == 11 ? normalize(N + (Nb - N) * .35) : Nb), H = normalize(V + SUN);
-    float fr = pow(1. - max(dot(Nb, V), 0.), 5.), p = mix(12., 220., gloss);
-    float open = clamp(dot(vL, vec3(.7)), 0., 1.);
+  if (L == 11) { // panes: a dark room behind, the street and sky mirrored in front, each pane set at its own slight angle
+    float pane = smoothstep(.62, .45, t.a), id = dot(floor(vUv * vec2(2., 3.)), vec2(1., 2.7)); vec3 R = reflect(-V, normalize(N + .035 * vec3(sin(id * 5.1), sin(id * 3.7 + 1.), cos(id * 4.3)) + (Nb - N) * .15));
+    float fr = fresnel(dot(N, V)), open = clamp(dot(light, vec3(1.1)), 0., 1.);
+    vec3 town = vec3(.50, .41, .30) * (.55 + .5 * macro.x), mirror = mix(town, skyMirror(R.y), smoothstep(.02, .20, R.y + (macro.y - .5) * .12)) * open;
+    col = mix(col, col * .6 + mirror * vec3(.92, .88, .82) * (.075 + .8 * fr), pane);
+  } else if (gloss > .1) {
+    if (L == 7) gloss *= smoothstep(-.02, .06, alb.b - alb.r * .7); // rust is dull
+    vec3 R = reflect(-V, Nb), H = normalize(V + SUN);
+    float fr = fresnel(dot(Nb, V)), p = mix(12., 220., gloss);
+    float open = clamp(dot(light, vec3(.7)), 0., 1.);
     col += SUNC * (sun * gloss * pow(max(dot(Nb, H), 0.), p) * p * .012);
-    col += skyBase(vec3(R.x, abs(R.y), R.z)) * open * gloss * (.10 + .75 * fr) * t.a;
+    col += skyMirror(abs(R.y)) * open * gloss * (.10 + .75 * fr) * t.a;
   }
   if (vTint > 1.96) col = vec3(5.5, 3.1, 1.15); // lantern glass
   frag = vec4(finish(haze(col, -V, dist)), 1.);
@@ -249,14 +273,15 @@ void main() {
 const BLOB_VS = HEAD + /* glsl */`
 uniform mat4 viewMatrix, projectionMatrix; in vec3 position; in vec4 iPos; in float iSun; out vec2 vQ; out float vA; out float vS;
 void main() {
-  vQ = position.xy * 58. - normalize(SUN.xz) * 22.; vA = iPos.w; vS = iSun;
+  vQ = position.xy * 58. - normalize(SUN.xz) * 26.; vA = iPos.w; vS = iSun;
   gl_Position = projectionMatrix * viewMatrix * vec4(iPos.x + vQ.x, iPos.y + .35, iPos.z + vQ.y, 1.);
 }`;
 const BLOB_FS = HEAD + /* glsl */`
 in vec2 vQ; in float vA; in float vS; out vec4 frag;
-void main() { // contact shadow plus a soft capsule cast away from the sun
-  vec2 d = -normalize(SUN.xz); float t = clamp(dot(vQ, d), 0., 56.), r = length(vQ - d * t);
-  float c = smoothstep(25., 3., length(vQ)) * .55, s = smoothstep(15. + t * .10, 5. - t * .05, r) * (1. - t / 100.) * .62 * vS;
+void main() { // contact shadow plus a standing figure cast away from the sun: legs, shoulders, head, softer the further it falls
+  vec2 d = -normalize(SUN.xz); float t = clamp(dot(vQ, d), 0., 62.), r = length(vQ - d * t);
+  float w = 7.5 + 5. * smoothstep(12., 34., t) - 6. * smoothstep(46., 56., t), soft = 2. + t * .075;
+  float c = smoothstep(21., 2., length(vQ)) * .55, s = smoothstep(w + soft, w - soft, r) * (1. - t / 260.) * .74 * vS;
   float a = max(c, s) * vA; frag = vec4(mix(vec3(1.), vec3(.30, .32, .38), a), 1.);
 }`;
 const GLOW_VS = HEAD + /* glsl */`
@@ -299,10 +324,10 @@ class Builder {
     return worldGeometry(new Float32Array(this.pos), nl, new Float32Array(this.uv), new Uint8Array(this.light), new Uint32Array(this.idx));
   }
 }
-function worldGeometry(pos, nl, uv, light, idx) {
+function worldGeometry(pos, nl, uv, light, idx, lm = new Uint16Array(pos.length / 3 * 2).fill(64), edge = new Uint16Array(pos.length / 3 * 4).fill(65535)) { // left out: a white corner of the light map, no edges
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('nl', new THREE.BufferAttribute(nl, 4));
-  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('light', new THREE.BufferAttribute(light, 4, true)); g.setIndex(new THREE.BufferAttribute(idx, 1));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('light', new THREE.BufferAttribute(light, 4, true)); g.setAttribute('lm', new THREE.BufferAttribute(lm, 2, true)); g.setAttribute('edge', new THREE.BufferAttribute(edge, 4)); g.setIndex(new THREE.BufferAttribute(idx, 1));
   return g;
 }
 
@@ -310,10 +335,25 @@ function decodeLight(verts) { // bytes per vertex rgb, or null when the bake doe
   try { const s = atob(LIGHT); if (s.length !== verts * 3) return null; const b = new Uint8Array(s.length); for (let i = 0; i < b.length; i++) b[i] = s.charCodeAt(i); return b; } catch { return null; }
 }
 
+// The light map comes packed (see tools/bake.mjs). Null when it cannot be read or belongs to another map: vertex light then does the work alone.
+async function unpackLight(height, layout) {
+  if (layout !== LAYOUT) return null;
+  try {
+    const s = atob(LIGHTMAP), b = new Uint8Array(s.length); for (let i = 0; i < b.length; i++) b[i] = s.charCodeAt(i);
+    const m = new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()), W = ATLAS; if (m.length !== W * height) return null;
+    for (let y = 0, i = 0; y < height; y++) for (let x = 0; x < W; x++, i++) { const l = x ? m[i - 1] : 0, u = y ? m[i - W] : 0, d = x && y ? m[i - W - 1] : 0, lo = l < u ? l : u, hi = l < u ? u : l, k = l + u - d; m[i] = m[i] * 2 + (k < lo ? lo : k > hi ? hi : k); }
+    return m;
+  } catch { return null; }
+}
+function lightTexture(data, height) {
+  const t = new THREE.DataTexture(data ?? new Uint8Array(4).fill(255), data ? ATLAS : 2, data ? height : 2, THREE.RedFormat, THREE.UnsignedByteType);
+  t.minFilter = t.magFilter = THREE.LinearFilter; t.unpackAlignment = 1; t.needsUpdate = true; return t;
+}
+
 // Turns map geometry into GPU attributes and fixes up texture coordinates the map cannot know about.
-function staticWorld(brushes, world) {
-  const g = buildGeometry(brushes, world), n = g.pos.length / 3, baked = decodeLight(n), nl = new Int8Array(n * 4), light = new Uint8Array(n * 4), glassV = [], metalV = [];
-  if (!baked) console.warn('baked.js does not match the map, using flat ambient. Run: npm run bake');
+async function staticWorld(brushes, world) {
+  const g = buildGeometry(brushes, world), map = await unpackLight(g.height, g.layout), lm = new Uint16Array(g.lm.length), n = g.pos.length / 3, baked = decodeLight(n), nl = new Int8Array(n * 4), light = new Uint8Array(n * 4), glassV = [], metalV = [];
+  if (!baked || !map) console.warn('baked.js does not match the map, light is simplified. Run: npm run bake');
   for (let i = 0; i < n; i++) {
     const m = g.lay[i * 2]; for (let k = 0; k < 3; k++) { nl[i * 4 + k] = Math.round(g.nor[i * 3 + k] * 127); light[i * 4 + k] = baked ? baked[i * 3 + k] : [128, 135, 145][k] + g.nor[i * 3 + 1] * 25; }
     nl[i * 4 + 3] = m; light[i * 4 + 3] = Math.min(240, g.lay[i * 2 + 1] * 127.5); if (m === MAT.glass) glassV.push(i); else if (m === MAT.metal) metalV.push(i);
@@ -326,19 +366,22 @@ function staticWorld(brushes, world) {
       if (top) { g.uv[i * 2] = x / 120; g.uv[i * 2 + 1] = .12 + (z - b.min[2]) / 200; } else { g.uv[i * 2] *= 128 / 87.4 * 2; g.uv[i * 2 + 1] = (y - b.min[1]) / (b.max[1] - b.min[1]); }
     });
   }
+  // With a light map the vertices only carry colour, scaled to unit brightness. Buried corners have none of their own. The untouched copy is kept for lighting actors.
+  const tinted = light.slice(); if (map) for (const c of g.charts) for (let i = c.first; i < c.last; i++) { const dark = light[i * 4 + 1] < 12, [R, G, B] = dark ? [1.05, 1, .9] : [0, 1, 2].map(k => light[i * 4 + k] ** 2), l = .2126 * R + .7152 * G + .0722 * B; [R, G, B].forEach((v, k) => { tinted[i * 4 + k] = Math.min(255, Math.sqrt(v / l / 1.6) * 255); }); }
+  for (let i = 0; i < n; i++) { lm[i * 2] = g.lm[i * 2] / ATLAS * 65535; lm[i * 2 + 1] = g.lm[i * 2 + 1] / g.height * 65535; }
   // Sort triangles into a coarse grid. The chunks share one set of buffers and draw front to back, off-screen ones are skipped.
   const NX = 4, NZ = 3, bins = Array.from({ length: NX * NZ }, () => []), cell = (v, half, k) => Math.max(0, Math.min(k - 1, Math.floor((v + half) / (2 * half) * k)));
   for (let t = 0; t < g.idx.length; t += 3) {
     const a = g.idx[t] * 3, b = g.idx[t + 1] * 3, c = g.idx[t + 2] * 3;
     bins[cell((g.pos[a] + g.pos[b] + g.pos[c]) / 3, BOUNDS.x, NX) + NX * cell((g.pos[a + 2] + g.pos[b + 2] + g.pos[c + 2]) / 3, BOUNDS.z, NZ)].push(g.idx[t], g.idx[t + 1], g.idx[t + 2]);
   }
-  const idx = new Uint32Array(g.idx.length), all = worldGeometry(g.pos, nl, g.uv, light, idx), chunks = []; let o = 0;
+  const idx = new Uint32Array(g.idx.length), all = worldGeometry(g.pos, nl, g.uv, tinted, idx, lm, g.edge), chunks = []; let o = 0;
   for (const bin of bins) {
     if (!bin.length) continue; idx.set(bin, o);
     const c = new THREE.BufferGeometry(); for (const k in all.attributes) c.setAttribute(k, all.attributes[k]); c.setIndex(all.index); c.setDrawRange(o, bin.length); o += bin.length;
     const box = new THREE.Box3(), v = new THREE.Vector3(); for (const i of bin) box.expandByPoint(v.fromArray(g.pos, i * 3)); c.boundingBox = box; c.boundingSphere = box.getBoundingSphere(new THREE.Sphere()); chunks.push(c);
   }
-  return { all, chunks, pos: g.pos, nor: g.nor, light };
+  return { all, chunks, pos: g.pos, nor: g.nor, light, map: lightTexture(map, g.height) };
 }
 
 // Deterministic random numbers so every client sees the same town.
@@ -471,7 +514,7 @@ export async function createRenderer(canvas, world, onProgress = () => {}, { deb
 
   // uniforms shared by reference between all materials
   const U = {
-    uTime: { value: 0 }, uTex: { value: null }, uNrm: { value: null }, uShadow: { value: null }, uShadowM: { value: new THREE.Matrix4() }, uShadowP: { value: new THREE.Vector4() },
+    uTime: { value: 0 }, uTex: { value: null }, uNrm: { value: null }, uShadow: { value: null }, uShadowM: { value: new THREE.Matrix4() }, uShadowG: { value: new THREE.Matrix3() }, uShadowP: { value: new THREE.Vector4() },
     uFlash: { value: new THREE.Vector4(0, 0, 0, 1) }, uFlashC: { value: new THREE.Vector3() }, uEye: { value: new THREE.Vector3() }, uInvVP: { value: new THREE.Matrix4() },
   };
   const defines = { QUALITY: quality.level }, scaled = [];
@@ -480,13 +523,13 @@ export async function createRenderer(canvas, world, onProgress = () => {}, { deb
 
   // --- textures and geometry
   onProgress(.02, 'Laying out the town'); await breathe();
-  const brushes = buildMap(), stat = staticWorld(brushes, world); await breathe();
+  const brushes = buildMap(), stat = await staticWorld(brushes, world); await breathe();
   const near = dressing(brushes), far = new Builder(); skyline(far); const nearG = near.geometry(), farG = far.geometry(), leafG = foliage(), t1 = performance.now(); await breathe();
   const tex = await buildTextures(Math.min(8, gl.capabilities.getMaxAnisotropy()), f => onProgress(.1 + f * .6, 'Painting surfaces')), t2 = performance.now();
   U.uTex.value = tex.color; U.uNrm.value = tex.normal;
   for (const t of [tex.color, tex.normal]) { gl.initTexture(t); await breathe(); }
 
-  const lit = { uTex: U.uTex, uNrm: U.uNrm, uShadow: U.uShadow, uShadowM: U.uShadowM, uShadowP: U.uShadowP, uFlash: U.uFlash, uFlashC: U.uFlashC };
+  const lit = { uTex: U.uTex, uNrm: U.uNrm, uLightMap: { value: stat.map }, uShadow: U.uShadow, uShadowM: U.uShadowM, uShadowG: U.uShadowG, uShadowP: U.uShadowP, uFlash: U.uFlash, uFlashC: U.uFlashC };
   const worldMat = material(WORLD_VS, WORLD_FS, lit), leafMat = material(LEAF_VS, LEAF_FS, {}, { side: THREE.DoubleSide });
   for (const c of stat.chunks) add(c, worldMat);
   add(nearG, worldMat, 1).frustumCulled = false; const lampMesh = add(lanterns(), worldMat, 1); lampMesh.frustumCulled = false; add(farG, worldMat, 3).frustumCulled = false; add(leafG, leafMat, 2).frustumCulled = false;
@@ -509,8 +552,9 @@ export async function createRenderer(canvas, world, onProgress = () => {}, { deb
     cam.up.copy(best.up); cam.lookAt(0, 0, 0); const { min, max } = best.b; cam.left = min.x; cam.right = max.x; cam.bottom = min.y; cam.top = max.y; cam.near = -max.z - 900; cam.far = -min.z + 50; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
     const texel = Math.max(cam.right - cam.left, cam.top - cam.bottom) / size;
     U.uShadowM.value.set(.5, 0, 0, .5, 0, .5, 0, .5, 0, 0, .5, .5, 0, 0, 0, 1).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
+    const e = U.uShadowM.value.elements, row = i => { const a = [e[i], e[i + 4], e[i + 8]], l = a[0] * a[0] + a[1] * a[1] + a[2] * a[2]; return a.map(v => v / l); }; U.uShadowG.value.set(...row(0), ...row(1), ...row(2));
     U.uShadowP.value.set(size, 1 / size, (.35 + texel * .5) / (cam.far - cam.near), .5 + texel * 1.6);
-    gl.setRenderTarget(shadowRT); gl.setViewport(0, 0, size, size); gl.clear(); gl.render(shadowScene, cam); gl.setRenderTarget(null); U.uShadow.value = depth;
+    gl.setRenderTarget(shadowRT); gl.clear(); gl.render(shadowScene, cam); gl.setRenderTarget(null); U.uShadow.value = depth;
   }
 
   // --- actors

@@ -12,7 +12,7 @@ export const BOUNDS = { x: 1536, z: 1152 };
 export const lamps = [];
 export const palms = [[-1430, -420], [-1180, 880], [1420, -330], [1190, -900], [-440, -1090], [1420, 560]];
 
-const M = MAT;
+const M = MAT, HAIR = .25; // decoration that shares a plane with a wall stands this proud of it, or the two flicker
 function prism(pts, y0, y1, side, o = {}) { // pts counter-clockwise seen from above when x is right and z is down... winding is fixed up
   let a = 0; for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; a += p[0] * q[1] - q[0] * p[1]; }
   if (a > 0) pts = pts.slice().reverse();
@@ -88,7 +88,7 @@ export function buildMap() {
     box(x0, a, x1, a + 14, oh - 28, oh, mat); box(x0, b - 14, x1, b, oh - 28, oh, mat);
     box(x0, a + 14, x1, a + 34, oh - 13, oh, mat); box(x0, b - 34, x1, b - 14, oh - 13, oh, mat);
     deco(x0 - 5, z0, x1 + 5, z1, h - 18, h + 8, M.trim);
-    for (const x of [x0 - 4, x1 - 4]) { deco(x, a - 14, x + 8, a, 0, oh, M.stone); deco(x, b, x + 8, b + 14, 0, oh, M.stone); deco(x, a - 14, x + 8, b + 14, oh, oh + 14, M.stone); }
+    for (const x of [x0 - 4, x1 - 4]) { deco(x, a - 14, x + 8, a + HAIR, 0, oh, M.stone); deco(x, b - HAIR, x + 8, b + 14, 0, oh, M.stone); deco(x, a - 14, x + 8, b + 14, oh - HAIR, oh + 14, M.stone); }
   };
 
   const X = BOUNDS.x, Z = BOUNDS.z;
@@ -136,7 +136,7 @@ export function buildMap() {
   // --- south lane: covered market hall ---
   const hw = (x0, x1) => { // hall end wall with two doors
     box(x0, 512, x1, 608, 0, 240, M.tan); box(x0, 736, x1, 928, 0, 240, M.tan); box(x0, 1056, x1, Z, 0, 240, M.tan);
-    for (const [a, b] of [[608, 736], [928, 1056]]) { box(x0, a, x1, b, 128, 240, M.tan); deco(x0 - 4, a - 12, x1 + 4, a, 0, 128, M.wood); deco(x0 - 4, b, x1 + 4, b + 12, 0, 128, M.wood); deco(x0 - 4, a - 12, x1 + 4, b + 12, 128, 140, M.wood); }
+    for (const [a, b] of [[608, 736], [928, 1056]]) { box(x0, a, x1, b, 128, 240, M.tan); deco(x0 - 4, a - 12, x1 + 4, a + HAIR, 0, 128, M.wood); deco(x0 - 4, b - HAIR, x1 + 4, b + 12, 0, 128, M.wood); deco(x0 - 4, a - 12, x1 + 4, b + 12, 128 - HAIR, 140, M.wood); }
   };
   hw(-480, -448); hw(576, 608);
   const roof = (x0, z0, x1, z1) => box(x0, z0, x1, z1, 208, 240, M.trim);
@@ -165,26 +165,35 @@ export function buildMap() {
 }
 
 // Triangle data for the static world. Each face is cut into cells so baked light has something to hang on.
+// Every face also gets a rectangle in one shared light map (charts, lm) and its distance to each sharp outer edge (edge, 1/16 inch).
+export const ATLAS = 1024; const FAR = 65535, NONE = [FAR, FAR, FAR, FAR];
 export function buildGeometry(B, world) {
-  const pos = [], nor = [], uv = [], lay = [], idx = [], STEP = 34;
+  const pos = [], nor = [], uv = [], lay = [], idx = [], edge = [], charts = [], STEP = 34;
   const inside = (x, y, z, n) => world.solidAt(x + n[0] * 2, y + n[1] * 2, z + n[2] * 2);
   // quad a,b,c,d (ccw from outside), n normal, projected uv
   const quad = (b, a, u, v, n, mat, uvf, nf) => {
     const U = Math.hypot(...u), V = Math.hypot(...v), small = b.solid ? 1 : 3;
     const nu = Math.max(1, Math.min(48, Math.round(U / STEP / small))), nv = Math.max(1, Math.min(24, Math.round(V / STEP / small)));
     const at = (i, j, k) => a[k] + u[k] * i / nu + v[k] * j / nv;
-    const id = new Map(), use = [];
+    const id = new Map(), use = [], first = pos.length / 3; let i0 = nu, i1 = 0, j0 = nv, j1 = 0;
     for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
-      const pts = [[i + .5, j + .5], [i + .08, j + .08], [i + .92, j + .08], [i + .92, j + .92], [i + .08, j + .92]];
-      if (pts.some(([p, q]) => { const x = at(p, q, 0), y = at(p, q, 1), z = at(p, q, 2); return !inside(x, y, z, n) && Math.abs(x) < 1800 && Math.abs(z) < 1420; })) use.push([i, j]);
+      const pts = [[i + .5, j + .5], [i + .01, j + .01], [i + .99, j + .01], [i + .99, j + .99], [i + .01, j + .99]];
+      if (pts.some(([p, q]) => { const x = at(p, q, 0), y = at(p, q, 1), z = at(p, q, 2); return !inside(x, y, z, n) && Math.abs(x) < 1800 && Math.abs(z) < 1420; })) { use.push([i, j]); i0 = Math.min(i0, i); i1 = Math.max(i1, i + 1); j0 = Math.min(j0, j); j1 = Math.max(j1, j + 1); }
     }
+    if (!use.length) return;
+    // an edge is sharp when there is only air past it: no wall carrying on in the same plane, no floor or ceiling meeting it
+    const sharp = (s, t, d, l) => { let c = 0; for (let k = .1; k < 1; k += .2) { const p = [0, 1, 2].map(q => a[q] + u[q] * (s ?? k) + v[q] * (t ?? k) + d[q] / l * 2); if (!world.solidAt(p[0] - n[0] * 2, p[1] - n[1] * 2, p[2] - n[2] * 2) && !inside(...p, n)) c++; } return c > 2; };
+    const neg = w => w.map(c => -c), E = [!nf && sharp(0, null, neg(u), U), !nf && sharp(1, null, u, U), sharp(null, 0, neg(v), V), sharp(null, 1, v, V)];
     const vert = (i, j) => {
       const k = j * 100 + i; let r = id.get(k); if (r !== undefined) return r;
       r = pos.length / 3; id.set(k, r);
       const x = at(i, j, 0), y = at(i, j, 1), z = at(i, j, 2);
-      pos.push(x, y, z); nor.push(...(nf ? nf(i / nu) : n)); uv.push(...uvf(x, y, z, i / nu, j / nv)); lay.push(mat, b.tint); return r;
+      pos.push(x, y, z); nor.push(...(nf ? nf(i / nu) : n)); uv.push(...uvf(x, y, z, i / nu, j / nv)); lay.push(mat, b.tint); const s = i / nu * U, t = j / nv * V; [s, U - s, t, V - t].forEach((d, k) => edge.push(E[k] ? Math.min(FAR, Math.round(d * 16)) : FAR)); return r;
     };
     for (const [i, j] of use) { const p = vert(i, j), q = vert(i + 1, j), r = vert(i + 1, j + 1), s = vert(i, j + 1); (i + j) & 1 ? idx.push(p, q, r, p, r, s) : idx.push(p, q, s, q, r, s); }
+    // light map rectangle over the cells in use: fine where contact shadows matter, coarser on walls
+    const fine = n[1] > .5 ? (a[1] > 150 ? 24 : 5) : 8, size = l => Math.max(2, Math.min(ATLAS, Math.ceil(l / fine - .01) + 1)); // the margin keeps every browser's rounding on the same layout
+    charts.push({ a, u, v, n, i0, i1, j0, j1, nu, nv, w: size((i1 - i0) / nu * U), h: size((j1 - j0) / nv * V), first, last: pos.length / 3, x: 0, y: 0 });
   };
   for (const b of B) {
     const { pts, y0, y1 } = b, S = MATS[b.side].s, TS = MATS[b.top].s;
@@ -193,7 +202,7 @@ export function buildGeometry(B, world) {
       quad(b, [x0, up ? y0 : y1, z1], [x1 - x0, (up ? 1 : -1) * (y1 - y0), 0], [0, 0, z0 - z1], b.n, b.top, (x, y, z) => [x / s, z / s]);
       for (const [z, sg] of [[z0, -1], [z1, 1]]) { // side triangles as thin wedges
         const n = [0, 0, sg], base = pos.length / 3, N = 6;
-        for (let i = 0; i <= N; i++) { const x = xl + (xh - xl) * i / N; for (const y of [y0, y0 + (y1 - y0) * i / N]) { pos.push(x, y, z); nor.push(...n); uv.push(x / s, y / s); lay.push(b.side, 1); } }
+        for (let i = 0; i <= N; i++) { const x = xl + (xh - xl) * i / N; for (const y of [y0, y0 + (y1 - y0) * i / N]) { pos.push(x, y, z); nor.push(...n); uv.push(x / s, y / s); lay.push(b.side, 1); edge.push(...NONE); } }
         for (let i = 0; i < N; i++) { const p = base + i * 2, f = (sg > 0) === up; f ? idx.push(p, p + 2, p + 3, p, p + 3, p + 1) : idx.push(p, p + 3, p + 2, p, p + 1, p + 3); }
       }
       continue;
@@ -213,10 +222,18 @@ export function buildGeometry(B, world) {
       quad(b, [a[0], y1, a[1]], [e[0] - a[0], 0, e[1] - a[1]], [d[0] - a[0], 0, d[1] - a[1]], [0, 1, 0], b.top, uvt);
       if (y0 > 0) quad(b, [d[0], y0, d[1]], [c[0] - d[0], 0, c[1] - d[1]], [a[0] - d[0], 0, a[1] - d[1]], [0, -1, 0], b.side, S ? (x, y, z) => [x / S, z / S] : uvt);
     } else {
-      const base = pos.length / 3, s = TS || 64; pos.push(cx, y1, cz); nor.push(0, 1, 0); uv.push(cx / s, cz / s); lay.push(b.top, b.tint);
-      for (const p of pts) { pos.push(p[0], y1, p[1]); nor.push(0, 1, 0); uv.push(p[0] / s, p[1] / s); lay.push(b.top, b.tint); }
+      const base = pos.length / 3, s = TS || 64; pos.push(cx, y1, cz); nor.push(0, 1, 0); uv.push(cx / s, cz / s); lay.push(b.top, b.tint); edge.push(...NONE);
+      for (const p of pts) { pos.push(p[0], y1, p[1]); nor.push(0, 1, 0); uv.push(p[0] / s, p[1] / s); lay.push(b.top, b.tint); edge.push(...NONE); }
       pts.forEach((_, i) => idx.push(base, base + 1 + i, base + 1 + (i + 1) % pts.length));
     }
   }
-  return { pos: new Float32Array(pos), nor: new Float32Array(nor), uv: new Float32Array(uv), lay: new Float32Array(lay), idx: new Uint32Array(idx) };
+  // shelf packing, tallest first. The corner texels stay white for faces without a chart: round caps and ramp sides
+  const order = charts.slice().sort((a, b) => b.h - a.h || b.w - a.w), n = pos.length / 3, lm = new Float32Array(n * 2).fill(1); let x = 2, y = 0, row = 2;
+  for (const c of order) { if (x + c.w > ATLAS) { x = 0; y += row; row = 0; } c.x = x; c.y = y; x += c.w; row = Math.max(row, c.h); }
+  for (const c of charts) for (let i = c.first; i < c.last; i++) { // back from a corner's position to its place on the face
+    const f = d => (d[0] * (pos[i * 3] - c.a[0]) + d[1] * (pos[i * 3 + 1] - c.a[1]) + d[2] * (pos[i * 3 + 2] - c.a[2])) / (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    lm[i * 2] = c.x + .5 + (f(c.u) * c.nu - c.i0) / (c.i1 - c.i0) * (c.w - 1); lm[i * 2 + 1] = c.y + .5 + (f(c.v) * c.nv - c.j0) / (c.j1 - c.j0) * (c.h - 1);
+  }
+  const layout = charts.reduce((h, c) => (Math.imul(h, 31) + c.x * 7 + c.y * 1031 + c.w * 13 + c.h) | 0, 7);
+  return { charts, lm, layout, height: y + row, edge: new Uint16Array(edge), pos: new Float32Array(pos), nor: new Float32Array(nor), uv: new Float32Array(uv), lay: new Float32Array(lay), idx: new Uint32Array(idx) };
 }
