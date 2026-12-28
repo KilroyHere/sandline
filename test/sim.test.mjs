@@ -78,6 +78,14 @@ test('eight men falling at once stay whole', () => {
   let worst = 0; for (let i = 0; i < 240; i++) { S.step(DT); for (const d of S.dolls) worst = Math.max(worst, d.stretch()); } assert.ok(men.every(finite) && worst < 2, `stretched ${worst} in`); S.reset();
 });
 
+test('a number that is not one never reaches the engine, which it would stop for good', () => {
+  const N = NaN, m = new MockSoldier(), at = { dx: 1, dy: 0, dz: 0, part: 1, x: -600, y: 50, z: -20, power: 1 }, p = S.props.find(p => p.name === 'crate');
+  const bad = { 'shell nowhere': () => S.shell(0, N, 50, 0, 1, 1, 1), 'shell too fast': () => S.shell(0, -600, 50, -20, Infinity, 1, 1), 'shell too far': () => S.shell(0, 1e30, 50, -20, 1, 1, 1), 'gun velocity': () => S.dropGun(0, -600, 50, -20, 0, 0, N), 'gun pitch': () => S.dropGun(0, -600, 50, -20, 0, N), 'magazine': () => S.dropMag(0, N, 50, 0), 'blast': () => S.blast(N, 0, 0), 'blast power': () => S.blast(-600, 0, -20, 350, N), 'bullet': () => S.bullet(p.a[7] - 100, p.a[8], p.a[9], 1, N, 0, 300, 1), 'bullet power': () => S.bullet(p.a[7] - 100, p.a[8], p.a[9], 1, 0, 0, 300, N),
+    'body blow': () => assert.equal(S.ragdoll(m, { ...at, dx: N }), false), 'body power': () => assert.equal(S.ragdoll(m, { ...at, power: N }), false), 'body speed': () => assert.equal(S.ragdoll(m, { ...at, vx: N }), false), 'body pose': () => { m.bones.chest.matrixWorld.elements[12] = N; assert.equal(S.ragdoll(m, at), false); } };
+  for (const k in bad) { S.reset(); m.stand(-600, 0, -20, 0, 0, 0); bad[k](); S.shell(0, -600, 50, -20, 60, 60, 0); assert.doesNotThrow(() => run(.6), k); }
+  S.reset(); m.stand(-600, 0, -20, 0, 0, 0); assert.equal(S.ragdoll(m, at), true); run(.5); assert.ok(finite(m)); S.reset();
+});
+
 test('a runner shoves things aside without launching them', () => {
   S.reset(); const r = S.props.find(p => p.name === 'pot' && p.a[8] < 10), me = { rx: r.a[7], ry: 0, rz: r.a[9] + 50, vx: 0, vz: -240, duckAmt: 0, alive: true }, was = [...r.a]; let top = 0, high = 0; S.players([me]);
   for (let i = 0; i < 40; i++) { me.rz -= 240 * DT; S.step(DT); top = Math.max(top, Math.hypot(r.vx, r.vy, r.vz)); high = Math.max(high, r.a[8] - was[8]); } S.players([]); run(2);

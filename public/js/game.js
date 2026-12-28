@@ -140,7 +140,7 @@ export class Game {
   }
   makeBot(e) {
     e.kind = 'bot'; e.buf = null; const n = +e.id.slice(1) || 0, body = newBody(e.x, e.y + .1, e.z); body.duck = false; e.body = body; e.prev = { x: e.x, y: e.y, z: e.z, eye: 64 };
-    e.brain = new BotBrain(this.nav, this.world, this.match?.diff ?? 1, (Math.random() * 1e9) | 0); e.gun = new Arsenal(this.gunEvents(e)); e.phase = n % 2;
+    e.brain = new BotBrain(this.nav, this.world, this.match?.diff ?? 1, (Math.random() * 1e9) | 0); e.gun = new Arsenal(this.gunEvents(e)); e.phase = n % 2; e.stamp = this.time; // drawn from here until its first tick, which on a fast display comes after the first frame
     e.cmdA = { reload: false, fire: false, fire2: false, scope: false }; e.see = { body, yaw: 0, pitch: 0, weapon: 0, ammo: 0, reloading: false, hp: 100, primary: 0, secondary: 5, punchP: 0, punchY: 0 };
     const p = [0, 1, 3, 0, 2, 1, 0, 3, 1, 0][n % 10]; e.loadout = { primary: p, secondary: n % 2 ? 4 : 5 }; e.gun.give(p, e.loadout.secondary); e.weapon = p; if (e.alive) e.hp = e.hp || 100; e.respawn = this.time + 1 + n * .15;
   }

@@ -48,8 +48,8 @@ Add `?debug` to the address to get `window.__sandline` in the console. `ARCHITEC
 
 ### Open questions
 
-- On one MacBook, bullets stopped doing damage and a knifed bot stayed standing with no score. The likely cause is the
-  rigid-body engine (Rapier) failing mid-match: effects used to run before damage. It has not been reproduced. Now the rules
-  run first, and a failing engine is dropped (`Game.setSim`, `Game.dropSim`) with a chat line naming the error. If that line
-  appears, its text and the browser console are what is needed to find the real cause.
+- Solved: on 120 Hz displays bullets could stop doing damage. A new bot could be drawn before its first tick, at a position
+  that was not a number; its first spent cartridge then stopped the rigid-body engine (Rapier) for good. New bots now have a
+  valid position from the first frame, and `sim.js` refuses such numbers. `test/refresh.test.mjs` plays at 60 to 240 Hz.
+  If chat ever says "Body physics switched off", its text and the browser console show the new cause.
 - Not yet checked by people: a match between two real players, sound by ear, Safari.

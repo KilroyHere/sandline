@@ -15,6 +15,7 @@ const G = 9.81, MAX_DOLLS = 8, GUNS = 14, MAGS = 10, SETS = 3, MAX_STEPS = 3;
 const SHELL_CAP = [30, 6, 26], GUN_MASS = [3.6, 3.1, 6.2, 2.2, 1.9, .9, .35, .4], SHELL_MASS = [.012, .03, .008];
 const AMBIENT = { r: .45, g: .47, b: .5 };               // light the meshes are drawn with; instances scale it to where they lie
 const ZERO = { x: 0, y: 0, z: 0 };
+const sane = (...v) => v.every(n => Math.abs(n) < 1e5);    // one NaN or absurd number stops the engine for good, some steps later
 const rest = () => new Promise(r => setTimeout(r));      // lets a frame through while loading
 
 let ready = null;                                        // the wasm module is unpacked once per page
@@ -119,6 +120,7 @@ class Sim {
   }
   /** Switches on the next body of a ring. The oldest few are already shrinking away when their turn comes. */
   spawn(pool, x, y, z, q, vx, vy, vz, wx, wy, wz) {
+    if (!sane(x, y, z, q.x, q.y, q.z, q.w, vx, vy, vz, wx, wy, wz)) return null;
     const n = pool.list.length, r = pool.list[pool.next]; pool.next = (pool.next + 1) % n; const b = r.body, d = this.dying.indexOf(r); if (d >= 0) this.dying.splice(d, 1);
     if (!r.used) this.unpark(r); r.scale = 1; r.age = 0; r.heard = 0; r.still = 0; r.tips = 0; r.lx = 1e9; r.fade = 0;
     b.setTranslation({ x: x * M, y: y * M, z: z * M }, true); b.setRotation(q, true); b.setLinvel({ x: vx * M, y: vy * M, z: vz * M }, true); b.setAngvel({ x: wx, y: wy, z: wz }, true); r.vx = vx * M; r.vy = vy * M; r.vz = vz * M;
@@ -268,7 +270,7 @@ class Sim {
         const turn = qmul(q, qaxis(0, 1, 0, k / s.turns * Math.PI * 2)), c = qrot(turn, { x: s.centre[0], y: s.centre[1], z: s.centre[2] }), l = Math.hypot(c.x, c.y, c.z) || 1, along = (c.x * dx + c.y * dy + c.z * dz) / l;
         const out = (22 + 30 * power * Math.random()) / l, push = power * (30 + 45 * Math.max(0, along) + 25 * Math.random()), v = { x: w.y * c.z - w.z * c.y, y: w.z * c.x - w.x * c.z, z: w.x * c.y - w.y * c.x };
         const p = this.spawn(pool, a[7] + c.x, a[8] + c.y, a[9] + c.z, turn, r.vx * IN + v.x + c.x * out + dx * push, r.vy * IN + v.y + c.y * out + dy * push + 12 * power, r.vz * IN + v.z + c.z * out + dz * push, w.x + rnd() * 9, w.y + rnd() * 9, w.z + rnd() * 9);
-        p.tint = r.tint; this.relight(p);
+        if (p) { p.tint = r.tint; this.relight(p); }
       }
     }
     for (const o of this.props) if (!o.broken && Math.abs(o.a[7] - a[7]) + Math.abs(o.a[8] - a[8]) + Math.abs(o.a[9] - a[9]) < 40) o.body.wakeUp(); this.busy = 2; // whatever leaned on it
@@ -303,6 +305,7 @@ class Sim {
   // ------------------------------------------------------------------ what the game tells us
   ragdoll(model, o = {}) {
     if (!model?.ragdollParts || !model.bones) return false; this.release(model);
+    const { vx = 0, vy = 0, vz = 0, dx = 0, dy = 0, dz = 0, power = 1 } = o; if (!sane(vx, vy, vz, dx, dy, dz, power) || !model.ragdollParts.every(p => sane(...model.bones[p.bone].matrixWorld.elements))) return false;
     const live = this.dolls.filter(d => !d.frozen); if (live.length >= MAX_DOLLS) this.freeze(live[0]);
     const d = new Ragdoll(this, model, o); this.dolls.push(d); this.busy = 2; return true;
   }
@@ -311,6 +314,7 @@ class Sim {
   release(model) { const i = this.dolls.findIndex(d => d.model === model); if (i < 0) return; const [d] = this.dolls.splice(i, 1); d.free(); model.setRagdoll?.(false); }
 
   bullet(ox, oy, oz, dx, dy, dz, dist, power = 1) {
+    if (!sane(ox, oy, oz, dx, dy, dz, dist, power)) return 0;
     const { ray, hits } = this; ray.origin.x = ox * M; ray.origin.y = oy * M; ray.origin.z = oz * M; ray.dir.x = dx; ray.dir.y = dy; ray.dir.z = dz; hits.length = 0;
     this.world.intersectionsWithRay(ray, (dist + 2) * M, true, this.onHit, undefined, GROUP.shootable); if (!hits.length) return 0; hits.sort((a, b) => a.toi - b.toi); let n = 0;
     for (const { r, toi } of hits) {
@@ -326,6 +330,7 @@ class Sim {
   calm(r) { const w = r.body.angvel(), s = Math.hypot(w.x, w.y, w.z), k = r.mass < .5 ? 26 : r.part ? 9 : 10; if (s > k) r.body.setAngvel({ x: w.x / s * k, y: w.y / s * k, z: w.z / s * k }, true); }
 
   blast(x, y, z, radius = 350, power = 1) {
+    if (!sane(x, y, z, radius, power)) return;
     const shove = (r, m, most) => {
       const a = r.a, dx = a[7] - x, dy = a[8] + 4 - y, dz = a[9] - z, d = Math.hypot(dx, dy, dz) || 1; if (d > radius) return; if (!this.level.clear(x, y + 3, z, a[7], a[8] + 3, a[9])) return;
       const f = (1 - d / radius) ** 2 * power; if (r.type?.breakAt && f > .1) return this.shatter(r, dx / d, dy / d + .3, dz / d, .8 + f * 2.2);
@@ -340,7 +345,7 @@ class Sim {
 
   dropGun(w, x, y, z, yaw = 0, pitch = 0, vx = 0, vy = 0, vz = 0) {
     const pool = this.pools.gun[w]; if (!pool) return; const all = this.pools.gun.flatMap(p => p.list.filter(r => r.used && !r.fade)); if (all.length >= GUNS) { const old = all.reduce((a, b) => (b.age > a.age || b.born < a.born ? b : a)); old.fade = 1; this.dying.push(old); }
-    const s = () => (Math.random() - .5), r = this.spawn(pool, x, y, z, qeuler(pitch, yaw), vx, vy, vz, s() * 4 - Math.cos(yaw) * 1.2, s() * 3, s() * 4 + Math.sin(yaw) * 1.2); r.born = this.now; return r;
+    const s = () => (Math.random() - .5), r = this.spawn(pool, x, y, z, qeuler(pitch, yaw), vx, vy, vz, s() * 4 - Math.cos(yaw) * 1.2, s() * 3, s() * 4 + Math.sin(yaw) * 1.2); if (r) r.born = this.now; return r;
   }
   dropMag(w, x, y, z, vx = 0, vy = 0, vz = 0) { const p = this.pools.mag[w]; if (!p) return; const s = () => (Math.random() - .5) * 7; this.spawn(p, x, y, z, qeuler(s() * .1, Math.random() * 6.28), vx, vy, vz, s(), s(), s()); }
   shell(w, x, y, z, vx = 0, vy = 0, vz = 0) {
