@@ -1,7 +1,7 @@
 // Procedural surface textures. Everything is painted from a few precomputed tileable noise tables, so all layers
 // together cost a few hundred milliseconds. Two texture arrays come out:
 //   color  RGBA8 sRGB, alpha = height (plaster damage sits below 0.55, the world shader relies on that)
-//   normal RG8, tangent-space normal derived from the height
+//   normal RGBA8, tangent-space normal derived from the height; blue = grain, so the detail layer gives relief and speckle in one lookup
 import * as THREE from './vendor/three.module.min.js';
 
 export const LAYER = { sand: 0, tan: 1, cream: 2, rose: 3, stone: 4, pave: 5, crate: 6, metal: 7, wood: 8, trim: 9, cloth: 10, glass: 11, detail: 12, barrel: 13 };
@@ -75,8 +75,8 @@ function plaster(cr, cg, cb, ox, oy, worn) {
     let v = 1 + (a - .5) * .15 + (c - .5) * .09 + (d - .5) * .07 + (st - .5) * .05, h = .86 + (b - .5) * .10 + (c - .5) * .05 + (d - .5) * .02;
     let r = cr * v + (b - .5) * 7, g = cg * v, l = cb * v - (b - .5) * 9;
     // hairline cracks follow a contour of warped noise
-    const e = Math.abs(b + (c - .5) * .16 - .52), crack = (1 - smooth(.001, .012, e)) * smooth(.52, .68, at(A, x + oy + 90, y + ox));
-    if (crack > 0) { const k = 1 - crack * .26; r *= k; g *= k; l *= k; h -= crack * .10; }
+    const e = Math.abs(b + (c - .5) * .24 + (d - .5) * .03 - .52), crack = (1 - smooth(.001, .008, e)) * smooth(.54, .72, at(A, x + oy + 90, y + ox)) * smooth(.34, .52, c);
+    if (crack > 0) { const k = 1 - crack * .30; r *= k; g *= k; l *= k; h -= crack * .05; }
     // damage: render coat first, then brick
     const m = at(A, x + ox + 256, y + oy + 128) + (c - .5) * .20 + (d - .5) * .035, coat = smooth(worn - .056, worn - .038, m);
     h -= smooth(worn - .085, worn - .05, m) * .13; // flaking edge
@@ -86,7 +86,7 @@ function plaster(cr, cg, cb, ox, oy, worn) {
       if (brick > 0) {
         const row = Math.floor(y / bh), bx = x / bw + (row & 1) * .5, id = Math.floor(bx) % 10, fx = (bx - Math.floor(bx)) * bw, fy = y - row * bh;
         const e2 = Math.min(fx, bw - fx, fy, bh - fy) + (c - .5) * 3, face = smooth(1.2, 3.2, e2), t = ((id * 37 + row * 91) % 17) / 17, q = .82 + t * .3 + (d - .5) * .25;
-        r = mix(r, mix(165, 176 * q, face), brick); g = mix(g, mix(142, 104 * q + t * 10, face), brick); l = mix(l, mix(116, 74 * q, face), brick);
+        r = mix(r, mix(160, 160 * q + t * 12, face), brick); g = mix(g, mix(140, 108 * q + t * 14, face), brick); l = mix(l, mix(116, 84 * q + t * 6, face), brick);
         h = mix(h, .16 + face * .2 + (d - .5) * .08, brick);
       }
     }
@@ -95,21 +95,21 @@ function plaster(cr, cg, cb, ox, oy, worn) {
 }
 
 function stone() {
-  const { dist, tone, hue } = courses(4, 105, 215, 11, 9);
+  const { dist, tone, hue } = courses(4, 105, 215, 11, 4);
   for (let y = 0, i = 0; y < N; y++) for (let x = 0; x < N; x++, i++) {
-    const a = A[i], c = C[i], d = D[i], e = dist[i] + (d - .5) * 2.5, face = smooth(2, 5.5, e), bev = smooth(2, 16, e);
+    const a = A[i], c = C[i], d = D[i], e = dist[i] + (d - .5) * 2.5 + (c - .5) * 2, face = smooth(1.2, 3.2, e), bev = smooth(1, 10, e);
     const pit = smooth(.30, .22, at(C, x + 131, y + 47)) * .6, chisel = at(V, y + 60, x) - .5;
     const v = (.90 + tone[i] * .2 + (a - .5) * .14 + (c - .5) * .12 + (d - .5) * .12 + chisel * .07 - pit * .2) * (.92 + bev * .08), k = hue[i] - .5;
-    put(i, mix(120, 184 * v + k * 9, face), mix(103, 160 * v, face), mix(82, 128 * v - k * 14, face), .14 + face * .26 + bev * .34 + tone[i] * .08 + (c - .5) * .14 + (d - .5) * .06 + chisel * .06 - pit * .2);
+    put(i, mix(142, 184 * v + k * 9, face), mix(123, 161 * v, face), mix(98, 131 * v - k * 14, face), .14 + face * .26 + bev * .34 + tone[i] * .08 + (c - .5) * .14 + (d - .5) * .06 + chisel * .06 - pit * .2);
   }
 }
 
 function pave() {
-  const { dist, tone, hue } = courses(4, 96, 190, 29, 7);
+  const { dist, tone, hue } = courses(4, 96, 190, 29, 3);
   for (let y = 0, i = 0; y < N; y++) for (let x = 0; x < N; x++, i++) {
-    const a = A[i], b = B[i], c = C[i], d = D[i], e = dist[i] + (d - .5) * 2, sandy = smooth(.55, .8, b) * .55;
-    const face = smooth(1.5, 5, e) * (1 - sandy * smooth(26, 2, e)), bev = smooth(1, 12, e), v = .92 + tone[i] * .17 + (a - .5) * .12 + (c - .5) * .10 + (d - .5) * .11, k = hue[i] - .5;
-    put(i, mix(170 + d * 14, 178 * v + k * 12, face), mix(144 + d * 12, 166 * v, face), mix(112 + d * 10, 146 * v - k * 12, face), .36 + face * .2 + bev * .16 + tone[i] * .06 + (c - .5) * .10 + (d - .5) * .06);
+    const a = A[i], b = B[i], c = C[i], d = D[i], e = dist[i] + (d - .5) * 2 + (c - .5) * 2, sandy = smooth(.55, .8, b) * .55;
+    const face = smooth(.8, 2.8, e) * (1 - sandy * smooth(26, 2, e)), bev = smooth(1, 12, e), v = .92 + tone[i] * .17 + (a - .5) * .12 + (c - .5) * .10 + (d - .5) * .11, k = hue[i] - .5;
+    put(i, mix(150 + d * 26, 178 * v + k * 12, face), mix(130 + d * 24, 165 * v, face), mix(104 + d * 20, 145 * v - k * 12, face), .36 + face * .2 + bev * .16 + tone[i] * .06 + (c - .5) * .10 + (d - .5) * .06);
   }
 }
 
@@ -139,7 +139,7 @@ function crate() {
     let sh = 1; // contact shadow the raised boards drop on the panel behind them
     if (lift < 2) sh = mix(.60, 1, smooth(0, 22, Math.min(ex, ey) - F)); if (!lift) sh *= mix(.66, 1, smooth(34, 50, diag));
     const v = (.84 + t * .2 + lift * .06 + g + (D[i] - .5) * .07 + (A[i] - .5) * .12) * (.42 + .58 * gap) * sh;
-    put(i, 180 * v, 141 * v, (93 + t * 10) * v, .1 + lift * .26 + gap * .16 + smooth(0, 14, e) * .05 + g * .16);
+    put(i, 172 * v, 140 * v, (101 + t * 12) * v, .1 + lift * .26 + gap * .16 + smooth(0, 14, e) * .05 + g * .16);
   }
   for (const [nx, ny] of nails) for (let y = -6; y <= 6; y++) for (let x = -6; x <= 6; x++) {
     const d = Math.hypot(x, y); if (d > 6) continue; const i = (ny + y) * N + nx + x, k = base + i * 4, s = smooth(6, 4, d);
@@ -156,7 +156,7 @@ function metal() { // corrugated sheet, painted teal, rust creeping from the sea
       const rust = smooth(.60, .74, at(B, x + 40, y) * .66 + c * .24 + st * .16 + smooth(46, 0, seam) * .17), fade = (at(A, x + 99, y + 200) - .5) * .25;
       const v = (.86 + w * .18 + (a - .5) * .15 + (d - .5) * .07 + fade) * (.6 + lap * .4), q = .72 + c * .45 + (d - .5) * .3;
       const chip = smooth(.44, .5, rust) * (1 - smooth(.5, .7, rust)) * .5; // bare edge around the rust
-      put(i, mix(66 * v, 134 * q, rust) + chip * 30, mix(136 * v, 78 * q, rust) + chip * 14, mix(139 * v, 46 * q, rust), .2 + w * .5 + lap * .12 + rust * (d - .5) * .16 - rust * .03);
+      put(i, mix(66 * v, 112 * q, rust) + chip * 30, mix(136 * v, 74 * q, rust) + chip * 14, mix(139 * v, 53 * q, rust), .2 + w * .5 + lap * .12 + rust * (d - .5) * .16 - rust * .03);
     }
   }
 }
@@ -207,13 +207,13 @@ function detail() { // utility noise, stored so that the sRGB decode gives the v
 
 // Normal from height, plus a touch of cavity shading painted into the colour.
 function finish(layer, normal, strength, cavity) {
-  const o = layer * PX * 2;
+  const o = layer * PX * 4;
   for (let y = 0, i = 0; y < N; y++) {
     const u = ((y + 1) & W) << 9, d = ((y - 1) & W) << 9, u4 = ((y + 4) & W) << 9, d4 = ((y - 4) & W) << 9, r = y << 9;
     for (let x = 0; x < N; x++, i++) {
       const nx = (H[r | ((x - 1) & W)] - H[r | ((x + 1) & W)]) * strength, ny = (H[d | x] - H[u | x]) * strength, s = 127 / Math.sqrt(nx * nx + ny * ny + 1), h = H[i];
-      normal[o + i * 2] = 128 + nx * s; normal[o + i * 2 + 1] = 128 + ny * s;
-      let c = 1 + (h * 4 - H[r | ((x - 4) & W)] - H[r | ((x + 4) & W)] - H[d4 | x] - H[u4 | x]) * cavity; c = c < .62 ? .62 : c > 1.16 ? 1.16 : c;
+      normal[o + i * 4] = 128 + nx * s; normal[o + i * 4 + 1] = 128 + ny * s; normal[o + i * 4 + 2] = (D[i] * .55 + C[i] * .45) * 255;
+      let c = 1 + (h * 4 - H[r | ((x - 4) & W)] - H[r | ((x + 4) & W)] - H[d4 | x] - H[u4 | x]) * cavity; c = c < .62 ? .62 : c > 1.07 ? 1.07 : c;
       const k = base + i * 4; color[k] *= c; color[k + 1] *= c; color[k + 2] *= c; color[k + 3] = h * 255;
     }
   }
@@ -229,7 +229,7 @@ export const breathe = () => new Promise(r => { const c = new MessageChannel(); 
 
 export async function buildTextures(anisotropy = 8, onProgress = () => {}) {
   color = new Uint8ClampedArray(PX * 4 * LAYERS); H = new Float32Array(PX);
-  const normal = new Uint8Array(PX * 2 * LAYERS), out = color;
+  const normal = new Uint8Array(PX * 4 * LAYERS), out = color;
   A = noise(3, 3, 6, 101); B = noise(6, 6, 5, 202); await breathe();
   C = noise(24, 24, 4, 303); D = noise(128, 128, 3, 404, .7); V = noise(64, 3, 4, 505, .6); await breathe();
   for (let l = 0; l < LAYERS; l++) {
@@ -238,12 +238,12 @@ export async function buildTextures(anisotropy = 8, onProgress = () => {}) {
     onProgress((l + 1) / LAYERS); await breathe();
   }
   A = B = C = D = V = H = color = null;
-  const make = (data, format, space) => {
+  const make = (data, format, space, sharp) => {
     const t = new THREE.DataArrayTexture(data, N, N, LAYERS);
     t.format = format; t.type = THREE.UnsignedByteType; t.colorSpace = space;
     t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
-    t.generateMipmaps = true; t.anisotropy = anisotropy; t.needsUpdate = true;
+    t.generateMipmaps = true; t.anisotropy = sharp; t.needsUpdate = true;
     return t;
   };
-  return { color: make(new Uint8Array(out.buffer), THREE.RGBAFormat, THREE.SRGBColorSpace), normal: make(normal, THREE.RGFormat, THREE.NoColorSpace) };
+  return { color: make(new Uint8Array(out.buffer), THREE.RGBAFormat, THREE.SRGBColorSpace, anisotropy), normal: make(normal, THREE.RGBAFormat, THREE.NoColorSpace, Math.min(4, anisotropy)) };
 }
