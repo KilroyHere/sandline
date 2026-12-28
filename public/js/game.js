@@ -43,7 +43,7 @@ export class Game {
     this.ground = (x, y, z) => { const r = world.trace(x, y + 20, z, x, y - 20, z); return r.f < 1 && !r.startSolid ? y + 20 - 40 * r.f : y; };
     this.path = { hit: null, impact: (x, y, z, nx, ny, nz, m, exit) => this.impact(x, y, z, nx, ny, nz, m, exit), leg: (...a) => this.leg(...a) }; this.names = Array.from({ length: 8 }, () => ({ name: '', x: 0, y: 0, hp: 0, visible: 0 }));
     this.nadeId = 0; this.enemies = []; this.allies = []; this.dots = []; this.foe = e => this.isFoe(this.shooter, e);
-    this.cam = { x: 0, y: 80, z: 0, yaw: 0, pitch: 0 }; this.punch = new Punch();
+    this.cam = { x: 0, y: 80, z: 0, yaw: 0, pitch: 0 }; this.punch = new Punch(); A.setOccluder?.((x, y, z) => this.occ(x, y, z));
   }
   makeModel() { const m = new PlayerModel(this.R.actorMaterial); m.root.visible = false; m.groundAt = (x, y, z) => this.ground(x, y, z); this.R.scene.add(m.root); return m; }
 
@@ -191,8 +191,8 @@ export class Game {
         this.throwNade(e, o, kind); this.push([EV.nade, e.id, kind, ...o], 1);
       },
       dry: () => own('dry'), reload: (w, s) => { if (mine) view.reload(s); own('magout'); e.magdrop = this.time + s * .28; e.magin = this.time + s * .6; e.boltAt = this.time + s * .86; },
-      draw: w => { e.weapon = w; e.magdrop = e.magin = e.boltAt = 0; if (mine) { view.cancelReload(); view.equip(w); A.play('draw'); } },
-      scope: l => { e.scoped = l > 0; if (mine) { this.R.setFov(this.fov()); if (l) A.play('scope'); } },
+      draw: w => { e.weapon = w; e.magdrop = e.magin = e.boltAt = 0; if (mine) { view.cancelReload(); view.equip(w); A.play('draw'); } else if (w < 7) at('draw', .6); },
+      scope: l => { e.scoped = l > 0; if (mine) { this.R.setFov(this.fov()); if (l) A.play('scope'); } else if (l) at('scope', .8); },
     };
   }
   fire(e, w, yaw, pitch) {
@@ -214,7 +214,7 @@ export class Game {
   struck(t, dmg, part, x, y, z, dx, dy, dz) {
     const s = this.shot, l = t.last; l.x = x - (t.rx ?? t.x); l.y = y - (t.ry ?? t.y); l.z = z - (t.rz ?? t.z); l.at = this.time; if (s.real) this.dealt(s.e, t, dmg, part, s.w, dx, dy, dz); this.R.fx.blood(x, y, z, dx, dy, dz); if (t.kind !== 'me') this.A.play('flesh', { x, y, z, gain: .8 });
     const r = this.world.trace(x, y, z, x + dx * 90, y + dy * 90, z + dz * 90); if (r.f < 1 && !r.startSolid) this.R.fx.splat?.(x + dx * 90 * r.f, y + dy * 90 * r.f, z + dz * 90 * r.f, r.nx, r.ny, r.nz);
-    if (t.alive) this.flinchBody(t, part, dx, dy, dz, s.w, dmg);
+    if (t.alive) { this.flinchBody(t, part, dx, dy, dz, s.w, dmg); if (t.kind !== 'me' && !t.protect) this.A.pain?.(t.id, dmg, t.x, t.y + 62, t.z); }
   }
   flinchBody(t, part, dx, dy, dz, w, dmg) { const l = t.last; l.part = part; l.dx = dx; l.dy = dy; l.dz = dz; l.w = w; if (t.kind !== 'me') t.model.hit?.(part, dx, dz, clamp(dmg / 40, .3, 1.6)); }
   impact(x, y, z, nx, ny, nz, m, exit) { this.R.fx.impact(x, y, z, nx, ny, nz, m, exit); if (!exit && dist(x, y, z, this.cam) < 1500) this.A.play(SURF[m], { x, y, z }); }
@@ -248,7 +248,7 @@ export class Game {
     t.body.tag = Math.min(t.body.tag, w === 2 ? .35 : .55); const shove = w > 6 ? raw * 3.2 : raw * .25; t.body.vx += dx * shove; t.body.vz += dz * shove; if (w > 6 && raw > 30) { t.body.vy = Math.max(t.body.vy, 150); t.body.ground = false; }
     if (t.kind === 'me') { this.A.play('hurt'); if (src && src !== t) this.ui.damageFrom(-wrap(Math.atan2(-(src.x - t.x), -(src.z - t.z)) - t.yaw), lost); this.flinch = Math.min(2.4, (this.flinch || 0) + lost * (part === 0 ? .05 : .025)); this.flinchY = (Math.random() - .5) * lost * .03; }
     else if (t.brain && src) t.brain.hurt(src.x, src.y, src.z);
-    if (t.hp <= 0) this.die(t, src, w, part);
+    if (t.hp <= 0) this.die(t, src, w, part); else if (w > 6 && t.kind !== 'me') this.A.pain?.(t.id, raw, t.x, t.y + 62, t.z);
   }
   die(t, src, w, part) {
     const l = t.last; this.push([EV.die, t.id, src?.id ?? t.id, w, part, t.life, Math.round(l.dx * 100), Math.round(l.dy * 100), Math.round(l.dz * 100)], 1.5); this.onDie(t, src || t, w, part === 0);
@@ -258,7 +258,7 @@ export class Game {
   onDie(t, src, w, head) {
     t.alive = false; t.hp = 0; t.dead = this.time; if (src !== t && src.owned) { src.kills++; src.gun.refill(); }
     const mine = src === this.me && src !== t;
-    if (mine && this.ui.settings.hitMarks) { this.ui.hitmarker(!!head, true); this.A.play('kill'); } this.A.play('hurt', { x: t.x, y: t.y + 50, z: t.z, gain: .6 });
+    if (mine && this.ui.settings.hitMarks) { this.ui.hitmarker(!!head, true); this.A.play('kill'); } this.A.die?.(t.id, !!head, t.x, t.y + 50, t.z);
     this.ui.kill({ killer: src === t ? '' : src.name, victim: t.name, weapon: w, head: !!head, mine, teamK: src.team, teamV: t.team });
     const dx = t.x - src.x, dz = t.z - src.z, l = Math.hypot(dx, dz) || 1; this.collapse(t, w, dx / l, dz / l, !!head);
   }
@@ -338,7 +338,7 @@ export class Game {
     const b = e.buf.length >= 24 ? e.buf.shift() : new Float64Array(8), f = s[5], last = e.buf[e.buf.length - 1];
     b[0] = t; b[1] = clamp(s[0], -2000, 2000); b[2] = clamp(s[1], -50, 1000); b[3] = clamp(s[2], -2000, 2000); b[4] = s[3] / 1000; b[5] = clamp(s[4] / 1000, -1.6, 1.6); b[6] = f; b[7] = s[10];
     if (last && last[7] !== b[7]) { e.buf.length = 0; e.x = b[1]; e.y = b[2]; e.z = b[3]; this.leaveBody(e); e.dead = 0; } e.buf.push(b);
-    e.weapon = clamp(s[6] | 0, 0, 9); e.hp = clamp(s[7], 0, 100); e.kills = s[8] | 0; e.deaths = s[9] | 0; if (e.life !== s[10] || !(f & F.alive)) e.alive = !!(f & F.alive); e.life = s[10]; e.team = clamp(s[11] | 0, 0, 2);
+    this.A.handling?.(e, clamp(s[6] | 0, 0, 9), !!(f & F.reload), !!(f & F.scoped)); e.weapon = clamp(s[6] | 0, 0, 9); e.hp = clamp(s[7], 0, 100); e.kills = s[8] | 0; e.deaths = s[9] | 0; if (e.life !== s[10] || !(f & F.alive)) e.alive = !!(f & F.alive); e.life = s[10]; e.team = clamp(s[11] | 0, 0, 2);
     e.protect = !!(f & F.protect); e.reloading = !!(f & F.reload); e.scoped = !!(f & F.scoped); e.walk = !!(f & F.walk);
   }
   event(from, [, type, a, b, c, d, g, h, i, j], p) {
@@ -389,7 +389,7 @@ export class Game {
     if (b.landed > 580) { const q = (b.landed - 580) * .25; e.hp = Math.max(1, e.hp - Math.floor(q)); }
     if (e.magdrop && this.time > e.magdrop) { e.magdrop = 0; if (e.gun.reloading) this.sim?.dropMag(e.weapon, e.x - Math.sin(e.yaw) * 14, e.y + e.eye - 16, e.z - Math.cos(e.yaw) * 14, e.vx, -20, e.vz); }
     if (e.magin && this.time > e.magin) { e.magin = 0; if (e.gun.reloading) this.A.play('magin', e.kind === 'me' ? undefined : { x: e.x, y: e.y + 50, z: e.z, gain: .7 }); }
-    if (e.boltAt && this.time > e.boltAt) { e.boltAt = 0; if (e.gun.reloading && e.kind === 'me') this.A.play('bolt'); }
+    if (e.boltAt && this.time > e.boltAt) { e.boltAt = 0; if (e.gun.reloading) this.A.play('bolt', e.kind === 'me' ? undefined : { x: e.x, y: e.y + 50, z: e.z, gain: .7 }); }
     this.steps(e, dt);
   }
   steps(e, dt) {
