@@ -1,0 +1,118 @@
+// Bomb defusal: the rules alone, then whole matches, then several clients over a lossy network.
+import test from 'node:test'; import assert from 'node:assert/strict';
+globalThis.document ??= { hidden: false }; const { Game } = await import('../public/js/game.js');
+const { Rounds, B, T, WHY, SITES, START, CAP, HALF, VEST, HELMET, KIT, attackers, bombDamage, packGear, shopping, siteAt } = await import('../public/js/rounds.js');
+const { World } = await import('../public/js/physics.js'); const { buildMap } = await import('../public/js/map.js'); const THREE = await import('../public/js/vendor/three.module.min.js');
+const DT = 1 / 128, A = SITES[0], man = (id, team, x = 0, z = 0) => ({ id, team, alive: true, x, y: 0, z, ground: true, use: false });
+// Round 1: team 1 attacks. Two against two, bomb with a1, everybody on site A.
+const setup = () => { const R = new Rounds(), L = [man('a1', 1, A.x, A.z), man('a2', 1), man('d1', 2, A.x + 30, A.z), man('d2', 2, 1300, 0)]; for (const e of L) R.purse(e.id); R.give('a1'); return { R, L, a1: L[0], a2: L[1], d1: L[2], d2: L[3] }; };
+const run = (R, L, s, left = 100, round = 1) => { let w = 0; for (let i = 0; i < Math.round(s / DT) && !w; i++) w = R.tick(DT, L, left - i * DT, round); return w; };
+const plant = s => { s.a1.use = true; run(s.R, s.L, T.plant + .05); s.a1.use = false; assert.equal(s.R.bomb.state, B.planted); return s; };
+
+test('a round ends by elimination, on time, by the bomb or by a defuse', () => {
+  let s = setup(); s.d1.alive = s.d2.alive = false; assert.equal(run(s.R, s.L, 1), 1); assert.equal(s.R.why, WHY.kills);
+  s = setup(); s.a1.alive = s.a2.alive = false; assert.equal(run(s.R, s.L, 1), 2); assert.equal(s.R.why, WHY.kills);
+  s = setup(); assert.equal(run(s.R, s.L, 3, 2), 2); assert.equal(s.R.why, WHY.time);
+  s = plant(setup()); assert.equal(run(s.R, s.L, 41, 40), 1); assert.equal(s.R.why, WHY.bomb); assert.equal(s.R.bomb.state, B.exploded);
+  s = plant(setup()); s.d1.use = true; assert.equal(run(s.R, s.L, T.defuse - .1, 40), 0); assert.equal(run(s.R, s.L, .2, 30), 2); assert.equal(s.R.why, WHY.defuse); assert.equal(s.R.bomb.state, B.defused);
+  s = plant(setup()); s.a1.alive = s.a2.alive = false; assert.equal(run(s.R, s.L, 5, 40), 0, 'dead attackers can still win by the bomb'); assert.equal(run(s.R, s.L, 2, 1), 1);
+  s = plant(setup()); s.d1.alive = s.d2.alive = false; assert.equal(run(s.R, s.L, 1, 40), 1); assert.equal(s.R.why, WHY.kills);
+  s = plant(setup()); s.R.purse('d1').kit = true; s.d1.use = true; assert.equal(run(s.R, s.L, T.kit + .05, 40), 2, 'half the time with a kit');
+  const R = new Rounds(), only = [man('a1', 1)]; assert.equal(run(R, only, 1, .5), 0, 'nobody to play against');
+});
+test('planting takes three seconds in one place, inside a site, by the carrier', () => {
+  let s = setup(); s.a1.use = true; run(s.R, s.L, 2.9); assert.equal(s.R.bomb.state, B.carried); s.a1.use = false; run(s.R, s.L, .1); assert.equal(s.R.bomb.progress, 0, 'letting go starts over');
+  s = setup(); s.a1.use = true; for (let i = 0; i < 6 / DT; i++) { s.a1.x = A.x0 + 20 + i * DT * 50; s.R.tick(DT, s.L, 90, 1); } assert.equal(s.R.bomb.state, B.carried, 'not on the move');
+  for (const f of [e => { e.x = 0; e.z = 0; }, e => { e.ground = false; }, e => { e.y = 64; }]) { s = setup(); f(s.a1); s.a1.use = true; run(s.R, s.L, 5); assert.equal(s.R.bomb.state, B.carried); }
+  s = setup(); s.a2.x = A.x; s.a2.z = A.z; s.a2.use = s.d1.use = true; run(s.R, s.L, 5); assert.equal(s.R.bomb.state, B.carried, 'only the carrier');
+  for (const q of SITES) assert.equal(SITES[siteAt(q.x, 0, q.z)], q);
+});
+test('defusing needs a defender, alive, close, still holding on', () => {
+  for (const f of [e => { e.x += 200; }, e => { e.alive = false; }, e => { e.y = 200; }, e => { e.team = 1; }]) { const s = plant(setup()); f(s.d1); s.d1.use = true; run(s.R, s.L, 12, 40); assert.equal(s.R.bomb.state, B.planted); }
+  const s = plant(setup()); s.d1.use = true; run(s.R, s.L, 8, 40); s.d1.use = false; run(s.R, s.L, .1, 32); s.d1.use = true; assert.equal(run(s.R, s.L, 8, 31), 0, 'starts over'); s.d2.x = s.R.bomb.x; s.d2.z = s.R.bomb.z; s.d2.use = true; assert.equal(s.R.bomb.actor, 'd1', 'one at a time');
+  const w = plant(setup()); w.d1.use = true; for (let i = 0; i < 12 / DT; i++) w.R.tick(DT, w.L, 40, 1, null, () => false); assert.equal(w.R.bomb.state, B.planted, 'not through a wall');
+});
+test('the bomb falls with its carrier and is picked up by attackers only', () => {
+  const s = setup(); run(s.R, s.L, .1); s.a1.alive = false; run(s.R, s.L, .1); const b = s.R.bomb; assert.equal(b.state, B.dropped); assert.ok(Math.hypot(b.x - s.a1.x, b.z - s.a1.z) < 1);
+  s.d1.x = b.x; s.d1.z = b.z; run(s.R, s.L, .1); assert.equal(b.state, B.dropped); s.a2.x = b.x + 20; s.a2.z = b.z; run(s.R, s.L, .1); assert.equal(b.carrier, 'a2'); s.L.splice(1, 1); run(s.R, s.L, .1); assert.equal(b.state, B.dropped, 'also when he leaves the match');
+});
+test('money: wins, a growing loss bonus, plants, kills once each, a ceiling', () => {
+  const { R, L } = setup(), m = id => R.purse(id).money; assert.equal(m('a1'), START); const L2 = L.map(e => ({ ...e, alive: false }));
+  const lost = []; for (let i = 0; i < 5; i++) { const q = m('d1'); R.settle(1, WHY.kills, L2, 1); lost.push(m('d1') - q); } assert.deepEqual(lost, [1900, 2400, 2900, 3400, 3400]); assert.equal(m('a1'), CAP, 'never more than the ceiling');
+  R.purse('d1').money = 0; const q = m('d1'); R.settle(2, WHY.kills, L2, 1); assert.equal(m('d1') - q, 3250); const p = m('d1'); R.settle(1, WHY.kills, L2, 1); assert.equal(m('d1') - p, 2900, 'one win takes one step off');
+  for (let i = 0; i < 9; i++) R.settle(1, WHY.bomb, L2, 1); assert.equal(m('a1'), CAP);
+  const s = plant(setup()), n = id => s.R.purse(id).money; assert.equal(n('a1'), START + 300); s.d1.use = true; run(s.R, s.L, 11, 40); s.R.settle(2, WHY.defuse, s.L, 1); assert.equal(n('a2'), START + 1900 + 800, 'a lost plant still pays'); assert.equal(n('d1'), START + 3500 + 300); assert.equal(n('d2'), START + 3500);
+  const t = setup(); t.a2.alive = false; t.R.settle(2, WHY.time, t.L, 1); assert.equal(t.R.purse('a1').money, START, 'hiding from the clock pays nothing'); assert.equal(t.R.purse('a2').money, START + 1900);
+  const k = setup().R; for (let i = 0; i < 3; i++) k.kill('d1', 'a1', 3, 1); assert.equal(k.purse('a1').money, START + 600); k.kill('d1', 'a1', 2, 2); assert.equal(k.purse('a1').money, START + 700); k.kill('d2', 'd2', 7, 1); assert.equal(k.purse('d2').money, START);
+});
+test('the shop: prices, sides, no buying twice, no money no goods', () => {
+  const R = new Rounds(), p = R.purse('x'); assert.equal(R.buy('x', 0, true), 'money'); p.money = 16000;
+  assert.equal(R.buy('x', 1, true), 'side'); assert.equal(R.buy('x', 0, false), 'side'); assert.equal(R.buy('x', KIT, true), 'side'); for (const bad of [5, 6, -1, 99, NaN, null, 'AK', {}, undefined]) assert.equal(R.buy('x', bad, true), 'item'); assert.equal(p.money, 16000);
+  assert.equal(R.buy('x', 0, true), ''); assert.equal(p.money, 13300); assert.equal(R.buy('x', 0, true), 'have'); assert.equal(R.buy('x', VEST, true), ''); assert.equal(R.price('x', HELMET, true), 350, 'only the helmet is missing'); assert.equal(R.buy('x', HELMET, true), ''); assert.equal(R.buy('x', HELMET, true), 'have');
+  for (const n of [7, 8, 9]) { assert.equal(R.buy('x', n, true), ''); assert.equal(R.buy('x', n, true), 'have'); } assert.equal(p.money, 13300 - 1000 - 800); assert.ok(R.price('x', 2, true) === 4750);
+});
+test('gear: the living keep what is left, the dead start bare, half time starts over', () => {
+  const R = new Rounds(), give = id => Object.assign(R.purse(id), { primary: 0, helmet: true, kit: true, armor: 100, nades: 7, money: 5000 }); give('a'); give('b'); give('gone');
+  R.next([{ id: 'a', alive: true, armor: 41.6, left: 2 }, { id: 'b', alive: false, armor: 90, left: 7 }], 3); const a = R.purse('a'), b = R.purse('b');
+  assert.deepEqual([a.primary, a.armor, a.helmet, a.kit, a.nades], [0, 42, true, true, 2]); assert.deepEqual([b.primary, b.armor, b.helmet, b.kit, b.nades, b.money], [-1, 0, false, false, 0, 5000]); assert.ok(!R.purses.has('gone'));
+  R.next([{ id: 'a', alive: true, armor: 1e9, left: 255 }], 4); assert.deepEqual([a.armor, a.nades], [42, 2], 'a claim cannot add anything'); R.next([{ id: 'a', alive: true, armor: 9, left: 7 }], HALF + 1); assert.deepEqual([R.purse('a').money, R.purse('a').primary], [START, -1]); assert.notEqual(attackers(HALF), attackers(HALF + 1));
+});
+test('a copy of the rules survives the wire, garbage does not break it', () => {
+  const s = plant(setup()); s.R.purse('a1').primary = 2; s.R.purse('d1').armor = 77; s.d1.use = true; run(s.R, s.L, 4, 30); const c = new Rounds(); c.adopt(...JSON.parse(JSON.stringify([s.R.pack(), s.R.packPurses(s.L)])));
+  for (const e of s.L) assert.deepEqual([c.purse(e.id).money, packGear(c.purse(e.id))], [s.R.purse(e.id).money, packGear(s.R.purse(e.id))]); assert.ok(Math.abs(c.bomb.progress - 4) < .05); assert.equal(run(c, s.L, 6.1, 26), 2, 'the next host finishes the defuse');
+  for (const bad of [null, 5, [], [1e99, NaN, 'x', {}, [], 7, 'q'], [[], ['x'], [5, 5, 5], ['a', 'b', 'c'], ['__proto__', 1e99, -1], null]]) { assert.doesNotThrow(() => c.adopt(bad, bad)); const b = c.bomb; assert.ok([b.x, b.y, b.z, b.progress].every(Number.isFinite) && b.state >= 0 && b.state <= 5 && typeof b.carrier === 'string'); for (const p of c.purses.values()) assert.ok(p.money >= 0 && p.money <= CAP && p.primary >= -1 && p.primary < 4 && p.armor <= 100); }
+});
+test('bots shop within their means and for their side', () => {
+  for (const attacking of [true, false]) for (let m = 0; m <= CAP; m += 450) for (const roll of [.1, .4, .6, .9]) for (const last of [true, false]) { const R = new Rounds(), p = R.purse('b'); p.money = m; for (const i of shopping(p, { attacking, last, awp: true, roll, level: 1 })) assert.equal(R.buy('b', i, attacking), '', `${i} for ${m}`); if (m >= 6000) assert.ok(p.primary >= 0 && p.armor === 100, 'rich and unarmed'); }
+  assert.ok(bombDamage(100) > 400 && bombDamage(1100) === 0);
+});
+
+// ---------------------------------------------------------------- in the game
+const world = new World(buildMap()), noop = new Proxy(() => {}, { get: (t, k) => (k === 'settings' ? { fov: 90 } : noop), apply: () => undefined });
+class Hub { constructor() { this.c = []; this.q = []; this.max = 0; } send(from, o) { const s = JSON.stringify(o); assert.ok(s.length <= 4000, 'size ' + s.length); this.max = Math.max(this.max, s.length); for (const n of this.c) if (n !== from && Math.random() > .03) this.q.push([n, from.id, s]); } pump() { const q = this.q; this.q = []; for (const [n, id, s] of q) if (this.c.includes(n) && this.c.some(x => x.id === id)) n.onState(id, JSON.parse(s), performance.now()); } }
+const client = (hub, id) => { const net = { kind: 'ws', id, ping: 30, onState() {}, onLeave() {}, async join() { hub.c.push(net); }, leave() { hub.c = hub.c.filter(x => x !== net); for (const o of hub.c) o.onLeave(id); }, send(o) { hub.send(net, o); } };
+  const ui = new Proxy({}, { get: (t, k) => (k === 'settings' ? { fov: 90 } : () => {}) }), g = new Game({ R: { scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), actorMaterial: new THREE.MeshBasicMaterial(), sampleLight() {}, setFov() {}, fx: noop, blobs: noop }, A: noop, ui, world, view: Object.assign(Object.create(noop), { light: { sun: 1, r: 0, g: 0, b: 0 }, setVisible() {}, equip() {}, muzzleWorld(c, v) { v.set(0, 0, 0); }, ejectWorld() {}, setTeam() {}, fire() {}, reload() {}, cancelReload() {}, melee() {}, throwNade() {} }) }); return { g, net }; };
+const join = async (hub, cs, c, name, x = {}) => { let done = null; c.g.start({ net: c.net, code: 'x', name, gameMode: 'bomb', bots: 0, difficulty: 1, loadout: { primary: 0, secondary: 5 }, ...x }).then(v => { done = v; }); while (done === null) { await new Promise(r => setTimeout(r, 15)); for (const o of cs) if (o !== c && o.g.active && o.g.me.life) o.g.sendState(); hub.pump(); } assert.equal(done, true); c.g.n = 0; };
+const go = (hub, cs, s, stop) => { for (let i = 0; i < s * 128 && !stop?.(); i++) { for (const c of cs) if (c.g.active) c.g.tick(++c.g.n); if (i % 5 === 0) { for (const c of cs) if (c.g.active) c.g.sendState(); hub.pump(); } } };
+const put = (g, x, z) => { const b = g.me.body; b.x = x; b.y = 0; b.z = z; b.vx = b.vy = b.vz = 0; b.ground = true; };
+const pair = async (x = {}) => { const hub = new Hub(), a = client(hub, 'a1'), b = client(hub, 'b-two'), cs = [a, b]; await join(hub, cs, a, 'Ann', x); await join(hub, cs, b, 'Bo'); go(hub, cs, .3); assert.deepEqual([a.g.host, b.g.host, a.g.me.team, b.g.me.team], [true, false, 1, 2]); return { hub, a, b, cs, R: a.g.bomb.rules }; };
+
+test('two clients: buying through the host, plant, defuse, money and gear on both screens', async () => {
+  const { hub, a, b, cs, R } = await pair(); a.g.match.end = a.g.time + 5; go(hub, cs, .2); assert.equal(b.g.match.mode, 3); assert.equal(b.g.bomb.rules.purse('b-two').money, START); assert.equal(b.g.me.gun.slots[0], -1, 'a pistol to begin with');
+  assert.equal(b.g.bomb.request(KIT), ''); go(hub, cs, .4); assert.equal(R.purse('b-two').money, START - 400); assert.equal(b.g.bomb.rules.purse('b-two').money, START - 400); assert.equal(b.g.me.kit, true); assert.equal(b.g.bomb.request(KIT), 'have'); assert.equal(b.g.bomb.request(1), 'money');
+  // what a forged request gets
+  for (const i of [1, 0, KIT, 'x', null, 1e9, -3]) b.g.askBuy(i); b.g.push([5, 'a1', VEST], 1); go(hub, cs, .5); assert.equal(R.purse('b-two').money, START - 400); assert.equal(R.purse('a1').armor, 0, 'nobody shops for somebody else');
+  go(hub, cs, 6, () => a.g.match.rs === 1); go(hub, cs, .3); assert.equal(b.g.match.rs, 1); b.g.askBuy(VEST); go(hub, cs, .5); assert.equal(R.purse('b-two').armor, 0, 'the shop is closed');
+  assert.equal(R.bomb.carrier, 'a1'); put(b.g, 1300, 0); put(a.g, A.x, A.z); b.g.me.use = true; go(hub, cs, .2); a.g.me.cmd.use = true; a.g.me.cmd.f = 1; go(hub, cs, 3.4); assert.equal(R.bomb.state, B.planted); assert.ok(Math.hypot(a.g.me.x - A.x, a.g.me.z - A.z) < 5, 'planting holds you in place'); a.g.me.cmd.use = false; a.g.me.cmd.f = 0;
+  assert.equal(b.g.bomb.rules.bomb.state, B.planted); assert.ok(Math.abs(b.g.match.left - a.g.match.left) < .3 && a.g.match.left > 38); put(b.g, R.bomb.x + 300, R.bomb.z); b.g.me.cmd.use = true; go(hub, cs, .5); assert.equal(R.bomb.actor, '', 'too far away');
+  put(b.g, R.bomb.x + 40, R.bomb.z); go(hub, cs, 2); assert.equal(R.bomb.actor, 'b-two'); go(hub, cs, 4.5, () => R.bomb.state === B.defused); go(hub, cs, .2); assert.equal(R.bomb.state, B.defused); assert.deepEqual([a.g.match.sa, a.g.match.sb, b.g.match.sb], [0, 1, 1]); go(hub, cs, .3); assert.equal(b.g.bomb.rules.purse('b-two').money, START - 400 + 3500 + 300);
+  b.g.me.cmd.use = false; go(hub, cs, 6); assert.equal(b.g.match.round, 2); assert.ok(b.g.me.kit && a.g.me.alive, 'the survivor keeps his kit'); a.g.stop(); b.g.stop();
+});
+test('the host leaves with the bomb ticking: the next one lets it go off, and it kills who is near', async () => {
+  const { hub, a, b, cs, R } = await pair({ bots: 5 }), c = client(hub, 'c3'); cs.push(c); await join(hub, cs, c, 'Cy'); a.g.match.end = a.g.time; go(hub, cs, .5); assert.equal(a.g.match.rs, 1);
+  for (const e of a.g.list) if (e.kind === 'bot') { e.body.x = -1440; e.body.z = 600 - 64 * +e.id[1]; e.brain.think = () => ({ f: 0, s: 0, yaw: 0, pitch: 0 }); }
+  R.give('a1'); put(a.g, A.x, A.z); a.g.me.cmd.use = true; go(hub, cs, 3.5); assert.equal(R.bomb.state, B.planted); go(hub, cs, .3); const left = a.g.match.left, money = R.purse('c3').money, x = b.g.bomb.rules.bomb.x;
+  a.g.stop(); cs.shift(); for (let i = 0; i < 4 && !b.g.host; i++) b.g.upkeep(); go(hub, cs, .3); assert.equal(b.g.host, true); assert.equal(c.g.host, false); const Q = b.g.bomb.rules; assert.equal(Q.bomb.state, B.planted); assert.equal(Q.bomb.x, x); assert.ok(Math.abs(b.g.match.left - left) < 1, 'same fuse'); assert.equal(Q.purse('c3').money, money);
+  assert.ok(b.g.list.some(e => e.kind === 'bot')); for (const e of b.g.list) if (e.kind === 'bot') e.brain.think = () => ({ f: 0, s: 0, yaw: 0, pitch: 0 }); put(b.g, x + 80, Q.bomb.z); put(c.g, 1430, 1000); b.g.match.end = b.g.time + 1; go(hub, cs, 1.6);
+  assert.equal(Q.bomb.state, B.exploded); assert.equal(b.g.me.alive, false); assert.equal(c.g.me.alive, true); assert.equal(c.g.match.sa, 1); go(hub, cs, 7); assert.equal(c.g.match.round, 2); assert.ok(b.g.me.alive); b.g.stop(); c.g.stop();
+});
+test('joining mid-round: see the bomb, wait, play the next round', async () => {
+  const { hub, a, b, cs, R } = await pair(); a.g.match.end = a.g.time; go(hub, cs, .3); put(b.g, 1300, 0); put(a.g, A.x, A.z); a.g.me.cmd.use = true; go(hub, cs, 3.5); a.g.me.cmd.use = false; assert.equal(R.bomb.state, B.planted);
+  const c = client(hub, 'c3'); cs.push(c); await join(hub, cs, c, 'Cy'); go(hub, cs, .5); assert.equal(c.g.me.alive, false); assert.equal(c.g.bomb.rules.bomb.state, B.planted); assert.equal(R.purse('c3').money, START); a.g.match.end = a.g.time; go(hub, cs, 7); assert.equal(c.g.match.round, 2); assert.equal(c.g.me.alive, true); for (const q of cs) q.g.stop();
+});
+test('hostile hosts and peers cannot break a client, ten bots fit in a message', async () => {
+  const { hub, a, b, cs } = await pair({ bots: 9 }), g = b.g, o0 = { n: 'Ann', j: 1, t: 1e9, s: [0, 0, 0, 0, 0, 17, 0, 100, 0, 0, 1, 1, 100], b: [], e: [] }; a.g.match.end = a.g.time + 6; go(hub, cs, 40, () => a.g.match.rs === 2); const m = [a.g.match.id, 3, 7, 50, 0, 9, 1, 1, 1, 0, 0];
+  let t = performance.now() + 1; for (const [k, q] of [[null, null], ['x', 5], [[9, 1e99, NaN, null, {}, [], 'x', 77], [['b0', NaN, NaN], [[], 1, 1], null]], [[3, 0, 0, 0, '__proto__', 'nobody', 1e9, 5], []], [[1, 0, 0, 0, 'ghost'], Array(500).fill(['zz', 1, 1])]]) { assert.doesNotThrow(() => { g.net.onState('a1', { ...o0, t: ++t, m, k, q, b: [['b0', 'Bot', ...o0.s]] }, t); for (let i = 0; i < 40; i++) g.tick(++g.n); }); assert.ok(Number.isFinite(g.me.x) && g.bomb.rules.purses.size <= 40); }
+  const M = a.g.match; for (const w of [[1, 5], [1, 5, 'b-two'], [1, 5, 'b-two', {}], [1, 5, 'b-two', [2]]]) assert.doesNotThrow(() => a.g.net.onState('b-two', { ...o0, n: 'Bo', j: b.g.join, t: ++t, e: [w.map((v, i) => (i ? v : 1e6 + t))], m: [M.id, 3, 1, 0, 1], k: [5, 0, 0, 0], q: [['b-two', 16000, 0]] }, t));
+  a.g.tick(++a.g.n); assert.ok(a.g.bomb.rules.purse('b-two').money < 9000 && a.g.bomb.rules.bomb.state !== B.exploded, 'only the host is listened to'); console.log(`  largest message ${hub.max} B`); a.g.stop(); b.g.stop();
+});
+test('bots alone: they plant, defuse sometimes, and both sides win rounds', async () => {
+  const sum = { rounds: 0, att: 0, plants: 0, defused: 0, boom: 0 }; let ms = 0, n = 0;
+  for (let k = 0; k < 6; k++) {
+    const { g } = client(new Hub(), 'x'); await g.start({ net: null, name: 'x', gameMode: 'bomb', bots: 8, difficulty: k % 4, loadout: { primary: 0, secondary: 5 } }); g.list.splice(g.list.indexOf(g.me), 1); g.me.alive = false; g.me.respawn = Infinity; g.n = 0; let rs = 0, was = 0, sa = 0; const t0 = performance.now();
+    for (let i = 0; i < 128 * 60 * 30 && !g.match.phase; i++) { g.tick(++g.n); n++; const m = g.match, b = g.bomb.rules.bomb; if (b.state !== was) { was = b.state; if (was === B.planted) sum.plants++; else if (was === B.defused) sum.defused++; else if (was === B.exploded) sum.boom++; } if (m.rs !== rs) { rs = m.rs; if (rs === 2) { sum.rounds++; if ((m.sa > sa ? 1 : 2) === attackers(m.round)) sum.att++; sa = m.sa; } } }
+    ms += performance.now() - t0; assert.equal(g.match.phase, 1, 'the match ends'); assert.ok(g.match.sa === 7 || g.match.sb === 7 || g.match.round === 12); g.stop();
+  }
+  console.log(`  ${sum.rounds} rounds: attackers won ${(sum.att / sum.rounds * 100).toFixed(0)}%, ${sum.plants} plants, ${sum.boom} explosions, ${sum.defused} defusals, tick ${(ms / n * 1000).toFixed(0)} us`);
+  assert.ok(sum.att > sum.rounds * .3 && sum.att < sum.rounds * .85, 'one-sided'); assert.ok(sum.plants > sum.rounds * .15);
+});

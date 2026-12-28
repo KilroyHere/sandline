@@ -32,6 +32,9 @@ export const GLYPHS = {
   health: [24, 24, p('M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z')],
   armor: [24, 24, p('M12 2 21 5v7q0 7-9 10.500Q3 19 3 12V5Zm0 3.200v13.900Q18 16.5 18 11.700V7.200Z')],
   head: [28, 28, p('M14 3q9 0 9 9v5l-3 2v4h-4v-2.500h-1V23h-2v-2.500h-1V23H8v-4l-3-2v-5q0-9 9-9Zm-4.2 8.500a2.6 2.6 0 1 0 .1 0Zm8.4 0a2.6 2.6 0 1 0 .1 0Z')],
+  helmet: [28, 24, p('M14 2q11 0 12 12l1 5h-8l-3-5H3v-1Q4 2 14 2ZM3 16h11l2 3.500H5Z')],
+  kit: [28, 24, p('M4 2h3l6 9 6-9h3v4l-6 8 6 5v3h-3l-6-5-6 5H4v-3l6-5-6-8Zm9 9.500a1.800 1.800 0 1 0 .1 0Z')],
+  bomb: [30, 24, p('M3 6h24v14H3Zm3 3v8h9V9Zm12 0v3h6V9Zm0 5v3h2v-3Zm4 0v3h2v-3Z') + p('M8 2h5v3H8Zm8 0h5v3h-5Z')],
   close: [20, 20, '<path d="M4 4 16 16M16 4 4 16" fill="none" stroke="currentColor" stroke-width="2.4"/>'],
   mouse: [24, 34, '<path d="M12 2q9 0 9 9v11q0 9.5-9 9.500T3 22V11q0-9 9-9ZM12 2v11M3 13h18" fill="none" stroke="currentColor" stroke-width="2"/>'],
 };
