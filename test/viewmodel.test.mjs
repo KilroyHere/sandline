@@ -1,0 +1,80 @@
+// First-person hands and guns: geometry is sound, actions move the parts they should, and nothing ends up in the way of the aim.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from '../public/js/vendor/three.module.min.js';
+import { ViewModel } from '../public/js/models/viewmodel.js';
+import { gunGeometry, gunMerged, WEAPON_COUNT } from '../public/js/models/guns.js';
+import { handGeometry, sleeveGeometry, POSES } from '../public/js/models/hands.js';
+
+const still = { speed: 0, ground: true, vy: 0, lookDX: 0, lookDY: 0, duck: 0, scoped: false, recoilP: 0, recoilY: 0 };
+const make = () => new ViewModel(new THREE.Scene(), new THREE.MeshBasicMaterial(), 66);
+const run = (vm, seconds, input = still, step = 1 / 120) => { for (let t = 0; t < seconds - 1e-9; t += step) vm.update(step, input); };
+const sound = (g, label) => {
+  const n = g.attributes.position.count;
+  for (const name of ['position', 'normal', 'color', 'gloss', 'surface']) { const a = g.attributes[name]; assert.equal(a.count, n, `${label} ${name}`); for (const v of a.array) if (!Number.isFinite(v)) assert.fail(`${label} ${name} is not a number`); }
+  for (const i of g.index.array) if (i >= n) assert.fail(`${label} index out of range`);
+};
+
+test('every hand, sleeve and gun part is finite and complete', () => {
+  for (const pose of Object.keys(POSES)) for (const left of [false, true]) sound(handGeometry(pose, left).geometry, pose);
+  for (let team = 0; team < 3; team++) for (const left of [false, true]) sound(sleeveGeometry(team, left), 'sleeve');
+  for (let w = 0; w < WEAPON_COUNT; w++) { const g = gunGeometry(w); for (const k of ['body', 'mag', 'bolt']) if (g[k]) sound(g[k], `${w} ${k}`); sound(gunMerged(w), `${w} merged`); }
+});
+
+test('soldiers carry the gun without its first-person details', () => {
+  for (const w of [0, 1, 4, 5]) { const g = gunGeometry(w), all = ['body', 'mag', 'bolt'].reduce((n, k) => n + (g[k]?.index.count ?? 0), 0); assert.ok(gunMerged(w).index.count < all, `weapon ${w}`); }
+});
+
+test('at rest guns stay clear of the crosshair', () => {
+  const vm = make(), p = new THREE.Vector3(), tan = Math.tan(33 * Math.PI / 180);
+  for (let w = 0; w < WEAPON_COUNT; w++) {
+    vm.equip(w); run(vm, 2);
+    for (const mesh of [vm.body, vm.mag, vm.bolt]) {
+      if (!mesh.visible) continue; mesh.updateMatrix();
+      const a = mesh.geometry.attributes.position;
+      for (let i = 0; i < a.count; i++) { p.fromBufferAttribute(a, i).applyMatrix4(mesh.matrix).applyMatrix4(vm.gun.matrix); if (p.z < -1) { const x = p.x / -p.z / tan, y = p.y / -p.z / tan; assert.ok(Math.hypot(x, y) > 0.06, `weapon ${w} covers the aim point: ${x.toFixed(2)} ${y.toFixed(2)}`); } }
+    }
+  }
+});
+
+test('the action cycles on every shot and comes home', () => {
+  const vm = make();
+  for (const w of [0, 1, 3, 4, 5]) {
+    vm.equip(w); run(vm, 2); assert.equal(vm.bolt.position.z, 0);
+    for (let shot = 0; shot < 3; shot++) { vm.fire(); let far = 0; for (let i = 0; i < 20; i++) { vm.update(1 / 240, still); far = Math.max(far, vm.bolt.position.z); } assert.ok(far > gunGeometry(w).travel * 0.8, `weapon ${w} shot ${shot}`); assert.equal(vm.bolt.position.z, 0); }
+  }
+});
+
+test('an empty magazine locks the action open until the reload drops it', () => {
+  const vm = make(), empty = { ...still, ammo: 0 };
+  for (const [w, locks] of [[0, false], [1, true], [4, true], [5, true]]) {
+    vm.equip(w); run(vm, 2, empty); assert.equal(vm.bolt.position.z > 1, locks, `weapon ${w}`);
+    if (!locks) continue;
+    vm.reload(2); run(vm, 1, empty); assert.ok(vm.bolt.position.z > 1); run(vm, 0.8, empty); assert.ok(vm.bolt.position.z < 0.05, `weapon ${w} closes`);
+  }
+});
+
+test('the magazine leaves with the reload, returns, and the hand keeps hold of it', () => {
+  const vm = make(), grip = new THREE.Vector3(), start = new THREE.Vector3();
+  for (let w = 0; w < 6; w++) {
+    vm.equip(w); run(vm, 2); vm.reload(2);
+    let low = 0, slip = 0; const held = [];
+    for (let i = 0; i < 480; i++) {
+      vm.update(1 / 240, still); low = Math.min(low, vm.mag.position.y); vm.mag.updateMatrix();
+      if (w < 2 && i > 0.17 * 480 && i < 0.58 * 480) held.push(grip.copy(vm.left.pos).applyMatrix4(vm.mag.matrix.clone().invert()).clone());
+    }
+    assert.ok(low < -9, `weapon ${w} magazine drops ${low}`);
+    run(vm, 0.2); assert.ok(vm.mag.position.length() < 1e-3 && Math.abs(vm.mag.rotation.x) < 1e-3, `weapon ${w} magazine is back`);
+    if (held.length) { start.copy(held[0]); for (const p of held) slip = Math.max(slip, p.distanceTo(start)); assert.ok(slip < 0.05, `weapon ${w} hand slips ${slip}`); }
+  }
+});
+
+test('the gun settles after recoil and turning, whatever the frame rate', () => {
+  const ends = [60, 144].map(hz => {
+    const vm = make(); vm.equip(0); run(vm, 2, still, 1 / hz); const rest = vm.gun.position.clone();
+    vm.fire(); run(vm, 0.05, still, 1 / hz); assert.ok(vm.gun.position.distanceTo(rest) > 0.3, 'kicks');
+    run(vm, 1, still, 1 / hz); assert.ok(vm.gun.position.distanceTo(rest) < 0.12, 'settles'); return vm.gun.position.clone();
+  });
+  assert.ok(ends[0].distanceTo(ends[1]) < 0.05);
+  const vm = make(); run(vm, 2); const x = vm.gun.position.x; run(vm, 0.2, { ...still, lookDX: 0.03 }); assert.ok(vm.gun.position.x < x - 0.1, 'trails a turn to the right');
+});

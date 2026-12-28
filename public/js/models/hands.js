@@ -166,7 +166,7 @@ export function handGeometry(name, left) {
 const _a = V();
 
 // First-person shirts, deeper than the soldier's so a sleeve in the sun does not melt into the sand.
-const SHIRT = [0x7c7156, 0x4d6685, 0x9a6637], SKIN = 0xa67d62;
+const SHIRT = [0x7c7156, 0x465a73, 0x8c5e36], SKIN = 0xa67d62;
 const sleeveCache = new Map();
 /** Height of the cloth above the arm in inches: soft rolls with tight valleys between them, bunched at the cuff and the elbow. */
 function folds(a, z) {
