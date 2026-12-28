@@ -1,29 +1,35 @@
 // Precomputes sky light, one bounce of sunlight, lamps and the bot navigation graph. Run after editing map.js.
 import { writeFileSync } from 'node:fs';
+import { deflateRawSync } from 'node:zlib';
+import { Worker, isMainThread, workerData } from 'node:worker_threads';
 import { World, MOVE } from '../public/js/physics.js';
-import { buildMap, buildGeometry, MATS, SUN, BOUNDS, lamps } from '../public/js/map.js';
+import { buildMap, buildGeometry, ATLAS, MATS, SUN, BOUNDS, lamps } from '../public/js/map.js';
 const B = buildMap(), w = new World(B), g = buildGeometry(B, w), N = g.pos.length / 3, t0 = Date.now();
 // winding check: triangle normals must agree with vertex normals
 let bad = 0; for (let i = 0; i < g.idx.length; i += 3) { const [a, b, c] = [0, 1, 2].map(k => g.idx[i + k] * 3), P = g.pos, u = [0, 1, 2].map(k => P[b + k] - P[a + k]), v = [0, 1, 2].map(k => P[c + k] - P[a + k]); const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; if (n[0] * g.nor[a] + n[1] * g.nor[a + 1] + n[2] * g.nor[a + 2] < -1e-3) bad++; }
-const RAYS = 96, SKY = [.42, .58, .86], SC = [3.0, 2.45, 1.75], out = new Float32Array(N * 3), dead = new Uint8Array(N);
-const sunny = (x, y, z) => w.trace(x, y, z, x + SUN[0] * 3000, y + SUN[1] * 3000, z + SUN[2] * 3000).f === 1;
-for (let i = 0; i < N; i++) {
-  const n = [...g.nor.subarray(i * 3, i * 3 + 3)], x = g.pos[i * 3] + n[0] * 1.5, y = g.pos[i * 3 + 1] + n[1] * 1.5, z = g.pos[i * 3 + 2] + n[2] * 1.5;
-  if (w.solidAt(x, y, z)) { dead[i] = 1; continue; }
+const RAYS = 96, SKY = [.42, .58, .86], SC = [3.0, 2.45, 1.75], out = new Float32Array(N * 3), dead = new Uint8Array(N), sum = new Float64Array(3);
+const DISC = Array.from({ length: RAYS }, (_, s) => { const u = (s + .5) / RAYS, ph = s * 2.399963, r = Math.sqrt(u); return [r * Math.cos(ph), r * Math.sin(ph), Math.sqrt(1 - u)]; });
+// light arriving at a point just off a surface with normal n, left in sum. False when the point is inside a brush of world W
+// crevice: a surface a few inches away sits in the same shade, so it has less to give back. Only the light map resolves that
+function gather(W, x, y, z, n, crevice = 0) {
+  if (W.solidAt(x, y, z)) return false;
   const t = Math.abs(n[1]) > .9 ? [1, 0, 0] : [0, 1, 0], b = [n[1] * t[2] - n[2] * t[1], n[2] * t[0] - n[0] * t[2], n[0] * t[1] - n[1] * t[0]], bl = Math.hypot(...b); b.forEach((_, k) => b[k] /= bl);
   const c = [n[1] * b[2] - n[2] * b[1], n[2] * b[0] - n[0] * b[2], n[0] * b[1] - n[1] * b[0]]; let R = 0, G = 0, L = 0;
-  for (let s = 0; s < RAYS; s++) {
-    const u = (s + .5) / RAYS, ph = s * 2.399963, r = Math.sqrt(u), q = Math.sqrt(1 - u), p1 = r * Math.cos(ph), p2 = r * Math.sin(ph);
-    const d = [0, 1, 2].map(k => b[k] * p1 + c[k] * p2 + n[k] * q), h = w.trace(x, y, z, x + d[0] * 2400, y + d[1] * 2400, z + d[2] * 2400);
-    if (h.f === 1) { const e = d[1] < 0 ? .25 : .8 + .4 * (1 - d[1]); R += SKY[0] * e; G += SKY[1] * e; L += SKY[2] * e; continue; }
+  for (const [p1, p2, q] of DISC) {
+    const dx = b[0] * p1 + c[0] * p2 + n[0] * q, dy = b[1] * p1 + c[1] * p2 + n[1] * q, dz = b[2] * p1 + c[2] * p2 + n[2] * q, h = W.trace(x, y, z, x + dx * 2400, y + dy * 2400, z + dz * 2400);
+    if (h.f === 1) { const e = dy < 0 ? .25 : .8 + .4 * (1 - dy); R += SKY[0] * e; G += SKY[1] * e; L += SKY[2] * e; continue; }
     if (h.startSolid) continue;
-    const m = MATS[h.brush.side].c, hn = [h.nx, h.ny, h.nz], hx = x + d[0] * 2400 * h.f + hn[0], hy = y + d[1] * 2400 * h.f + hn[1], hz = z + d[2] * 2400 * h.f + hn[2];
-    const nd = Math.max(0, hn[0] * SUN[0] + hn[1] * SUN[1] + hn[2] * SUN[2]), S = nd > 0 && sunny(hx, hy, hz) ? nd : 0;
-    R += m[0] * (SC[0] * S + .16); G += m[1] * (SC[1] * S + .17); L += m[2] * (SC[2] * S + .2);
+    const m = MATS[h.brush.side].c, hx = x + dx * 2400 * h.f + h.nx, hy = y + dy * 2400 * h.f + h.ny, hz = z + dz * 2400 * h.f + h.nz;
+    const nd = Math.max(0, h.nx * SUN[0] + h.ny * SUN[1] + h.nz * SUN[2]), S = nd > 0 && W.trace(hx, hy, hz, hx + SUN[0] * 3000, hy + SUN[1] * 3000, hz + SUN[2] * 3000).f === 1 ? nd : 0;
+    const k = 1 - crevice * Math.max(0, 1 - h.f * 2400 / 40); R += m[0] * (SC[0] * S + .16 * k); G += m[1] * (SC[1] * S + .17 * k); L += m[2] * (SC[2] * S + .2 * k);
   }
   R /= RAYS; G /= RAYS; L /= RAYS;
   for (const [lx, ly, lz] of lamps) { const dx = lx - x, dy = ly - y, dz = lz - z, d = Math.hypot(dx, dy, dz); if (d > 700) continue; const nd = (dx * n[0] + dy * n[1] + dz * n[2]) / d; if (nd <= 0 || !w.clear(x, y, z, lx, ly, lz)) continue; const a = nd * 9000 / (d * d + 2500); R += a * 1.0; G += a * .62; L += a * .28; }
-  out[i * 3] = R; out[i * 3 + 1] = G; out[i * 3 + 2] = L;
+  sum[0] = R; sum[1] = G; sum[2] = L; return true;
+}
+if (isMainThread) for (let i = 0; i < N; i++) {
+  const n = [...g.nor.subarray(i * 3, i * 3 + 3)];
+  if (gather(w, g.pos[i * 3] + n[0] * 1.5, g.pos[i * 3 + 1] + n[1] * 1.5, g.pos[i * 3 + 2] + n[2] * 1.5, n)) out.set(sum, i * 3); else dead[i] = 1;
 }
 // vertices buried in other brushes borrow from their neighbours
 for (let pass = 0; pass < 6; pass++) {
@@ -32,6 +38,28 @@ for (let pass = 0; pass < 6; pass++) {
   for (let i = 0; i < N; i++) if (dead[i] && acc[i * 4 + 3]) { for (let k = 0; k < 3; k++) out[i * 3 + k] = acc[i * 4 + k] / acc[i * 4 + 3] * .85; dead[i] = 0; }
 }
 const u8 = Buffer.alloc(N * 3); for (let i = 0; i < N * 3; i++) u8[i] = Math.min(255, Math.round(Math.sqrt(out[i] / 1.6) * 255));
+
+// The light map: brightness only, a texel every 5 to 8 inches, so shade gathers where things meet. The vertices above supply the colour.
+// Decoration casts shade here as well. Texels hidden inside something take the light of their neighbours.
+const full = new World(B.map(b => ({ ...b, solid: true }))), H = g.height, THREADS = 6, shared = isMainThread ? new SharedArrayBuffer(ATLAS * H) : workerData.shared, map8 = new Uint8Array(shared); map8[0] = map8[1] = map8[ATLAS] = map8[ATLAS + 1] = 254;
+if (isMainThread) await Promise.all(Array.from({ length: THREADS }, (_, k) => new Promise((ok, no) => new Worker(new URL(import.meta.url), { workerData: { k, shared } }).on('error', no).on('exit', ok))));
+else for (let e = workerData.k; e < g.charts.length; e += THREADS) {
+  const c = g.charts[e], lu = Math.hypot(...c.u), lv = Math.hypot(...c.v), v = new Float32Array(c.w * c.h).fill(-1); let left = 0;
+  const place = (k, n, i0, i1, m, l) => Math.max(.6 / l, Math.min(1 - .6 / l, (i0 + (i1 - i0) * k / (n - 1)) / m));
+  for (let q = 0; q < c.h; q++) for (let p = 0; p < c.w; p++) {
+    const s = place(p, c.w, c.i0, c.i1, c.nu, lu), t = place(q, c.h, c.j0, c.j1, c.nv, lv), at = k => c.a[k] + c.u[k] * s + c.v[k] * t + c.n[k];
+    if (gather(full, at(0), at(1), at(2), c.n, .85)) v[q * c.w + p] = .2126 * sum[0] + .7152 * sum[1] + .0722 * sum[2]; else left++;
+  }
+  if (left === v.length) { v.fill(.1); left = 0; }
+  while (left > 0) { const was = v.slice(); for (let q = 0; q < c.h; q++) for (let p = 0; p < c.w; p++) if (was[q * c.w + p] < 0) {
+    let a = 0, m = 0; for (let j = Math.max(0, q - 1); j <= Math.min(c.h - 1, q + 1); j++) for (let i = Math.max(0, p - 1); i <= Math.min(c.w - 1, p + 1); i++) { const x = was[j * c.w + i]; if (x >= 0) { a += x; m++; } }
+    if (m) { v[q * c.w + p] = a / m; left--; } } }
+  for (let q = 0; q < c.h; q++) for (let p = 0; p < c.w; p++) map8[(c.y + q) * ATLAS + c.x + p] = Math.min(254, Math.round(Math.sqrt(v[q * c.w + p] / 1.6) * 127.5) * 2); // 7 bits: the last one is ray noise and doubles the download
+}
+if (!isMainThread) process.exit(0);
+// packed as differences from the plane through the neighbours, which leaves mostly zeros
+const res = Buffer.alloc(map8.length); for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < ATLAS; x++, i++) { const l = x ? map8[i - 1] : 0, u = y ? map8[i - ATLAS] : 0, d = x && y ? map8[i - ATLAS - 1] : 0; res[i] = (map8[i] - Math.max(Math.min(l, u), Math.min(Math.max(l, u), l + u - d))) >> 1; }
+const packed = deflateRawSync(res, { level: 9 });
 
 // navigation: nodes every 64 units on each walkable surface under 140, linked where a player can walk
 const nodes = [], G = 64, at = new Map(), h = MOVE.stand / 2, drop = (x, z, y) => { const r = w.trace(x, y + h, z, x, h - 4, z, 16, h, 16); return r.startSolid || r.f === 1 || r.ny < .7 ? null : y + h + (h - 4 - y - h) * r.f - h; };
@@ -45,7 +73,7 @@ const comp = new Int32Array(nodes.length).fill(-1); let best = -1, size = 0;
 for (let i = 0; i < nodes.length; i++) if (comp[i] < 0) { const q = [i]; comp[i] = i; for (const a of q) for (const b of links[a]) if (comp[b] < 0) { comp[b] = i; q.push(b); } if (q.length > size) { size = q.length; best = i; } }
 const map = new Map(); nodes.forEach((_, i) => { if (comp[i] === best) map.set(i, map.size); });
 const nav = [...map.keys()].map(i => [...nodes[i], ...links[i].filter(j => map.has(j)).map(j => map.get(j))]);
-writeFileSync(new URL('../public/js/baked.js', import.meta.url), `// Generated by tools/bake.mjs - do not edit.\nexport const LIGHT = "${u8.toString('base64')}";\n// each entry: x, y, z, then the indices of linked nodes\nexport const NAV = ${JSON.stringify(nav)};\n`);
-console.log({ brushes: B.length, verts: N, tris: g.idx.length / 3, bad, nodes: nodes.length, nav: nav.length, ms: Date.now() - t0 });
+writeFileSync(new URL('../public/js/baked.js', import.meta.url), `// Generated by tools/bake.mjs - do not edit.\nexport const LIGHT = "${u8.toString('base64')}";\n// light map: ${ATLAS} x ${H} bytes, predicted from the neighbours, deflated\nexport const LAYOUT = ${g.layout}, LIGHTMAP = "${packed.toString('base64')}";\n// each entry: x, y, z, then the indices of linked nodes\nexport const NAV = ${JSON.stringify(nav)};\n`);
+console.log({ brushes: B.length, verts: N, tris: g.idx.length / 3, bad, map: ATLAS + 'x' + H, packed: packed.length, nodes: nodes.length, nav: nav.length, ms: Date.now() - t0 });
 // ascii overview
 for (let z = -BOUNDS.z + 32; z < BOUNDS.z; z += G) { let s = ''; for (let x = -BOUNDS.x + 32; x < BOUNDS.x; x += G) { const i = at.get(x + ',' + z); s += i === undefined ? '#' : map.has(i) ? (nodes[i][1] > 8 ? '+' : '.') : '?'; } console.log(s); }
