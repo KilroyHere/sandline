@@ -96,7 +96,7 @@ function loop(t) {
     if (choosing && !ui.loadoutOpen && !input.locked) relock();
     readInput(dt); if (!(game.offline && state === 'paused')) game.frame(dt); if (!game.active) return;
     const me = game.me, g = me.gun, c = game.cam, rad = Math.PI / 180; game.flinch = (game.flinch || 0) * Math.exp(-dt * 9); game.shake = (game.shake || 0) * Math.exp(-dt * 6);
-    const sh = game.shake * .02; cam.position.set(c.x, c.y, c.z); cam.rotation.set(c.pitch + (me.alive ? g.viewP + game.flinch : 0) * rad + Math.sin(t * .0011) * .0009 * (me.alive && g.scope ? 2 : 1) + Math.sin(t * .05) * sh, c.yaw - (me.alive ? g.viewY + (game.flinchY || 0) * game.flinch : 0) * rad + Math.sin(t * .00073) * .0008 * (g.scope ? 2 : 1), Math.sin(t * .041) * sh, 'YXZ');
+    const sh = game.shake * .02; cam.position.set(c.x, c.y, c.z); cam.rotation.set(c.pitch + (me.alive ? g.viewP + game.flinch : 0) * rad + (me.alive ? game.punch.pitch : 0) + Math.sin(t * .0011) * .0009 * (me.alive && g.scope ? 2 : 1) + Math.sin(t * .05) * sh, c.yaw - (me.alive ? g.viewY + (game.flinchY || 0) * game.flinch : 0) * rad + Math.sin(t * .00073) * .0008 * (g.scope ? 2 : 1) + (me.alive ? game.punch.yaw : 0), Math.sin(t * .041) * sh + (me.alive ? game.punch.roll : 0), 'YXZ');
     const sy = Math.sin(me.yaw), cy = Math.cos(me.yaw); vm.speed = Math.hypot(me.vx, me.vz); vm.forward = -me.vx * sy - me.vz * cy; vm.side = me.vx * cy - me.vz * sy; vm.ground = me.ground; vm.vy = me.vy; vm.duck = me.duckAmt; vm.reloading = !!g.reloading; vm.scoped = g.scope > 0; vm.recoilP = g.viewP; vm.recoilY = g.viewY; view.update(dt, vm);
     A.listener(c.x, c.y, c.z, c.yaw, c.pitch); drawHud(t, me, g);
   } else if (state !== 'loading') { // menu: slow glide over the town

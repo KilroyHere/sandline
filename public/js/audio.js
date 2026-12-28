@@ -396,7 +396,7 @@ const D = {
   impact_cloth: { g: .42, n: 2, jit: .1, prio: 1, max: 4, flat: 1, ref: 130, cut: 1300, make: simple(.18, .8, function* (o, r) {
     yield* noise(o, r, { a: .0008, d: .02, type: 'lp', f: 750, f1: 260, g: 1 });
     yield* noise(o, r, { a: .003, d: .014, type: 'bp', f: 1900, q: .8, g: .3 }); }) },
-  flesh: { g: .55, n: 3, jit: .08, prio: 4, max: 4, ref: 150, roll: 1.2, cut: 1500, make: simple(.2, .85, function* (o, r) {
+  flesh: { g: .55, n: 3, jit: .08, prio: 4, max: 4, ref: 320, roll: 1.2, cut: 3200, make: simple(.2, .85, function* (o, r) {
     yield* noise(o, r, { a: .0008, d: .02, type: 'lp', f: vary(r, 520, .1), f1: 130, g: 1 });
     yield* noise(o, r, { t: .003, a: .003, d: .016, type: 'bp', f: 1150, f1: 500, q: 1.4, g: .5 });
     yield* noise(o, r, { t: .012, a: .004, d: .018, type: 'bp', f: 1700, q: 1, grain: .06, g: .25 }); }, 1.7) },

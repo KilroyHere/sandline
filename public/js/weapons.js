@@ -9,11 +9,11 @@ const M4 = { y: [0, .2, .6, 1.3, 2.2, 3.1, 3.9, 4.6, 5.1, 5.4, 5.6, 5.8, 5.9, 6,
 const SMG = { y: M4.y.map(v => v * .8), x: AK.x.map(v => v * .55) };
 
 export const WEAPONS = [
-  { name: 'AK-47', dmg: 36, rpm: 600, mag: 30, reserve: 90, armor: .775, range: .98, speed: 215, reload: 2.4, draw: .9, auto: true, pat: AK, stand: .26, crouch: .2, move: 4.2, air: 8, bloom: .1, pen: 60 },
-  { name: 'M4', dmg: 33, rpm: 666, mag: 30, reserve: 90, armor: .7, range: .97, speed: 225, reload: 2.8, draw: .9, auto: true, pat: M4, stand: .22, crouch: .17, move: 3.6, air: 7, bloom: .08, pen: 54 },
+  { name: 'AK-47', dmg: 36, rpm: 600, mag: 30, reserve: 90, armor: .775, range: .98, speed: 215, reload: 2.4, draw: .9, auto: true, pat: AK, stand: .26, crouch: .2, move: 7, air: 10, bloom: .1, pen: 60 },
+  { name: 'M4', dmg: 33, rpm: 666, mag: 30, reserve: 90, armor: .7, range: .97, speed: 225, reload: 2.8, draw: .9, auto: true, pat: M4, stand: .22, crouch: .17, move: 6, air: 9, bloom: .08, pen: 54 },
   { name: 'AWP', dmg: 115, rpm: 41, mag: 5, reserve: 30, armor: .975, range: .99, speed: 200, reload: 3.4, draw: 1.1, auto: false, kick: 2.6, stand: 3.4, crouch: 2.6, scoped: .03, move: 5, air: 8, bloom: 0, pen: 115, zoom: [40, 15] },
   { name: 'MP9', dmg: 26, rpm: 857, mag: 30, reserve: 120, armor: .6, range: .87, speed: 240, reload: 2.0, draw: .7, auto: true, pat: SMG, stand: .5, crouch: .4, move: 1.1, air: 2.6, bloom: .06, pen: 26 },
-  { name: 'Deagle', dmg: 53, rpm: 267, mag: 7, reserve: 35, armor: .932, range: .85, speed: 230, reload: 2.1, draw: .7, auto: false, kick: 3.4, stand: .2, crouch: .16, move: 2.6, air: 9, bloom: 1.5, pen: 48 },
+  { name: 'Deagle', dmg: 53, rpm: 267, mag: 7, reserve: 35, armor: .932, range: .85, speed: 230, reload: 2.1, draw: .7, auto: false, kick: 3.4, stand: .2, crouch: .16, move: 3.2, air: 9, bloom: 1.5, pen: 48 },
   { name: 'USP', dmg: 35, rpm: 352, mag: 12, reserve: 36, armor: .505, range: .91, speed: 240, reload: 2.0, draw: .6, auto: false, kick: .9, stand: .18, crouch: .14, move: 1.1, air: 5, bloom: .4, pen: 18 },
   { name: 'Knife', dmg: 40, rpm: 150, mag: 0, reserve: 0, armor: .85, range: 1, speed: 250, reload: 0, draw: .45, auto: true, melee: true, stand: 0, crouch: 0, move: 0, air: 0, bloom: 0 },
   { name: 'HE grenade', dmg: 98, rpm: 60, mag: 1, reserve: 0, armor: .575, range: 1, speed: 245, reload: 0, draw: .6, auto: false, nade: true, stand: 0, crouch: 0, move: 0, air: 0, bloom: 0 },
@@ -55,8 +55,9 @@ export class Arsenal {
     const d = this.def; if (d.melee || d.nade) return 0;
     let s = body.duck ? d.crouch : d.stand; if (d.zoom && this.scope) s = d.scoped;
     if (!body.ground) return s + d.air + this.bloom;
-    const m = Math.max(0, Math.hypot(body.vx, body.vz) / d.speed - (this.scope ? .15 : .34)) / .66;
-    return s + d.move * Math.min(1, Math.sqrt(m) * m ** .25) + this.bloom + (body.stamina > 60 ? .6 : 0);
+    // Below a third of full speed a gun is as good as still. Past that it falls apart almost at once, unless you walk: stop, then shoot.
+    const from = this.scope ? .15 : .34, m = Math.min(1, Math.max(0, Math.hypot(body.vx, body.vz) / d.speed - from) / (.95 - from));
+    return s + d.move * (body.walk ? m : m ** .25) + this.bloom + (body.stamina > 60 ? .6 : 0);
   }
   pattern(axis) {
     const d = this.def, i = this.idx;

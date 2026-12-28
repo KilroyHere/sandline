@@ -114,7 +114,7 @@ export function step(w, p, cmd, dt, self = null) {
   w.self = self;
   const M = MOVE; p.landed = 0; p.jumped = false;
   duck(w, p, cmd, dt);
-  p.tag = Math.min(1, p.tag + dt * 1.1);
+  p.walk = !!cmd.walk; p.tag = Math.min(1, p.tag + dt * 1.1);
   p.stamina = Math.max(0, p.stamina - dt * 60);
 
   const sy = Math.sin(cmd.yaw), cy = Math.cos(cmd.yaw);

@@ -27,7 +27,7 @@ function loadSettings() {
   const d = {
     name: NAMES[Math.random() * NAMES.length | 0], sens: 2, zoomSens: 1, fov: 90, volume: .7, quality: 'auto',
     crosshair: { color: COLORS[0], size: 6, gap: 4, thick: 2, dot: false, dynamic: true },
-    autoHop: true, invertY: false, showFps: false, minimap: true,
+    autoHop: true, invertY: false, showFps: false, minimap: true, hitMarks: false,
     loadout: { primary: 0, secondary: 5 }, match: { gameMode: 'ffa', bots: 7, difficulty: 1 },
   };
   try {
@@ -148,7 +148,7 @@ ${panel('settings', 'Settings', `
   <div class="row"><span>Colour</span><div class="wide sws" role="group" aria-label="Crosshair colour">${COLORS.map((c, i) => `<button type="button" data-col="${c}" style="background-color:${c}" aria-label="${['Mint', 'White', 'Yellow', 'Sky blue', 'Pink', 'Red'][i]}"></button>`).join('')}</div></div>
   ${slider('crosshair.size', 'Length', 0, 20, 1)}${slider('crosshair.gap', 'Gap', 0, 16, 1)}${slider('crosshair.thick', 'Thickness', 1, 6, 1)}
   ${toggle('crosshair.dot', 'Centre dot')}${toggle('crosshair.dynamic', 'Opens up when you move or fire')}
-  <h3>Game</h3>${toggle('autoHop', 'Hold Space to keep hopping')}${toggle('minimap', 'Show radar')}${toggle('showFps', 'Show frame rate and ping')}`)}
+  <h3>Game</h3>${toggle('autoHop', 'Hold Space to keep hopping')}${toggle('hitMarks', 'Hit markers and kill messages')}${toggle('minimap', 'Show radar')}${toggle('showFps', 'Show frame rate and ping')}`)}
 ${panel('controls', 'Controls', `<dl class="keys">${key('Move', 'W', 'A', 'S', 'D')}${key('Aim', 'Mouse')}${key('Fire', 'Left click')}${key('Scope or stab', 'Right click')}${key('Jump', 'Space')}${key('Crouch', 'C', 'Ctrl')}${key('Walk quietly', 'Shift')}${key('Reload', 'R')}${key('Weapons', '1-3', 'Wheel')}${key('Last weapon', 'Q')}${key('HE grenade', '4')}${key('Flashbang', '5')}${key('Smoke', '6')}${key('Next grenade', 'G')}${key('Inspect', 'F')}${key('Loadout', 'B')}${key('Scores', 'Tab')}${key('Chat', 'T')}${key('Menu', 'Esc')}</dl>
   <p class="tip">A mouse is best. On a trackpad, hold <kbd>V</kbd> to fire while you aim.</p>`)}
 <section id="load" role="dialog" aria-label="Loadout" hidden><header><h2>Loadout</h2><p>Press a number to pick, <kbd>B</kbd> to close</p></header><div class="grid">${[0, 1, 2, 3].map(w => gunCard(w, w + 1)).join('')}</div><div class="grid two">${[4, 5].map(w => gunCard(w, w + 1)).join('')}</div></section>
@@ -440,7 +440,7 @@ export function createUI(handlers = {}) {
       r.k.textContent = killer || ''; r.k.hidden = !killer || killer === victim; r.k.className = teamCls(teamK); r.v.textContent = victim; r.v.className = teamCls(teamV);
       setWeaponIcon(r.ic, weapon); r.hs.hidden = !head; r.el.className = 'pl on' + (mine ? ' mine' : ''); again(r.a);
       clearTimeout(r.t); r.t = setTimeout(() => r.el.classList.remove('on'), 5950);
-      if (mine) { conf.textContent = (head ? 'Headshot on ' : 'Eliminated ') + victim; again(confA); }
+      if (mine && S.hitMarks) { conf.textContent = (head ? 'Headshot on ' : 'Eliminated ') + victim; again(confA); }
     },
     scoreboard(visible, list, info) {
       const was = !scEl.hidden, now = performance.now(); if (!visible) { if (was) scEl.hidden = true; return; }

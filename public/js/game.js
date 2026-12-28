@@ -6,6 +6,7 @@ import { bullet, melee, applyArmor, stepNade, blast, smokeBlocks, NADE } from '.
 import { Nav, BotBrain } from './bots.js';
 import { NAV } from './baked.js';
 import { PlayerModel, gunGeometry } from './models.js';
+import { Punch } from './punch.js';
 import * as THREE from './vendor/three.module.min.js';
 
 const F = { ground: 1, duck: 2, walk: 4, reload: 8, alive: 16, scoped: 32, protect: 64 };
@@ -42,7 +43,7 @@ export class Game {
     this.ground = (x, y, z) => { const r = world.trace(x, y + 20, z, x, y - 20, z); return r.f < 1 && !r.startSolid ? y + 20 - 40 * r.f : y; };
     this.path = { hit: null, impact: (x, y, z, nx, ny, nz, m, exit) => this.impact(x, y, z, nx, ny, nz, m, exit), leg: (...a) => this.leg(...a) }; this.names = Array.from({ length: 8 }, () => ({ name: '', x: 0, y: 0, hp: 0, visible: 0 }));
     this.nadeId = 0; this.enemies = []; this.allies = []; this.dots = []; this.foe = e => this.isFoe(this.shooter, e);
-    this.cam = { x: 0, y: 80, z: 0, yaw: 0, pitch: 0 };
+    this.cam = { x: 0, y: 80, z: 0, yaw: 0, pitch: 0 }; this.punch = new Punch();
   }
   makeModel() { const m = new PlayerModel(this.R.actorMaterial); m.root.visible = false; m.groundAt = (x, y, z) => this.ground(x, y, z); this.R.scene.add(m.root); return m; }
 
@@ -165,7 +166,7 @@ export class Game {
     e.yaw = yaw; e.pitch = 0; e.hp = 100; e.armor = 100; e.alive = true; e.life = (e.life + 1) & 1023; e.protectUntil = this.time + PROTECT; e.protect = true; e.spawnedAt = this.time; e.stride = 0; e.lightAt = 0;
     e.blind = 0; e.gun.endless = e.kind === 'bot' || this.match.mode !== 2; e.gun.give(e.loadout.primary, e.loadout.secondary); e.weapon = e.gun.cur; this.leaveBody(e); e.dead = 0;
     if (e.brain) e.brain.reset();
-    if (e.kind === 'me') { this.view.setTeam(e.team); this.view.equip(e.weapon); this.ui.death(null); this.A.play('respawn'); this.R.setFov(this.fov()); this.killer = null; }
+    if (e.kind === 'me') { this.punch.reset(); this.view.setTeam(e.team); this.view.equip(e.weapon); this.ui.death(null); this.A.play('respawn'); this.R.setFov(this.fov()); this.killer = null; }
   }
   sitOut(e) { e.alive = false; e.hp = 0; e.dead = -99; e.respawn = Infinity; e.model.root.visible = false; if (e.kind === 'me') { this.view.setVisible(false); this.killer = null; } }
   frozen() { return this.match.mode === 2 && this.match.rs === 0; } // after a round is won you can still move and shoot
@@ -196,7 +197,7 @@ export class Game {
   }
   fire(e, w, yaw, pitch) {
     e.protect = false; this.push([EV.shot, e.id, w, Math.round(wrap(yaw) * 1e4), Math.round(pitch * 1e4)], .3);
-    if (e.kind === 'me') this.view.fire(); this.cast(e, w, yaw, pitch, true);
+    this.cast(e, w, yaw, pitch, true); if (e.kind === 'me') { this.view.fire(); this.punch.shot(w); }
   }
   // One path for every shot, mine or replicated. Only the owner's copy deals damage.
   // Rules first, looks second: damage, score and the sound of the shot never wait for an effect, and a broken effect stays an effect.
@@ -237,7 +238,9 @@ export class Game {
   // The shooter's machine calls this; the victim's owner has the final say.
   dealt(src, t, dmg, part, w, dx = 0, dy = 0, dz = 0) {
     if (t.protect) return; dmg = Math.round(dmg * 10) / 10;
-    if (src.kind === 'me' && this.isFoe(src, t)) { this.ui.hitmarker(part === 0, false); this.A.play(part === 0 ? 'headshot' : 'hit'); }
+    if (src.kind === 'me' && this.isFoe(src, t)) { // the world tells you that you hit: blood, a flinch, the thud, the ring of a helmet. Markers are a setting
+      if (part === 0) this.A.play('headshot', { x: t.x, y: t.y + LIFT[0], z: t.z }); if (this.ui.settings.hitMarks) { this.ui.hitmarker(part === 0, false); if (part) this.A.play('hit'); }
+    }
     if (t.owned) this.damage(t, src, dmg, part, w, dx, dy, dz); else this.push([EV.hit, src.id, t.id, dmg, part, w, t.life, Math.round(dx * 100), Math.round(dy * 100), Math.round(dz * 100)], 1.5);
   }
   damage(t, src, raw, part, w, dx = 0, dy = 0, dz = 0) {
@@ -255,7 +258,7 @@ export class Game {
   onDie(t, src, w, head) {
     t.alive = false; t.hp = 0; t.dead = this.time; if (src !== t && src.owned) { src.kills++; src.gun.refill(); }
     const mine = src === this.me && src !== t;
-    if (mine) { this.ui.hitmarker(!!head, true); this.A.play('kill'); } this.A.play('hurt', { x: t.x, y: t.y + 50, z: t.z, gain: .6 });
+    if (mine && this.ui.settings.hitMarks) { this.ui.hitmarker(!!head, true); this.A.play('kill'); } this.A.play('hurt', { x: t.x, y: t.y + 50, z: t.z, gain: .6 });
     this.ui.kill({ killer: src === t ? '' : src.name, victim: t.name, weapon: w, head: !!head, mine, teamK: src.team, teamV: t.team });
     const dx = t.x - src.x, dz = t.z - src.z, l = Math.hypot(dx, dz) || 1; this.collapse(t, w, dx / l, dz / l, !!head);
   }
@@ -442,7 +445,7 @@ export class Game {
     if (me.alive) { this.spec = null; c.x = p.x + (b.x - p.x) * f; c.y = p.y + (b.y + b.smooth - p.y) * f + p.eye + (b.eye - p.eye) * f; c.z = p.z + (b.z - p.z) * f; c.y -= this.dipNow; c.yaw = me.yaw; c.pitch = me.pitch; me.rx = c.x; me.ry = b.y; me.rz = c.z; }
     else if (this.match.mode === 2 && this.time - Math.max(me.dead, 0) > 2.2 && this.watch(dt)) { /* camera handled */ }
     else { c.y += (me.y + 26 - c.y) * Math.min(1, dt * 5); const k = this.killer; if (k && k !== me) { const y = Math.atan2(-(k.rx - c.x), -(k.rz - c.z)), q = Math.atan2(k.ry + 50 - c.y, Math.hypot(k.rx - c.x, k.rz - c.z)), s = Math.min(1, dt * 4); c.yaw = lerpA(c.yaw, y, s); c.pitch += (q - c.pitch) * s; } }
-    this.models(dt, now); this.nadeDraw(dt); if (this.sim) { this.sim.players(this.list); this.sim.step(dt); }
+    this.punch.step(dt); this.models(dt, now); this.nadeDraw(dt); if (this.sim) { this.sim.players(this.list); this.sim.step(dt); }
   }
   // Spectate through a living teammate's eyes, or anyone's once the team is gone.
   watch(dt) {
