@@ -173,6 +173,7 @@ test('voices: short, breathy, throat-shaped, falling silent; one player keeps on
 test('distance turns a bark into a boom', () => {
   assert.equal(farness(0), 0); assert.equal(farness(800), 0); assert.equal(farness(5000), 1); assert.ok(farness(2000) > farness(1200));
   for (let w = 0; w < 5; w++) assert.ok(share(get('far' + w), 1000, 20000) < share(get('shot' + w), 1000, 20000), 'far ' + w + ' lost its highs');
+  for (let w = 0; w < 5; w++) assert.ok(SOUNDS['far' + w].prio < SOUNDS.step_stone.prio, 'a boom never steals a footstep');
   for (const n of ['voice_hurt', 'voice_death', 'gear', 'draw', 'scope', 'magout']) assert.ok(SOUNDS[n].cut > 0 && SOUNDS[n].cut <= SOUNDS.step_stone.cut, n + ' must not carry further than a footstep');
 });
 

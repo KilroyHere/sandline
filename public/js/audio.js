@@ -570,7 +570,8 @@ GUNS.forEach((G, w) => {
     ? { g: SHOT_GAIN[w], n: 3, jit: .025, prio: 7, max: 5, ref: 200, roll: 1.1, cut: 1900, air: 1500, send: .12, recs: 3, make: (r, rec, v) => gun(w, r, rec, v) }
     : { g: SHOT_GAIN[w], n: 3, jit: .025, prio: 8, max: 5, ref: w === 2 ? 750 : 520, roll: .85, cut: 0, air: w === 2 ? 2600 : 1900, send: w === 2 ? .8 : .45, recs: 3, make: (r, rec, v) => gun(w, r, rec, v) };
 });
-GUNS.forEach((G, w) => { if (w !== 5) D['far' + w] = { g: FAR_GAIN[w], n: 2, jit: .03, prio: 5, max: 3, ref: D['shot' + w].ref, roll: .85, cut: 0, air: 4000, send: .5, make: r => far(w, r) }; });
+// Below footsteps in priority: a rolling boom must never cost anyone the sound of a step.
+GUNS.forEach((G, w) => { if (w !== 5) D['far' + w] = { g: FAR_GAIN[w], n: 2, jit: .03, prio: 3, max: 2, ref: D['shot' + w].ref, roll: .85, cut: 0, air: 4000, send: .5, make: r => far(w, r) }; });
 for (const s of ['sand', 'stone', 'wood', 'metal'])
   D['step_' + s] = { g: { sand: .6, stone: .58, wood: .62, metal: .55 }[s], n: 4, jit: .06, prio: 4, max: 10, recs: s === 'sand' || s === 'stone' ? 6 : 0, make: (r, rec, v) => step(s, r, rec, v) };
 D.wind = { g: 1, loop: true, sr: WIND_SR, make: wind };
