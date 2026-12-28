@@ -31,7 +31,7 @@ Teams: 0 none (free for all), 1 blue, 2 orange. Flags bitfield: 1 ground, 2 duck
 ```js
 const R = createRenderer(canvas, world, onProgress) // async; builds everything, precompiles shaders
 R.scene, R.camera           // world scene, PerspectiveCamera
-R.viewScene, R.viewCamera   // first-person weapon scene, drawn after a depth clear
+R.viewScene, R.viewCamera   // first-person weapon scene, drawn first in its own slice of the depth range
 R.actorMaterial             // one shared ShaderMaterial for players, guns, arms, props. Geometry attributes: position, normal,
                             // color (vec3, linear albedo), gloss (float 0..1). Uniform per-object values via onBeforeRender-safe
                             // mechanism: mesh.userData.light = {sun:0..1, r,g,b} (shared object, ambient), mesh.userData.tint, .fade (0..1)

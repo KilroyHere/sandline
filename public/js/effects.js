@@ -153,7 +153,7 @@ void main() {
   }
   float a = min(sum * 1.03, 1.); if (a < .008) discard; if (hit < 0.) hit = mean / sum;
   if (d.y < -.001) hit = min(hit, (low + 5. - o.y) / d.y); // never below the ground, which would cut a line into the cloud's foot
-  vec3 p = uEye + d * max(hit, 0.); vec4 c = projectionMatrix * viewMatrix * vec4(p, 1.); gl_FragDepth = clamp(c.z / max(c.w, 1e-3) * .5 + .5, 0., 1.);
+  vec3 p = uEye + d * max(hit, 0.); vec4 c = projectionMatrix * viewMatrix * vec4(p, 1.); gl_FragDepth = clamp(c.z / max(c.w, 1e-3) * .5 + .5, .1, 1.); // the nearest tenth belongs to the hands and gun
   float sun = 0., spin = noise * .7; // a wall's shadow has no sharp edge inside a cloud
   for (int i = 0; i < 4; i++) { float r = 34. * sqrt((float(i) + .5) / 4.), e = spin + float(i) * 2.4; vec3 m = (uShadowM * vec4(p + vec3(cos(e) * r, 2., sin(e) * r), 1.)).xyz; sun += any(lessThan(m, vec3(0.))) || any(greaterThan(m, vec3(1.))) ? 1. : texture(uShadow, vec3(m.xy, m.z - uShadowP.z)); }
   vec3 sky = mix(vec3(dot(vL, vec3(.333))), vL, .45) + .03, col = (SUNC * (direct * sun / 4.) + sky * light) / sum;
