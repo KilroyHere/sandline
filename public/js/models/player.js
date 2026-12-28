@@ -10,6 +10,7 @@ import { gunGeometry, gunMerged, WEAPON_COUNT, FIRST_NADE } from './guns.js';
 import { handPose } from './hands.js';
 import { ANCHORS } from './viewmodel.js';
 import { RIG, TEAMS, soldierGeometry } from './soldier.js';
+import { CAPSULES, HULL } from '../hitbox.js';
 import { Spring, approach, clamp, smooth, angleDelta } from './anim.js';
 
 const PI = Math.PI, N = RIG.length, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion();
@@ -472,6 +473,12 @@ export class PlayerModel {
     for (let i = 0; i < N; i++) { p[i].applyQuaternion(_q); p[i].y += lift; q[i].premultiply(_q); }
     this.gunP.applyQuaternion(_q); this.gunP.y += lift; this.gunQ.premultiply(_q);
     this.commit();
+  }
+
+  /** Both ends of every hit capsule in player space, for hitbox.js. Valid after update(). */
+  hull(out = new Float64Array(HULL)) {
+    for (let i = 0, o = 0; i < CAPSULES.length; i++) for (let e = 1; e < 3; e++, o += 3) { const c = CAPSULES[i], b = ID[c[0]], v = c[e]; _a.set(v[0], v[1], v[2]).applyQuaternion(this.q[b]).add(this.p[b]); out[o] = _a.x; out[o + 1] = _a.y; out[o + 2] = _a.z; }
+    return out;
   }
 
   /** Valid after update(). */

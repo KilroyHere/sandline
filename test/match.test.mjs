@@ -44,6 +44,12 @@ test('ten player worst case stays under the 4 KiB message limit and frame budget
   let n = 0, ms = 0; for (let i = 0; i < 128 * 30; i++) { const t = performance.now(); a.g.tick(++a.g.n); ms += performance.now() - t; n++; if (i % 4 === 0) { a.g.sendState(); hub.pump(); } }
   const kills = a.g.list.reduce((q, e) => q + e.kills, 0); console.log(`  30 s match: ${kills} kills, tick ${(ms / n * 1000).toFixed(0)} us, largest message ${hub.max} B`); assert.ok(kills > 0); assert.ok(ms / n < 1.5); a.g.stop(); b.g.stop();
 });
+test('a host whose tab is in the background still hits people where they are', async () => {
+  const hub = new Hub(), a = client(hub, 'a1'), p = a.g.start(opt(a, 'Ann', { bots: 4 })); await spin(hub, [a], 1100); await p; const g = a.g; for (let i = 0; i < 20; i++) g.frame(1 / 60);
+  assert.ok(g.list.every(e => !e.alive || e.kind === 'me' || e.hull), 'drawn bodies carry their pose'); for (let i = 0; i < 128 * 4; i++) g.tick(++g.n);
+  for (const e of g.list) if (e.alive) { assert.ok(Math.hypot(e.rx - e.x, e.ry - e.y, e.rz - e.z) < 1, `${e.name} is hit ${Math.hypot(e.rx - e.x, e.rz - e.z).toFixed(0)} in from where he stands`); assert.ok(!e.hull); }
+  g.frame(1 / 60); assert.ok(g.list.some(e => e.hull)); g.stop();
+});
 test('elimination: rounds are fought, won and synced', async () => {
   const hub = new Hub(), a = client(hub, 'a1'), b = client(hub, 'b-two'); let p = a.g.start(opt(a, 'Ann', { gameMode: 'elim', bots: 5 })); await spin(hub, [a], 1100); await p; p = b.g.start(opt(b, 'Bo')); await spin(hub, [a, b], 1100); await p; const run = (s, stop) => { for (let i = 0; i < s * 128 && !stop?.(); i++) { a.g.tick(++a.g.n | 0); b.g.tick(++b.g.n | 0); if (i % 5 === 0) { a.g.sendState(); b.g.sendState(); for (const q of hub.q) q[0] = 0; hub.pump(); } } };
   a.g.n = b.g.n = 0; assert.equal(a.g.match.mode, 2); assert.equal(b.g.match.mode, 2); const x0 = a.g.me.body.x; a.g.me.cmd.f = 1; run(2); assert.ok(Math.abs(a.g.me.body.x - x0) < 5, 'frozen at the start'); a.g.me.cmd.f = 0; run(6); assert.equal(b.g.match.rs, 1, 'round is live for both');

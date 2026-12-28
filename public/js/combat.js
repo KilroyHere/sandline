@@ -1,27 +1,10 @@
-// Hit detection and damage. Rays are tested against yaw-aligned boxes that follow the player model.
+// Hit detection and damage. What a body is made of is in hitbox.js.
 import { WEAPONS } from './weapons.js';
 import { MATS } from './map.js';
+import { rayBody } from './hitbox.js';
 
-// centre y, half width (x), half height, half depth, forward offset, damage multiplier, share of the crouch drop
-const PARTS = [[65, 4.5, 5.5, 5, 3, 4, 1], [50, 9, 9, 6, 0, 1, .9], [36, 8, 6, 6, 0, 1.25, .7], [15, 8, 15, 6, 0, .75, .25]];
-const hit = { t: 0, part: -1 };
-
-// e: {x,y,z,yaw,duckAmt}. Direction must be unit length. Returns the shared {t, part} or null.
-export function rayBody(e, ox, oy, oz, dx, dy, dz, max, pad = 0) {
-  const rx = ox - e.x, ry = oy - e.y, rz = oz - e.z, b = rx * dx + (ry - 36) * dy + rz * dz, c = rx * rx + (ry - 36) ** 2 + rz * rz - 2300;
-  if (c > 0 && (b > 0 || b * b < c)) return null; // bounding sphere
-  const s = Math.sin(e.yaw), co = Math.cos(e.yaw), lx = rx * co - rz * s, lz = rx * s + rz * co, vx = dx * co - dz * s, vz = dx * s + dz * co;
-  hit.part = -1; hit.t = max;
-  for (let i = 0; i < 4; i++) {
-    const p = PARTS[i], drop = 18 * e.duckAmt * p[6]; let a = -Infinity, z = hit.t;
-    let t1 = (-p[1] - pad - lx) / vx, t2 = (p[1] + pad - lx) / vx; a = Math.max(a, Math.min(t1, t2)); z = Math.min(z, Math.max(t1, t2));
-    const cy = p[0] - drop - ry, hy = p[2] * (i === 3 ? 1 - .3 * e.duckAmt : 1) + pad, c2 = i === 3 ? cy + drop - 4.5 * e.duckAmt : cy;
-    t1 = (c2 - hy) / dy; t2 = (c2 + hy) / dy; a = Math.max(a, Math.min(t1, t2)); z = Math.min(z, Math.max(t1, t2));
-    t1 = (-p[4] - p[3] - pad - lz) / vz; t2 = (-p[4] + p[3] + pad - lz) / vz; a = Math.max(a, Math.min(t1, t2)); z = Math.min(z, Math.max(t1, t2));
-    if (a <= z && z > 0 && a < hit.t) { hit.t = Math.max(0, a); hit.part = i; }
-  }
-  return hit.part < 0 ? null : hit;
-}
+export { rayBody };
+const HURTS = [4, 1, 1.25, .75]; // damage multiplier per part: head, chest and arms, stomach, legs
 
 const RANGE = 6000;
 const HARD = [3, .9, .9, .9, 1, 1, .7, 1, .7, .9, .4, .5]; // how much a hit deadens the reflected bullet's normal speed
@@ -40,7 +23,7 @@ export function bullet(world, targets, self, w, ox, oy, oz, dx, dy, dz, canHit, 
       const h = rayBody(e, sx, sy, sz, dx, dy, dz, bt); if (h && h.t < bt) { bt = h.t; best = e; part = h.part; }
     }
     const x = sx + dx * bt, y = sy + dy * bt, z = sz + dz * bt; gone += bt;
-    if (best) { cb.hit(best, d.dmg * PARTS[part][5] * power * d.range ** (gone / 500), part, x, y, z, dx, dy, dz); cb.leg(lx, ly, lz, x, y, z, dx, dy, dz, legs); return; }
+    if (best) { cb.hit(best, d.dmg * HURTS[part] * power * d.range ** (gone / 500), part, x, y, z, dx, dy, dz); cb.leg(lx, ly, lz, x, y, z, dx, dy, dz, legs); return; }
     if (!brush) { cb.leg(lx, ly, lz, x, y, z, dx, dy, dz, legs); return; }
     const m = MATS[brush.side], up = ny > .7 ? MATS[brush.top] : m, graze = -(dx * nx + dy * ny + dz * nz); const inside = r.startSolid; cb.impact(x, y, z, nx, ny, nz, ny > .7 ? brush.top : brush.side, false);
     if (!bounced && !inside && graze < up.ric) { // skips off hard surfaces, flatter and weaker

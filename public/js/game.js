@@ -160,7 +160,7 @@ export class Game {
     return best || NAV[0];
   }
   spawn(e) {
-    const n = this.pickSpawn(e); Object.assign(e.body, newBody(n[0], n[1] + .5, n[2])); e.prev.x = e.x = n[0]; e.prev.y = e.y = n[1]; e.prev.z = e.z = n[2]; e.prev.eye = e.eye = 64;
+    const n = this.pickSpawn(e); Object.assign(e.body, newBody(n[0], n[1] + .5, n[2])); e.prev.x = e.x = e.rx = n[0]; e.prev.y = e.y = e.ry = n[1]; e.prev.z = e.z = e.rz = n[2]; e.prev.eye = e.eye = 64;
     // face the longest view
     let far = 0, yaw = 0; for (let i = 0; i < 12; i++) { const a = i * .5236, f = this.world.trace(n[0], n[1] + 60, n[2], n[0] - Math.sin(a) * 2000, n[1] + 60, n[2] - Math.cos(a) * 2000).f; if (f > far) { far = f; yaw = a; } }
     e.yaw = yaw; e.pitch = 0; e.hp = 100; e.armor = 100; e.alive = true; e.life = (e.life + 1) & 1023; e.protectUntil = this.time + PROTECT; e.protect = true; e.spawnedAt = this.time; e.stride = 0; e.lightAt = 0;
@@ -374,6 +374,7 @@ export class Game {
       if (c.weapon !== undefined && c.weapon !== e.gun.cur) e.gun.select(c.weapon);
       const a = e.cmdA; a.fire = !!c.fire && live; a.reload = !!c.reload; a.scope = !!c.scope; e.gun.update(h, a, b);
     }
+    if (!(this.time - this.drawnAt < .15)) for (const e of this.list) { e.rx = e.x; e.ry = e.y; e.rz = e.z; e.hull = undefined; } // nobody is drawing (a tab in the background): hits go by the rules alone
     for (let i = this.nades.length - 1; i >= 0; i--) { const g = this.nades[i], hit = stepNade(this.world, g, dt); if (hit) this.A.play('bounce', { x: g.x, y: g.y, z: g.z, gain: clamp(hit / 400, .15, 1) }); g.age += dt; if (g.fuse <= 0 && (g.kind !== 9 || Math.hypot(g.vx, g.vy, g.vz) < 30 || g.age > 4)) { this.nades.splice(i, 1); this.explode(g); } }
     for (let i = W.smokes.length - 1; i >= 0; i--) { const s = W.smokes[i]; s.age += dt; s.density = s.age < 1 ? s.age : s.age > 15 ? 1 - (s.age - 15) / 3 : 1; if (s.age > 18) W.smokes.splice(i, 1); }
     this.clock();
@@ -431,7 +432,7 @@ export class Game {
 
   // ---------- per frame ----------
   frame(dt) {
-    this.frameAt = performance.now();
+    this.frameAt = performance.now(); this.drawnAt = this.time;
     this.acc = Math.min(this.acc + dt, .12); while (this.acc >= TICK) { this.acc -= TICK; this.tick(this.n = (this.n | 0) + 1); if (!this.active) return; }
     const now = performance.now(), f = this.acc / TICK;
     for (const e of this.list) {
@@ -472,7 +473,9 @@ export class Game {
     for (const e of this.list) {
       if (now > e.lightAt) { e.lightAt = now + 160 + Math.random() * 60; this.R.sampleLight(e.x, e.y + 45, e.z, e.target); }
       const L = e.kind === 'me' && e.alive ? this.view.light : e.model.light, k = Math.min(1, dt * 9); L.sun += (e.target.sun - L.sun) * k; L.r += (e.target.r - L.r) * k; L.g += (e.target.g - L.g) * k; L.b += (e.target.b - L.b) * k;
-      const m = e.model, show = e !== this.spec && (e.kind === 'me' ? !e.alive && e.dead > 0 : e.alive ? e.life > 0 : e.dead > 0); m.root.visible = show; this.R.blobs?.set(i++, e.rx ?? e.x, this.floorY(e), e.rz ?? e.z, show && e.alive ? .85 : 0); if (!show) continue;
+      const m = e.model, show = e !== this.spec && (e.kind === 'me' ? !e.alive && e.dead > 0 : e.alive ? e.life > 0 : e.dead > 0); m.root.visible = show; this.R.blobs?.set(i++, e.rx ?? e.x, this.floorY(e), e.rz ?? e.z, show && e.alive ? .85 : 0);
+      if (e.kind === 'me' && e.alive) { this.syncModel(e); this.poseModel(e, dt); } // not drawn, but others can hit it
+      if (!show) continue;
       if (e.kind !== 'me' && e.alive) m.near = this.inSight(m, e.rx ?? e.x, e.ry ?? e.y, e.rz ?? e.z, 66, now) ? 1 : 0; // behind walls the light mesh will do
       if (e.alive) this.syncModel(e); if (e.alive || !m.taken) this.poseModel(e, dt);
     }
@@ -488,7 +491,7 @@ export class Game {
   }
   poseModel(e, dt) {
     const S = this.pose ??= { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, ground: true, duckAmt: 0, reloading: false, alive: true, protect: false };
-    S.x = e.rx ?? e.x; S.y = e.kind === 'me' ? e.y : e.ry ?? e.y; S.z = e.rz ?? e.z; S.yaw = e.yaw; S.pitch = e.pitch; S.vx = e.vx; S.vz = e.vz; S.ground = e.ground; S.duckAmt = e.duckAmt; S.reloading = e.reloading; S.alive = e.alive; S.protect = e.protect; e.model.update(dt, S);
+    S.x = e.rx ?? e.x; S.y = e.kind === 'me' ? e.y : e.ry ?? e.y; S.z = e.rz ?? e.z; S.yaw = e.yaw; S.pitch = e.pitch; S.vx = e.vx; S.vz = e.vz; S.ground = e.ground; S.duckAmt = e.duckAmt; S.reloading = e.reloading; S.alive = e.alive; S.protect = e.protect; e.model.update(dt, S); if (e.alive) e.hull = e.model.hull(e.hull);
   }
   floorY(e) { if (e.ground) return e.ry ?? e.y; const r = this.world.trace(e.x, e.y + 10, e.z, e.x, e.y - 200, e.z); return e.y + 10 - 210 * r.f; }
   nadeDraw(dt) { for (let i = 0; i < 6; i++) { const m = this.nadeMeshes[i], g = this.nades[i]; m.visible = !!g; if (!g) continue; m.geometry = this.nadeGeo[g.kind]; m.position.set(g.x, g.y, g.z); g.spin += dt * Math.min(14, Math.hypot(g.vx, g.vz) * .03); m.rotation.set(g.spin, g.spin * .7, 0); } }

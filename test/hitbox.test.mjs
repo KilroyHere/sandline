@@ -1,0 +1,21 @@
+// Bullets hit what is drawn. Rays go to points on the skin of the real soldier in several poses.
+import test from 'node:test'; import assert from 'node:assert/strict';
+import * as THREE from '../public/js/vendor/three.module.min.js';
+import { PlayerModel } from '../public/js/models.js'; import { rayBody, CAPSULES } from '../public/js/hitbox.js'; import { rng } from '../public/js/sim/common.js';
+const pose = o => { const m = new PlayerModel(new THREE.MeshBasicMaterial()), s = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, ground: true, duckAmt: 0, alive: true, ...o }; m.setWeapon(0); m.reset(); for (let i = 0; i < 100; i++) { s.x += s.vx / 60; s.z += s.vz / 60; m.update(1 / 60, s); } m.mesh.skeleton.update(); return { m, s, e: { x: s.x, y: 0, z: s.z, yaw: s.yaw, duckAmt: s.duckAmt, hull: m.hull() } }; };
+const POSES = { standing: {}, turned: { yaw: 2 }, crouched: { duckAmt: 1 }, running: { vz: -215 }, strafing: { vx: 215 }, 'looking up': { pitch: .6 }, 'looking down': { pitch: -.6 } };
+/** Rays at the skin, spread by the area it shows to the shooter: the share that hits, and how often the head counts as one. */
+const cover = ({ m, e }) => {
+  const r = rng(3), g = m.mesh.geometry, ix = g.index.array, bones = m.mesh.skeleton.bones, si = g.attributes.skinIndex, P = Array.from({ length: si.count }, (_, i) => m.mesh.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(m.mesh.matrixWorld)); let n = 0, on = 0, heads = 0, right = 0;
+  const u = new THREE.Vector3(), w = new THREE.Vector3(), p = new THREE.Vector3();
+  for (let a = .3; a < 6.2; a += 1.05) { const dx = Math.cos(a), dz = Math.sin(a); for (let t = 0; t < ix.length; t += 3) {
+    const A = P[ix[t]], B = P[ix[t + 1]], C = P[ix[t + 2]]; u.subVectors(B, A); w.subVectors(C, A); p.crossVectors(u, w); const seen = -(p.x * dx + p.z * dz) / 2; if (seen < r() * 2) continue; // square inches facing the shooter
+    let f = r(), k = r(); if (f + k > 1) { f = 1 - f; k = 1 - k; } p.copy(A).addScaledVector(u, f).addScaledVector(w, k); const h = rayBody(e, p.x - dx * 300, p.y, p.z - dz * 300, dx, 0, dz, 900), head = bones[si.getX(ix[t])].name === 'head'; n++; if (h) on++; if (head) { heads++; if (h?.part === 0) right++; }
+  } } assert.ok(n > 1000 && heads > 80, `${n} rays, ${heads} at the head`); return [on / n, right / heads];
+};
+for (const k in POSES) test(`what you see is what you hit: ${k}`, () => { const [on, head] = cover(pose(POSES[k])); assert.ok(on > .88, `skin that lets bullets through: ${((1 - on) * 100).toFixed(0)}%`); assert.ok(head > .8, `head counted as head: ${(head * 100).toFixed(0)}%`); });
+test('no capsule reaches far outside the body', () => { for (const k of ['standing', 'crouched', 'running']) { const { m, e } = pose(POSES[k]), v = new THREE.Vector3(), P = []; for (let i = 0; i < m.mesh.geometry.attributes.position.count; i += 3) { m.mesh.getVertexPosition(i, v); v.applyMatrix4(m.mesh.matrixWorld); P.push([v.x - e.x, v.y, v.z - e.z]); }
+  CAPSULES.forEach(([bone, , , r], i) => { for (const o of [i * 6, i * 6 + 3]) { const [x, y, z] = e.hull.slice(o, o + 3); for (const [a, b, c] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, -1]]) { const q = [x + a * r, y + b * r, z + c * r], near = Math.min(...P.map(p => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]))); assert.ok(near < 4.5, `${k} ${bone} sticks out ${near.toFixed(1)} in`); } } }); } });
+test('without a model, or with a broken one, the rest pose stands in', () => { for (const k of ['standing', 'crouched']) { const p = pose(POSES[k]); for (const hull of [undefined, new Float64Array(200).fill(NaN)]) { const [on, head] = cover({ m: p.m, e: { ...p.e, hull } }); assert.ok(on > .86 && head > .8, `${k} ${on} ${head}`); } } });
+test('a runner is hit where he is drawn, not a tick ahead', () => { const e = { x: 20, y: 0, z: 0, rx: 0, ry: 0, rz: 0, yaw: 0, duckAmt: 0 }; assert.equal(rayBody(e, 0, 64, 300, 0, 0, -1, 900)?.part, 0); assert.notEqual(rayBody(e, 20, 64, 300, 0, 0, -1, 900)?.part, 0); });
+test('a ray at a body is cheap', () => { const { e } = pose({}), t = performance.now(); for (let i = 0; i < 1e5; i++) rayBody(e, Math.sin(i) * 9, 50, 300, 0, 0, -1, 900); assert.ok(performance.now() - t < 400); });

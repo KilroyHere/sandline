@@ -53,8 +53,9 @@ new PlayerModel(material) // third person soldier, 72 units tall, feet at origin
   .update(dt, {x,y,z,yaw,pitch,vx,vz,ground,duckAmt,reloading,alive,protect}) // legs blend by velocity direction, aim follows pitch
   .fire()  .die(dirX,dirZ,headshot)  .reset()  .muzzleWorld(outVec3)  .dispose()
 ```
-Hitboxes the body must visually match (lead's code; standing, facing yaw, heights shift down up to 18 when crouched): head centre y 65
-half 4.5w x 5.5h x 5d, 3 forward; chest y 50 half 9x9x6; stomach y 36 half 8x6x6; legs y 15 half 8x15x6.
+Hitboxes (`hitbox.js`): 18 capsules on the bones, sized to the mesh and moved with the pose each frame (`e.hull = model.hull()`), tested where the
+body is drawn. Parts: 0 head and neck, 1 chest, arms and hands, 2 stomach, 3 legs. Without a model a standing or crouched rest pose stands in, so a
+hit never needs graphics. Change the body or its rest pose and `test/hitbox.test.mjs` says whether the capsules still fit.
 
 ## audio.js  (agent: audio). All sound synthesised at load, no files.
 ```js
@@ -107,7 +108,7 @@ ui.canvas                 // the <canvas id="view"> element
 # Phase 2: physical realism
 User direction: keep the current look (sunlit, clean, not flashy); make physics and lifelikeness as real as possible; make people and guns more lifelike.
 Budget unchanged: smooth on a MacBook Pro; the whole secondary simulation <= 1.5 ms a frame; nothing compiled or uploaded mid-fight.
-Gameplay stays deterministic and separate: `physics.js` movement and `combat.js` hits never depend on the secondary simulation.
+Gameplay stays deterministic and separate: `physics.js` movement and `combat.js` hits never depend on the secondary simulation. Hits do follow the animated pose, flinch included: what you see is what you hit.
 
 ## sim.js (agent: sim). Rapier 3D (wasm, vendored in js/vendor), cosmetic, local to each client
 ```js
