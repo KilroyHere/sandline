@@ -32,7 +32,7 @@ export class BombView {
   hide() { this.group.visible = false; }
   draw(b, carrier, mine, blink, now) {
     const m = this.bomb, on = b.state === B.dropped || b.state === B.planted || b.state === B.defused, worn = carrier && !mine && carrier.alive; this.group.visible = true; for (const s of this.sites) s.visible = true; m.visible = on || !!worn; this.led.visible = on && b.state === B.planted && blink; if (!m.visible) return;
-    if (worn) { const s = Math.sin(carrier.yaw), c = Math.cos(carrier.yaw), k = carrier.duckAmt || 0; m.position.set((carrier.rx ?? carrier.x) + s * 11 + s * k * 3, (carrier.ry ?? carrier.y) + 50 - 17 * k, (carrier.rz ?? carrier.z) + c * 11 + c * k * 3); m.rotation.set(Math.PI / 2, carrier.yaw, Math.PI / 2, 'YXZ'); }
+    if (worn) { const s = Math.sin(carrier.yaw), c = Math.cos(carrier.yaw), k = carrier.duckAmt || 0; m.position.set((carrier.rx ?? carrier.x) + s * 13 + s * k * 3, (carrier.ry ?? carrier.y) + 50 - 17 * k, (carrier.rz ?? carrier.z) + c * 13 + c * k * 3); m.rotation.set(Math.PI / 2, carrier.yaw, Math.PI / 2, 'YXZ'); }
     else { m.position.set(b.x, b.y + .3, b.z); m.rotation.set(0, .5, 0, 'YXZ'); }
     this.led.position.copy(m.position); this.led.quaternion.copy(m.quaternion);
     if (now > this.lightAt) { this.lightAt = now + .25; this.R.sampleLight(m.position.x, m.position.y + 8, m.position.z, this.light); }
