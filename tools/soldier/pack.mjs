@@ -1,25 +1,32 @@
-// Second half of the bake: ambient occlusion, hidden-surface removal, level of detail, first-person hands and
-// sleeve, and the compact encoding read by public/js/models/baked-soldier.js.
+// Shared last steps of bake.mjs and kit.mjs: ambient occlusion, hidden-surface removal, level of detail, first-person
+// hands and sleeve, and the compact encoding read by public/js/models/soldier.js.
 import { writeFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
 import { at, add, sub, dot, len, unit, clamp, caster, normals, compact, crease, simplify } from './geo.mjs';
 
-// Triangle budgets per part group for the near and far model; team markings keep their shape.
-const TRIS = { cloth: [5600, 1500], head: [900, 420], hand: [1300, 420], boot: [900, 420], lace: [800, 0], helmet: [1200, 420], gear: [5000, 1900], mark: [900, 300] };
+// Triangle budgets per part group for the plain body; kit.mjs has its own for what players see.
+const TRIS = { cloth: [5600], head: [900], hand: [1300], boot: [900], lace: [800], helmet: [1200], gear: [5000], mark: [900] };
 
-const HARD = ['gear', 'helmet', 'hand'];
+const HARD = ['gear', 'helmet', 'hand', 'boot'];
 
-export async function finish({ pool, rig, boneId, body, S, SLOTS, joint, share }) {
+/** Merges parts by tag; `far` on a part is the last level of detail that still shows it. */
+function merge(pool, level) {
   const groups = {};
-  for (const p of pool) { // merge by tag
+  for (const p of pool) {
+    if (level > (p.far ?? 9)) continue;
     const g = groups[p.tag] ||= { pos: [], nor: [], idx: [], slot: [], w: [], edge: [] }, base = g.w.length;
     for (const k of ['pos', 'nor', 'slot', 'w', 'edge']) for (const v of p[k]) g[k].push(v);
     for (const i of p.idx) g.idx.push(base + i);
   }
-  cull(groups);
-  const lods = [];
-  for (const level of [0, 1]) {
+  return groups;
+}
+
+/** One mesh per level of detail, with baked occlusion. TRIS: { tag: [near, ..., far] }. */
+export async function levels(pool, TRIS) {
+  const lods = [], full = groupsPart(merge(pool, 0));
+  for (let level = 0; level < TRIS.cloth.length; level++) {
+    const groups = merge(pool, level); cull(groups);
     const out = { pos: [], nor: [], idx: [], slot: [], w: [], edge: [] };
     for (const [tag, g] of Object.entries(groups)) {
       const want = TRIS[tag][level]; if (!want) continue;
@@ -28,7 +35,7 @@ export async function finish({ pool, rig, boneId, body, S, SLOTS, joint, share }
         for (const s of new Set(g.slot)) {
           const map = new Map(), src = [], pos = [], id = g.w.map((_, i) => { const k = at(g.pos, i).map(v => v.toFixed(2)).join(); if (g.slot[i] !== s) return -1; if (!map.has(k)) { map.set(k, src.length); src.push(i); pos.push(...at(g.pos, i)); } return map.get(k); });
           const faces = []; for (let t = 0; t < g.idx.length; t += 3) { const f = [0, 1, 2].map(k => id[g.idx[t + k]]); if (f[0] >= 0 && new Set(f).size === 3 && f.every(v => v >= 0)) faces.push(...f); }
-          const less = faces.length > 60 ? await simplify(pos, new Array(pos.length).fill(0), faces, faces.length / 3 * want / whole, { error: 0.05, normalWeight: 0 }) : faces, c = crease({ pos, idx: less }, 0.8), base = out.w.length;
+          const less = faces.length > 60 ? await simplify(pos, new Array(pos.length).fill(0), faces, faces.length / 3 * want / whole, { error: 0.03 + level * 0.03, normalWeight: 0 }) : faces, c = crease({ pos, idx: less }, 0.8), base = out.w.length;
           c.from.forEach((v, i) => { const o = src[v]; out.pos.push(...at(c.pos, i)); out.nor.push(...at(c.nor, i)); out.slot.push(s); out.w.push(g.w[o]); out.edge.push(g.edge[o]); });
           for (const i of c.idx) out.idx.push(base + i); used += c.idx.length / 3;
         }
@@ -42,16 +49,20 @@ export async function finish({ pool, rig, boneId, body, S, SLOTS, joint, share }
     }
     lods.push(out);
   }
-  const full = groupsPart(groups);
   for (const l of lods) l.shade = occlusion(l, full);
+  return lods;
+}
 
+/** Writes the plain body with the first-person hand and sleeve to base-data.js, which kit.mjs dresses. */
+export async function finish({ pool, rig, boneId, body, S, SLOTS, joint, share }) {
+  const lods = await levels(pool, TRIS);
   const chunks = [], header = { slots: SLOTS, bones: rig.map(b => ({ name: b.name, parent: b.parent, m: [b.x, b.y, b.z, b.p].flat().map(v => +v.toFixed(4)) })), lods: [], hand: null, sleeve: null };
   header.lods = lods.map(l => encode(chunks, l, true));
   const hand = await firstPersonHand({ pool, rig, boneId, body, S, joint });
   header.hand = { ...encode(chunks, hand, true), bones: hand.bones };
   header.sleeve = encode(chunks, await sleeve({ groups: null, pool, rig, boneId, joint, share }), false);
   const bytes = Buffer.concat(chunks);
-  const file = new URL('../../public/js/models/soldier-data.js', import.meta.url);
+  const file = new URL('./base-data.js', import.meta.url);
   writeFileSync(file, `// Generated by tools/soldier/bake.mjs - do not edit. Anatomy from the MakeHuman base mesh (CC0 1.0), see CREDITS.md.\nexport const HEADER = ${JSON.stringify(header)};\nexport const DATA = '${bytes.toString('base64')}';\n`);
   console.log('lods', lods.map(l => [l.w.length, l.idx.length / 3]), 'hand', header.hand.tris, 'sleeve', header.sleeve.tris, 'bytes', bytes.length);
 }
@@ -63,8 +74,12 @@ function cull(groups) {
   const over = caster(...['gear', 'boot', 'helmet'].map(t => groups[t]));
   for (const tag of ['cloth', 'head']) {
     const g = groups[tag], n = g.w.length, covered = new Uint8Array(n);
-    for (let i = 0; i < n; i++) { const p = at(g.pos, i), q = at(g.nor, i); covered[i] = over.hit(add(p, q, 0.01), q, 1.5) !== null ? 1 : 0; }
-    for (let s = 0; s < 3; s++) { const src = covered.slice(); for (let t = 0; t < g.idx.length; t += 3) { const [a, b, c] = g.idx.slice(t, t + 3); if (!(src[a] && src[b] && src[c])) covered[a] = covered[b] = covered[c] = 0; } }
+    for (let i = 0; i < n; i++) { const p = at(g.pos, i), q = at(g.nor, i); covered[i] = over.hit(add(p, q, 0.01), q, 3) !== null ? 1 : 0; }
+    for (let s = 0; s < 3; s++) { // a crease that looks sideways under a plate is hidden too
+      const sum = new Uint16Array(n), all = new Uint16Array(n); for (let t = 0; t < g.idx.length; t += 3) for (let k = 0; k < 3; k++) { const i = g.idx[t + k]; all[i] += 2; sum[i] += covered[g.idx[t + (k + 1) % 3]] + covered[g.idx[t + (k + 2) % 3]]; }
+      for (let i = 0; i < n; i++) if (sum[i] > all[i] * 0.6) covered[i] = 1;
+    }
+    for (let s = 0; s < 2; s++) { const src = covered.slice(); for (let t = 0; t < g.idx.length; t += 3) { const [a, b, c] = g.idx.slice(t, t + 3); if (!(src[a] && src[b] && src[c])) covered[a] = covered[b] = covered[c] = 0; } }
     const before = g.idx.length / 3, idx = [];
     for (let t = 0; t < g.idx.length; t += 3) if (!(covered[g.idx[t]] && covered[g.idx[t + 1]] && covered[g.idx[t + 2]])) idx.push(g.idx[t], g.idx[t + 1], g.idx[t + 2]);
     g.idx = idx; console.log('cull', tag, before, '->', idx.length / 3);
@@ -85,7 +100,7 @@ function occlusion(l, scene, reach = 9) {
 }
 
 /** Quantises a mesh into the byte stream and returns its table entry. */
-function encode(chunks, m, skinned) {
+export function encode(chunks, m, skinned) {
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], n = m.pos.length / 3;
   for (let i = 0; i < m.pos.length; i++) { lo[i % 3] = Math.min(lo[i % 3], m.pos[i]); hi[i % 3] = Math.max(hi[i % 3], m.pos[i]); }
   const size = hi.map((h, a) => h - lo[a]);

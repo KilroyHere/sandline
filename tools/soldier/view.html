@@ -1,0 +1,30 @@
+<!doctype html>
+<meta charset="utf-8"><title>Soldier turntable</title>
+<style>html, body { margin: 0; height: 100%; overflow: hidden } canvas { display: block; width: 100%; height: 100% }</style>
+<canvas id="c"></canvas>
+<script type="module">
+// The soldier in the real renderer and map, posed exactly. Serve the repository root and open this page, then from the console:
+//   view({ team, weapon, angle, dist, look, eye, pose, frames })   pose: any field of PlayerModel.update's state
+import { World } from '../../public/js/physics.js';
+import { buildMap } from '../../public/js/map.js';
+import { createRenderer } from '../../public/js/render.js';
+import { PlayerModel, prebuildPlayers } from '../../public/js/models.js';
+
+const canvas = document.getElementById('c'), world = new World(buildMap()), R = await createRenderer(canvas, world, () => {});
+R.setQuality('high'); R.resize(); addEventListener('resize', () => R.resize()); prebuildPlayers();
+const crew = Array.from({ length: 10 }, () => { const m = new PlayerModel(R.actorMaterial); R.scene.add(m.root); m.root.visible = false; return m; });
+/** teams: one soldier per entry, side by side. Runs `frames` steps of 1/60 s so motion settles, then draws once. */
+window.view = ({ teams = [1], weapon = 0, angle = 0.6, dist = 130, look = 38, eye = 52, side = 0, gap = 42, fov = 50, pose = {}, frames = 90, before = null, x = -900, z = -60 } = {}) => {
+  R.setFov(fov); let px = 0, pz = 0;
+  crew.forEach((m, i) => { m.root.visible = i < teams.length; if (i >= teams.length) return; m.setTeam(teams[i]); m.setWeapon(weapon); m.reset(); m.clock = 1; });
+  const states = teams.map((_, i) => ({ x, y: 0, z: z + (i - (teams.length - 1) / 2) * gap, yaw: Math.PI / 2, pitch: 0, vx: 0, vz: 0, ground: true, duckAmt: 0, reloading: false, alive: true, protect: false, ...pose }));
+  const cam = R.camera;
+  for (let f = 0; f < frames; f++) states.forEach((s, i) => { s.x += s.vx / 60; s.z += s.vz / 60; if (before) before(crew[i], s, f); crew[i].update(1 / 60, s); });
+  const c = states[(states.length - 1) >> 1]; px = c.x; pz = z + (c.z - c.z) + (states[0].z + states.at(-1).z) / 2 - z;
+  const a = -Math.PI / 2 + angle; cam.position.set(px + Math.sin(a) * dist, eye, pz + Math.cos(a) * dist); cam.lookAt(px + Math.cos(a) * -side, look, pz + Math.sin(a) * side); cam.updateMatrixWorld();
+  states.forEach((s, i) => { crew[i].chooseLod(cam.position.clone().set(s.x, 0, s.z)); R.sampleLight(s.x, 45, s.z, crew[i].light); });
+  R.render(1 / 60); R.render(1 / 60);
+  return R.stats;
+};
+window.R = R; window.crew = crew; window.world = world; view(); window.ready = true;
+</script>

@@ -9,7 +9,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { gunGeometry, gunMerged, WEAPON_COUNT, FIRST_NADE } from './guns.js';
 import { handPose } from './hands.js';
 import { ANCHORS } from './viewmodel.js';
-import { RIG, TEAMS, soldierGeometry } from './soldier.js';
+import { RIG, TEAMS, LODS, soldierGeometry } from './soldier.js';
 import { CAPSULES, HULL } from '../hitbox.js';
 import { Spring, approach, clamp, smooth, angleDelta } from './anim.js';
 
@@ -85,13 +85,13 @@ function weaponHold(w) {
 }
 /** Builds geometry ahead of time so nobody hitches mid-match. */
 export function prebuildPlayers(teams = Array.from({ length: TEAMS }, (_, i) => i)) {
-  for (const t of teams) { soldierGeometry(t, 0); soldierGeometry(t, 1); }
+  for (const t of teams) for (let l = 0; l < LODS; l++) soldierGeometry(t, l);
   for (let w = 0; w < WEAPON_COUNT; w++) weaponHold(w);
   fingers('slack', 0); fingers('slack', 1);
 }
 
 // ---- Animation ----------------------------------------------------------------------------------------------
-const HIP = 36.9, ANKLE = 3.76, TOE = 5.6, DUCK_DROP = 18, LOD_DISTANCE = 850, STEP_TIME = 0.25;
+const HIP = 36.9, ANKLE = 3.76, TOE = 5.6, DUCK_DROP = 18, LOD_DISTANCE = [420, 1150], STEP_TIME = 0.25;
 const _a = V(), _b = V(), _c = V(), _x = V(), _y = V(), _z = V(), _q = Q(), _r = Q(), _m = new THREE.Matrix4(), _e = new THREE.Euler(0, 0, 0, 'YXZ'), ONE = V(1, 1, 1);
 const euler = (out, x, y, z) => out.setFromEuler(_e.set(x, y, z, 'YXZ'));
 const POLES = [V(-0.7, -1, 0.25), V(0.8, -1, 0.3)];
@@ -122,7 +122,7 @@ export class PlayerModel {
     this.kick = S(24, 0.5); this.rise = S(20, 0.5); this.land = S(12, 0.55); this.leanX = S(8, 0.75); this.leanZ = S(8, 0.75); this.drop = S(9, 0.9);
     this.flinchX = S(20, 0.55); this.flinchZ = S(20, 0.55); this.flinchTwist = S(18, 0.55); this.nodX = S(24, 0.5); this.nodZ = S(24, 0.5); this.fold = S(17, 0.6); this.buckle = S(15, 0.65); this.push = S(16, 0.7); this.pushX = S(16, 0.7);
     this.fall = { active: false, time: 0, turn: 0, turned: 0, side: 1, rate: 1, head: false };
-    this.team = -1; this.weapon = -1; this.lod = made++ & 1; // new models alternate so that the warm-up frame uploads both versions; the first update picks the right one
+    this.team = -1; this.weapon = -1; this.lod = Math.floor(made++ / TEAMS) % LODS; // the warm-up frame deals teams out in turn, so this uploads every version of every team; the first update picks the right one
     this.setTeam(0); this.setWeapon(0);
     this.reset();
   }
@@ -209,7 +209,8 @@ export class PlayerModel {
   chooseLod(p) { // near < 1: a body on the ground needs less detail than one in a fight
     const eye = this.material.uniforms?.uEye?.value, zoom = this.material.userData.zoom || 1;
     if (!eye) return;
-    const d = eye.distanceTo(p) / zoom, lod = d > LOD_DISTANCE * (this.material.userData.lod ?? 1) * (this.near ?? 1) * (this.lod ? 0.94 : 1.06) ? 1 : 0;
+    const d = eye.distanceTo(p) / zoom / Math.max(1e-3, (this.material.userData.lod ?? 1) * (this.near ?? 1)); let lod = 0;
+    while (lod < LODS - 1 && d > LOD_DISTANCE[lod] * (this.lod > lod ? 0.94 : 1.06)) lod++;
     if (lod !== this.lod) { this.lod = lod; this.mesh.geometry = soldierGeometry(this.team, lod); }
   }
 

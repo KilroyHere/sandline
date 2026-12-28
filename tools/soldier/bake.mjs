@@ -1,5 +1,6 @@
-// Sculpts the soldier and writes public/js/models/soldier.js. Usage:
+// Sculpts the body and writes tools/soldier/base-data.js; kit.mjs then dresses it for the game. Usage:
 //   node tools/soldier/bake.mjs <path to makehuman/data>      (github.com/makehumancommunity/makehuman, assets CC0)
+// Only needed to change the anatomy, the rig or the first-person hands: base-data.js is in the repository.
 // The base mesh gives real anatomy and skin weights; clothing is that body loosened and folded, equipment is
 // draped over it. Everything ends up in one vertex pool with a palette slot, baked occlusion and four weights.
 import { writeFileSync } from 'node:fs';
