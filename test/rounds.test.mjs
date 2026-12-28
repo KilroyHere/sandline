@@ -96,6 +96,11 @@ test('the host leaves with the bomb ticking: the next one lets it go off, and it
   assert.ok(b.g.list.some(e => e.kind === 'bot')); for (const e of b.g.list) if (e.kind === 'bot') e.brain.think = () => ({ f: 0, s: 0, yaw: 0, pitch: 0 }); put(b.g, x + 80, Q.bomb.z); put(c.g, 1430, 1000); b.g.match.end = b.g.time + 1; go(hub, cs, 1.6);
   assert.equal(Q.bomb.state, B.exploded); assert.equal(b.g.me.alive, false); assert.equal(c.g.me.alive, true); assert.equal(c.g.match.sa, 1); go(hub, cs, 7); assert.equal(c.g.match.round, 2); assert.ok(b.g.me.alive); b.g.stop(); c.g.stop();
 });
+test('the host blinks: the role goes away and comes back, the bots live on', async () => {
+  const { hub, a, b, cs } = await pair({ bots: 7 }); a.g.match.end = a.g.time; go(hub, cs, 1); const bots = g => g.list.filter(e => /bot/.test(e.kind) && e.alive).map(e => e.id).sort().join(); const were = bots(a.g); assert.ok(were.length > 10);
+  document.hidden = true; a.g.elect(); document.hidden = false; assert.equal(a.g.host, false); a.g.elect(); assert.equal(a.g.host, true); assert.equal(bots(a.g), were); go(hub, cs, .5); assert.equal(bots(b.g), were); assert.equal(a.g.match.rs, 1);
+  document.hidden = true; a.g.elect(); a.g.sendState(); hub.pump(); document.hidden = false; b.g.elect(); assert.equal(b.g.host, true); go(hub, [b], .3); for (const q of cs) q.g.stop();
+});
 test('joining mid-round: see the bomb, wait, play the next round', async () => {
   const { hub, a, b, cs, R } = await pair(); a.g.match.end = a.g.time; go(hub, cs, .3); put(b.g, 1300, 0); put(a.g, A.x, A.z); a.g.me.cmd.use = true; go(hub, cs, 3.5); a.g.me.cmd.use = false; assert.equal(R.bomb.state, B.planted);
   const c = client(hub, 'c3'); cs.push(c); await join(hub, cs, c, 'Cy'); go(hub, cs, .5); assert.equal(c.g.me.alive, false); assert.equal(c.g.bomb.rules.bomb.state, B.planted); assert.equal(R.purse('c3').money, START); a.g.match.end = a.g.time; go(hub, cs, 7); assert.equal(c.g.match.round, 2); assert.equal(c.g.me.alive, true); for (const q of cs) q.g.stop();

@@ -123,7 +123,7 @@ export class Game {
     if (this.host && !was) { // adopt the previous host's bots where they stand
       for (const e of [...this.list]) if (e.kind === 'remotebot') { this.makeBot(e); }
       if (this.match) this.match.end = this.time + this.match.left;
-    } else if (!this.host && was) for (const e of [...this.list]) if (e.kind === 'bot') this.remove(e);
+    } else if (!this.host && was) for (const e of [...this.list]) if (e.kind === 'bot') { if (this.match?.mode === 3) { e.kind = 'remotebot'; e.buf = null; } else this.remove(e); } // one life: a bot has to outlive a short handover
   }
   newMatch() {
     const o = this.opts; this.match = { id: (Math.random() * 1e9) | 0, mode: o.mode, limit: o.mode >= 2 ? 7 : o.mode ? 60 : 30, end: this.time + (o.mode === 3 ? BUY : o.mode === 2 ? FREEZE : 600), left: 600, phase: 0, bots: o.bots, diff: o.diff, round: 1, rs: 0, sa: 0, sb: 0 };

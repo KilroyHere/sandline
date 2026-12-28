@@ -50,6 +50,7 @@ html { font-size: clamp(14px, min(8.3px + .86vh, 6.5px + .66vw), 23px); }
 .seg button { flex: 1 1 auto; min-height: 2.25rem; padding: .3rem .5rem; background: var(--plate-2); text-align: center; color: var(--paper); white-space: nowrap; transition: background-color .12s; }
 .seg button:hover { background: var(--plate-3); }
 .seg button[aria-pressed=true] { background: var(--paper); color: var(--ink); font-weight: 700; }
+.seg[data-seg=gameMode] { display: grid; grid-template-columns: 1fr 1fr; }
 #modeline { margin-top: .4rem; color: var(--paper-2); font-size: max(13px, .94rem); }
 .seg.num button { padding: .3rem 0; flex-basis: 0; }
 input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 1.75rem; background: none; cursor: pointer; --f: 50%; }
