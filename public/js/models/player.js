@@ -92,6 +92,8 @@ export function prebuildPlayers(teams = Array.from({ length: TEAMS }, (_, i) => 
 
 // ---- Animation ----------------------------------------------------------------------------------------------
 const HIP = 36.9, ANKLE = 3.76, TOE = 5.6, DUCK_DROP = 18, LOD_DISTANCE = [420, 1150], STEP_TIME = 0.25;
+// Where the player last looked from. Not the material's uEye: after a frame that holds the eye of the first-person scene, near the map's origin.
+const EYE = new THREE.Vector3(NaN), seen = (_r, _s, camera) => { if (camera.isPerspectiveCamera) EYE.setFromMatrixPosition(camera.matrixWorld); };
 const _a = V(), _b = V(), _c = V(), _x = V(), _y = V(), _z = V(), _q = Q(), _r = Q(), _m = new THREE.Matrix4(), _e = new THREE.Euler(0, 0, 0, 'YXZ'), ONE = V(1, 1, 1);
 const euler = (out, x, y, z) => out.setFromEuler(_e.set(x, y, z, 'YXZ'));
 const POLES = [V(-0.7, -1, 0.25), V(0.8, -1, 0.3)];
@@ -107,7 +109,7 @@ export class PlayerModel {
     this.all = all; this.bones = Object.fromEntries(PUBLIC.map(n => [n, all[ID[n]]]));
     this.p = RIG.map(() => V()); this.q = RIG.map((_, i) => BIND_Q[i].clone()); this.local = LOCAL_Q.map(q => q.clone());
     this.ragdollParts = RAGDOLL_PARTS; this.driven = RIG.map(b => RAGDOLL_PARTS.some(r => r.bone === b.name));
-    this.mesh = new THREE.SkinnedMesh(soldierGeometry(0, 0), material);
+    this.mesh = new THREE.SkinnedMesh(soldierGeometry(0, 0), material); this.mesh.onBeforeRender = seen;
     this.mesh.bind(new THREE.Skeleton(all, INVERSE), new THREE.Matrix4());
     this.mesh.boundingSphere = new THREE.Sphere(V(0, 36, 0), 62);
     this.gun = new THREE.Mesh(undefined, material);
@@ -207,9 +209,8 @@ export class PlayerModel {
   }
 
   chooseLod(p) { // near < 1: a body on the ground needs less detail than one in a fight
-    const eye = this.material.uniforms?.uEye?.value, zoom = this.material.userData.zoom || 1;
-    if (!eye) return;
-    const d = eye.distanceTo(p) / zoom / Math.max(1e-3, (this.material.userData.lod ?? 1) * (this.near ?? 1)); let lod = 0;
+    if (Number.isNaN(EYE.x)) return; // nothing drawn yet
+    const zoom = this.material.userData.zoom || 1, d = EYE.distanceTo(p) / zoom / Math.max(1e-3, (this.material.userData.lod ?? 1) * (this.near ?? 1)); let lod = 0;
     while (lod < LODS - 1 && d > LOD_DISTANCE[lod] * (this.lod > lod ? 0.94 : 1.06)) lod++;
     if (lod !== this.lod) { this.lod = lod; this.mesh.geometry = soldierGeometry(this.team, lod); }
   }
