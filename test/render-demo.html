@@ -1,0 +1,28 @@
+<!doctype html><meta charset="utf-8"><title>Sandline render demo</title>
+<style>html,body{margin:0;height:100%;background:#222;overflow:hidden}canvas{width:100%;height:100%;display:block}</style>
+<canvas id="c"></canvas>
+<script type="module">
+// Fly through the level without the game. Serve the repository root and open /test/render-demo.html
+// Mouse drag looks, WASD + E/Q move, F fires, G explodes. window.demo is used by automated screenshots.
+import * as THREE from '../public/js/vendor/three.module.min.js';
+import { World } from '../public/js/physics.js';
+import { buildMap } from '../public/js/map.js';
+import { createRenderer } from '../public/js/render.js';
+const q = new URLSearchParams(location.search), world = new World(buildMap()), c = document.getElementById('c');
+const R = await createRenderer(c, world, () => {}, { debug: q.has('debug') }); if (q.get('q')) R.setQuality(q.get('q'));
+let yaw = -Math.PI / 2, pitch = 0; const keys = {}, cam = R.camera, dir = new THREE.Vector3(); cam.position.set(-1430, 64, 0);
+const place = (x, y, z, a, b) => { cam.position.set(x, y, z); yaw = a; pitch = b; cam.rotation.set(b, a, 0); };
+function dummy(x, y, z, scene = R.scene, s = 1) { // capsule-ish stand-in with the actor vertex format
+  const g = new THREE.CapsuleGeometry(10 * s, 50 * s, 6, 14).toNonIndexed(), n = g.attributes.position.count, col = new Float32Array(n * 3).fill(.25), gl = new Float32Array(n).fill(.5); for (let i = 0; i < n; i++) col[i * 3 + 2] = .5;
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('gloss', new THREE.BufferAttribute(gl, 1)); const m = new THREE.Mesh(g, R.actorMaterial); m.position.set(x, y, z); m.userData.light = R.sampleLight(x, y, z, {}); scene.add(m); return m;
+}
+addEventListener('keydown', e => { keys[e.code] = 1; const p = cam.position; cam.getWorldDirection(dir);
+  if (e.code === 'KeyF') { const h = world.trace(p.x, p.y, p.z, p.x + dir.x * 4000, p.y + dir.y * 4000, p.z + dir.z * 4000), k = 4000 * h.f; R.fx.muzzle(p.x + dir.x * 30, p.y - 5, p.z + dir.z * 30, dir.x, dir.y, dir.z); R.fx.tracer(p.x, p.y - 5, p.z, p.x + dir.x * k, p.y + dir.y * k, p.z + dir.z * k); if (h.brush) R.fx.impact(p.x + dir.x * k, p.y + dir.y * k, p.z + dir.z * k, h.nx, h.ny, h.nz, h.brush.side); }
+  if (e.code === 'KeyG') R.fx.explosion(p.x + dir.x * 300, 5, p.z + dir.z * 300); });
+addEventListener('keyup', e => { keys[e.code] = 0; }); addEventListener('mousemove', e => { if (e.buttons) { yaw -= e.movementX * .003; pitch = Math.max(-1.5, Math.min(1.5, pitch - e.movementY * .003)); } }); addEventListener('resize', () => R.resize());
+window.demo = { R, world, place, dummy, manual: false }; let last = performance.now();
+(function loop(t = performance.now()) {
+  requestAnimationFrame(loop); if (window.demo.manual) return; const dt = Math.min(.1, (t - last) / 1000), v = 400 * dt, f = (keys.KeyW || 0) - (keys.KeyS || 0), s = (keys.KeyD || 0) - (keys.KeyA || 0); last = t;
+  cam.position.x += (-Math.sin(yaw) * f + Math.cos(yaw) * s) * v; cam.position.z += (-Math.cos(yaw) * f - Math.sin(yaw) * s) * v; cam.position.y += ((keys.KeyE || 0) - (keys.KeyQ || 0)) * v; cam.rotation.set(pitch, yaw, 0); R.render(dt);
+})();
+</script>

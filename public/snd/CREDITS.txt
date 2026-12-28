@@ -1,0 +1,16 @@
+real.mp3 contains short, edited excerpts (trimmed, filtered, denoised, levelled) of these recordings.
+All are published under CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/). No credit is required; thank you anyway.
+
+Gunshots, by kurt                                    https://opengameart.org/content/gunshots
+  22 Magnum.wav, 22 Pistol.wav, Black Powder.wav: gunshot layers
+Gun reload sounds, by SpringySpringo                 https://opengameart.org/content/gun-reload-sounds
+  gunreload1.wav, assaultriflereload1.wav: magazine out, bolt, draw
+Gun Reload Sound Effects, by BMacZero (Brian MacIntosh)  https://opengameart.org/content/gun-reload-sound-effects
+  clipload1.wav, clipload2.wav: magazine in, pistol slide
+Handgun Reload Sound Effect, by zer0_sol             https://opengameart.org/content/handgun-reload-sound-effect
+  reload.wav: magazine in
+Fantozzi's Footsteps (Grass/Sand & Stone), by Fantozzi, submitted by qubodup
+                                                     https://opengameart.org/content/fantozzis-footsteps-grasssand-stone
+  all 12 steps: sand and stone footsteps
+
+Every other sound in the game is synthesised in js/audio.js.

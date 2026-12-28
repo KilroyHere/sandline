@@ -1,0 +1,46 @@
+<!doctype html><meta charset="utf-8"><title>Sandline physics demo</title>
+<style>html,body{margin:0;height:100%;background:#222;overflow:hidden}canvas{width:100%;height:100%;display:block}p{position:fixed;left:8px;top:4px;color:#fff;font:12px system-ui;text-shadow:0 1px 2px #000;margin:0}</style>
+<canvas id="c"></canvas><p id="t"></p>
+<script type="module">
+// Serve the repository root and open /test/sim-demo.html. Drag looks, WASD + E/Q move (walking pushes things).
+// Click shoots, 1-4 drop a soldier ahead (chest, head, legs, running), G grenade, B gun + magazine, R reset. ?mock=1 forces the stand-in soldier.
+import * as THREE from '../public/js/vendor/three.module.min.js';
+import { World } from '../public/js/physics.js';
+import { buildMap } from '../public/js/map.js';
+import { createRenderer } from '../public/js/render.js';
+import { createSim } from '../public/js/sim.js';
+import { MockSoldier } from './sim-mock.mjs';
+const q = new URLSearchParams(location.search), models = q.has('mock') ? {} : await import('../public/js/models.js').catch(e => (console.warn('real soldier unavailable', e.message), {})), brushes = buildMap(), world = new World(brushes), c = document.getElementById('c'), R = await createRenderer(c, world, () => {}, { debug: q.has('debug') }); if (q.get('q')) R.setQuality(q.get('q'));
+if (!/instanceMatrix/.test(R.actorMaterial.vertexShader)) { // until the shared material can draw instances, use a copy that does
+  const a = R.actorMaterial, m = a.clone(); m.uniforms = a.uniforms; m.defines = a.defines; m.onBeforeRender = (...x) => { a.onBeforeRender(...x); m.uniformsNeedUpdate = true; };
+  m.vertexShader = a.vertexShader.replace('in vec3 position;', 'in vec3 position; in mat4 instanceMatrix; in vec3 instanceColor;').replace('modelMatrix * vec4(position, 1.)', 'instanceMatrix * vec4(position, 1.)').replace('mat3(modelMatrix)', 'mat3(instanceMatrix)').replace('vC = color', 'vC = color * instanceColor'); R.actorInstancedMaterial = m;
+}
+const sounds = [], S = await createSim({ R, brushes, onSound: (...a) => sounds.push(a) }), cam = R.camera, dir = new THREE.Vector3(), keys = {}; let yaw = -Math.PI / 2, pitch = 0;
+const real = !!models.PlayerModel?.prototype.setBoneWorld;
+const place = (x, y, z, a, b) => { cam.position.set(x, y, z); yaw = a; pitch = b; cam.rotation.set(b, a, 0); }, look = (x, y, z, X, Y, Z) => { const d = Math.hypot(X - x, Z - z); place(x, y, z, Math.atan2(-(X - x), -(Z - z)), Math.atan2(Y - y, d)); };
+const men = [];
+/** Puts a soldier at x, z in the pose of the given speed; returns the model. */
+function man(x, y, z, face = 0, o = {}) {
+  const s = { x, y, z, yaw: face, pitch: 0, vx: o.vx || 0, vz: o.vz || 0, ground: true, duckAmt: o.duck || 0, reloading: false, alive: true, protect: false }; let m;
+  if (real) { m = new models.PlayerModel(R.actorMaterial); m.setTeam(o.team ?? 0); m.setWeapon(o.weapon ?? 0); for (let i = 0; i < (o.frames ?? 40); i++) m.update(1 / 60, s); } else { m = new MockSoldier(R.actorMaterial); m.stand(x, y, z, face, o.stride || 0, o.duck || 0); }
+  R.scene.add(m.root); Object.assign(m.light, R.sampleLight(x, y + 45, z, {})); men.push(m); return m;
+}
+function kill(m, x, y, z, o) { // the soldier lets go of his rifle: the game hides the one in his hands and drops a loose one there
+  if (m.gun?.visible) { m.root.updateMatrixWorld(true); const g = new THREE.Vector3(), r = new THREE.Quaternion(), e = new THREE.Euler(); m.gun.matrixWorld.decompose(g, r, new THREE.Vector3()); e.setFromQuaternion(r, 'YXZ'); m.gun.visible = false; S.dropGun(m.weapon, g.x, g.y, g.z, e.y, e.x, (o.vx || 0) * .8, 10, (o.vz || 0) * .8); }
+  S.ragdoll(m, { vx: 0, vy: 0, vz: 0, dx: 0, dy: 0, dz: 0, part: 1, x, y, z, power: 1, ...o }); }
+const clearMen = () => { for (const m of men) { S.release(m); m.root.removeFromParent(); } men.length = 0; };
+const me = { rx: 0, ry: 0, rz: 0, vx: 0, vz: 0, duckAmt: 0, alive: true }; S?.players([me]);
+const shoot = () => { const p = cam.position; cam.getWorldDirection(dir); const h = world.trace(p.x, p.y, p.z, p.x + dir.x * 4000, p.y + dir.y * 4000, p.z + dir.z * 4000), l = 4000 * h.f; if (h.f < 1) R.fx.impact(p.x + dir.x * l, p.y + dir.y * l, p.z + dir.z * l, h.nx, h.ny, h.nz, h.brush.side); S.bullet(p.x, p.y, p.z, dir.x, dir.y, dir.z, l, 1); const r = [Math.cos(yaw), -Math.sin(yaw)]; S.shell(0, p.x + dir.x * 14 + r[0] * 5, p.y - 5, p.z + dir.z * 14 + r[1] * 5, r[0] * 110, 90, r[1] * 110); };
+addEventListener('keydown', e => { if (e.repeat) return; keys[e.code] = 1; const p = cam.position; cam.getWorldDirection(dir); const x = p.x + dir.x * 150, z = p.z + dir.z * 150, y = p.y - 400 * world.trace(x, p.y, z, x, p.y - 400, z).f, i = '1234'.indexOf(e.key), l = Math.hypot(dir.x, dir.z), dx = dir.x / l, dz = dir.z / l;
+  if (i >= 0 && e.key) kill(man(x, y, z, yaw + Math.PI, i === 3 ? { stride: .8, vx: dz * 230, vz: -dx * 230 } : {}), x, y + [50, 65, 18, 50][i], z, { dx, dz, part: [1, 0, 3, 1][i], ...(i === 3 ? { vx: dz * 230, vz: -dx * 230 } : {}) });
+  if (e.code === 'KeyG') { R.fx.explosion(x, y + 4, z); S.blast(x, y + 4, z, 350, 1); } if (e.code === 'KeyB') { S.dropGun(Math.floor(Math.random() * 6), x, y + 50, z, yaw, 0, 0, 40, 0); S.dropMag(0, x + 10, y + 40, z); } if (e.code === 'KeyR') { clearMen(); S.reset(); } });
+addEventListener('keyup', e => { keys[e.code] = 0; }); addEventListener('mousemove', e => { if (e.buttons) { yaw -= e.movementX * .003; pitch = Math.max(-1.5, Math.min(1.5, pitch - e.movementY * .003)); } }); c.addEventListener('click', shoot); addEventListener('resize', () => R.resize());
+window.demo = { THREE, R, S, world, men, man, kill, clearMen, place, look, shoot, sounds, me, real: !!real, manual: false, run(t, dt = 1 / 60) { for (let i = 0; i < Math.round(t / dt); i++) S.step(dt); }, draw() { S?.cull?.(R.camera); R.render(1 / 60); } };
+let last = performance.now(); const label = document.getElementById('t');
+(function loop(t = performance.now()) {
+  requestAnimationFrame(loop); if (window.demo.manual) return; const dt = Math.min(.1, (t - last) / 1000), v = 220, f = (keys.KeyW || 0) - (keys.KeyS || 0), s = (keys.KeyD || 0) - (keys.KeyA || 0); last = t;
+  me.vx = (-Math.sin(yaw) * f + Math.cos(yaw) * s) * v; me.vz = (-Math.cos(yaw) * f - Math.sin(yaw) * s) * v; cam.position.x += me.vx * dt; cam.position.z += me.vz * dt; cam.position.y += ((keys.KeyE || 0) - (keys.KeyQ || 0)) * v * dt; me.rx = cam.position.x; me.ry = cam.position.y - 64; me.rz = cam.position.z;
+  cam.rotation.set(pitch, yaw, 0); S?.step(dt); S?.cull?.(R.camera); R.render(dt); label.textContent = S ? `${S.stats.ms.toFixed(2)} ms, ${S.stats.active} awake, ${S.stats.dolls} bodies, ${R.stats.calls} calls` : 'physics unavailable';
+})();
+window.ready = true;
+</script>

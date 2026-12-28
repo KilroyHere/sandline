@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sandline</title>
+<meta name="claude:search" content="Sandline is a fast first-person shooter that runs in the browser. You type a name, press Play and drop into a sunlit desert town to fight other players and bots with rifles, a sniper rifle, pistols, a knife, and explosive, flash and smoke grenades, in free for all, team deathmatch or round-based elimination. Friends can join a private match with a short code, or you can practise against bots at four difficulty levels. It looks like a warm late-afternoon town of sandstone, terracotta and painted teal metal; the genre is a competitive tactical arena shooter with realistic physics.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b2529">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#0b2529}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none}
+#loading{position:fixed;inset:0;z-index:50;background:linear-gradient(#0b2529 0 58%,#d3aa73 58%);color:#0b2529;font:600 clamp(16px,1.25vw,28px)/1.45 "Sofia Sans","Avenir Next","Segoe UI",system-ui,sans-serif;transition:opacity .35s}
+#loading.done{opacity:0;pointer-events:none}
+#loading[hidden]{display:none}
+#loading svg.wm{position:absolute;left:8vw;width:min(62vw,calc(58vh*2.6));height:auto;top:58%;transform:translateY(-71.5%);overflow:visible}
+#loading .wm-a{fill:#f7ecd9}#loading .wm-b{fill:#0b2529}
+#ld-line{position:absolute;left:0;right:0;top:58%;height:4px;margin-top:-2px;background:#ff4b1e;transform:scaleX(.02);transform-origin:0 50%;transition:transform .25s ease-out}
+#ld-foot{position:absolute;left:8vw;right:8vw;top:calc(58% + min(5.300vw,11vh) + 14px);max-width:34em}
+#ld-label{margin:0}
+#notice{margin:0}#notice b{display:block;font-size:1.5em;line-height:1.2;margin-bottom:.35em}
+#notice button{margin-top:1em;font:inherit;padding:.6em 1.1em;border:0;border-radius:2px;background:#0b2529;color:#f7ecd9;cursor:pointer}
+</style>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<canvas id="view" tabindex="-1" aria-label="Game view"></canvas>
+<div id="ui"></div>
+<div id="loading" role="status">
+  <div id="ld-line"></div>
+  <svg class="wm" viewBox="0 0 458 100" role="img" aria-label="Sandline"><defs><path id="wm-l" fill-rule="evenodd" d="M12 0H54V18H19V41H42L54 53V88L42 100H0V82H35V59H12L0 47V12ZM76 0H106L118 12V100H99V66H83V100H64V12ZM83 18V49H99V18ZM128 0H146L163 50V0H182V100H165L147 49V100H128ZM192 0H234L246 12V88L234 100H192ZM211 18V82H227V18ZM256 0H275V82H302V100H256ZM310 0H329V100H310ZM339 0H357L374 50V0H393V100H376L358 49V100H339ZM403 0H451V18H422V41H446V58H422V82H451V100H403Z"/></defs><svg width="458" height="69" viewBox="0 0 458 69" class="wm-a"><use href="#wm-l"/></svg><svg y="74" width="458" height="26" viewBox="-7 74 458 26" class="wm-b"><use href="#wm-l"/></svg></svg>
+  <div id="ld-foot"><p id="ld-label">Loading</p><div id="notice" hidden></div></div>
+</div>
+<script>
+(function () {
+  // Web font: added from script so it can never hold up the first paint. Everything has local fallbacks.
+  var l = document.createElement('link'); l.rel = 'stylesheet';
+  l.href = 'https://fonts.googleapis.com/css2?family=Sofia+Sans:wght@500;700&family=Sofia+Sans+Extra+Condensed:wght@700;800&display=swap';
+  document.head.appendChild(l);
+
+  var $ = function (id) { return document.getElementById(id); };
+  window.sandlineNotice = function (title, text, dismiss) {
+    var n = $('notice'), b = document.createElement('b'), s = document.createElement('span');
+    b.textContent = title; s.textContent = text; n.textContent = ''; n.append(b, s);
+    if (dismiss) { var k = document.createElement('button'); k.type = 'button'; k.textContent = dismiss; k.onclick = function () { n.hidden = true; $('ld-label').hidden = false; $('loading').classList.remove('hold'); window.dispatchEvent(new Event('sandline-continue')); }; n.append(document.createElement('br'), k); }
+    n.hidden = false; $('ld-label').hidden = true; $('loading').hidden = false; $('loading').classList.remove('done'); $('loading').classList.add('hold');
+  };
+  var ok = false;
+  try { var g = document.createElement('canvas').getContext('webgl2'); ok = !!g; if (g) { var x = g.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); } } catch (e) {}
+  var touch = false; try { touch = matchMedia('(any-pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches; } catch (e) {}
+  window.sandlineSupport = { webgl2: ok, touchOnly: touch };
+  if (!ok) window.sandlineNotice('This browser cannot draw the game', 'Sandline needs WebGL 2. Turn on hardware acceleration in your browser settings, or open this page in a current version of Chrome, Edge, Firefox or Safari.');
+  else if (touch) window.sandlineNotice('Sandline needs a keyboard and mouse', 'Open this page on a laptop or desktop computer to play. If you have a mouse and keyboard connected, you can carry on.', 'Carry on anyway');
+})();
+</script>
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>

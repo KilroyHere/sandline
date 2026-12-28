@@ -1,0 +1,19 @@
+{
+  "name": "sandline",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "bake": "node tools/bake.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "ws": "8.18.3"
+  },
+  "devDependencies": {
+    "meshoptimizer": "^1.3.0",
+    "three": "0.180.0",
+    "three-mesh-bvh": "^0.10.1"
+  }
+}

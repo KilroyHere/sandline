@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Sandline UI demo</title><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans:wght@500;700&family=Sofia+Sans+Extra+Condensed:wght@700;800&display=swap">
+<link rel="stylesheet" href="../public/style.css"><style>html,body{margin:0;height:100%;background:#8fc3cc}#view{position:fixed;inset:0;width:100%;height:100%}</style></head>
+<body><canvas id="view"></canvas><div id="ui"></div>
+<script type="module">
+import { createUI } from '../public/js/ui.js';
+const q = new URLSearchParams(location.search), log = window.calls = [], on = n => a => { log.push([n, a]); };
+const ui = window.ui = createUI({ onPlay: a => { log.push(['play', a]); go('game'); }, onResume: () => { log.push(['resume']); go('game'); }, onLeave: () => { log.push(['leave']); go('menu'); },
+  onLoadout: on('loadout'), onSettings: on('settings'), onChat: t => { log.push(['chat', t]); ui.chatLine(ui.settings.name, t, 1); }, onHover() {}, onClick() {} });
+// placeholder town
+const paint = () => { const c = ui.canvas, g = c.getContext('2d'), w = c.width = innerWidth, h = c.height = innerHeight, s = g.createLinearGradient(0, 0, 0, h * .6); s.addColorStop(0, '#4f9fb0'); s.addColorStop(1, '#e3d5b4'); g.fillStyle = s; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#d8b27c'; g.fillRect(0, h * .6, w, h * .4); const B = [[0, .2, .3, '#d9b98b'], [.28, .34, .2, '#b8744c'], [.46, .45, .18, '#e8d6b4'], [.62, .28, .16, '#caa06a'], [.76, .12, .26, '#e2c89c']];
+  for (const [x, y, W, col] of B) { g.fillStyle = col; g.fillRect(x * w, y * h, W * w, (.66 - y) * h); g.fillStyle = '#0003'; g.fillRect((x + W * .7) * w, y * h, W * .3 * w, (.66 - y) * h); g.fillStyle = '#1b4d52'; for (let i = 0; i < 3; i++) g.fillRect((x + .03 + i * W / 3.4) * w, (y + .1) * h, w * .022, h * .09); } g.fillStyle = '#6b4a2a'; g.fillRect(w * .55, h * .58, w * .07, w * .07); };
+paint(); addEventListener('resize', paint);
+const st = window.st = { hp: 100, armor: 82, ammo: 24, reserve: 90, weapon: 0, slots: [0, 5, 6, 7, 8, 9], counts: [0, 0, 0, 0, 0, 0, 0, 1, 2, 0], nades: 1, blind: 0, mode: q.has('tdm') ? 1 : 0, round: 0, freeze: 0, aliveA: 5, aliveB: 5, spectating: '', team: 1, names: [], time: 412, scoreA: 14, scoreB: 17, limit: 30, fps: 118, ping: 24, spread: 3, scoped: false, alive: true, protect: false, reloadFrac: 0 };
+window.dots = [{ x: 300, z: -200, team: 0, enemy: true }, { x: -350, z: 120, team: 1, enemy: false }, { x: -1200, z: 700, team: 1, enemy: false }];
+let live = true, rt = 0; window.freeze = () => { live = false; };
+const go = window.go = s => ui.show(s);
+window.rows = [['Marlow', 17, 9, 2], ['You', 14, 11, 1, 1], ['Vesper', 12, 12, 1], ['Osprey', 11, 8, 2], ['Calder', 9, 13, 1], ['Juniper with a long name', 8, 10, 2], ['Bram', 6, 14, 1], ['Wren', 3, 15, 2]].map(([name, kills, deaths, team, me], i) => ({ name, kills, deaths, team, me: !!me, bot: i > 3, ping: 20 + i * 7 }));
+ui.setLobby([{ code: 'dune7', players: 4 }, { code: 'k3mfp', players: 1 }, { code: 'open2', players: 8 }], 'ws'); go(q.get('s') || 'menu');
+let ms = 0, n = 0; const f = t => { requestAnimationFrame(f); if (live) { st.time -= 1 / 60; st.spread = 3 + 3 * Math.sin(t / 300); } const a = performance.now(); ui.hud(st); if (t - rt > 50) { rt = t; ui.drawRadar(-200 + (live ? Math.sin(t / 2000) * 300 : 0), 20, live ? t / 4000 : .5, dots); } ms += performance.now() - a; n++; window.avg = ms / n; };
+requestAnimationFrame(f);
+</script></body></html>
