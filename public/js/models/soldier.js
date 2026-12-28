@@ -8,8 +8,8 @@ import { MATERIAL as M } from './detail.js';
 /** Uniforms per team: 0 neutral khaki and red, 1 blue, 2 orange. */
 const KITS = [
   { shirt: 0x968a6c, shirt2: 0x736a4c, pants: 0x7c7259, pants2: 0x5e5740, vest: 0x50543f, pouch: 0x5a5d46, webbing: 0x43442f, helmet: 0x7d7860, accent: 0xb83c2a, mask: 0x565142, lens: 0x2a1c12 },
-  { shirt: 0x5f7690, shirt2: 0x455a74, pants: 0x535c69, pants2: 0x3b434f, vest: 0x2f363f, pouch: 0x3b444f, webbing: 0x262b33, helmet: 0x4a5f78, accent: 0x43a5ff, mask: 0x343c47, lens: 0x101c2a },
-  { shirt: 0xa67a50, shirt2: 0x7f5a3a, pants: 0x786851, pants2: 0x594c39, vest: 0x4a3d2f, pouch: 0x584937, webbing: 0x3a2f25, helmet: 0x94693f, accent: 0xff9022, mask: 0x4c3e31, lens: 0x2a1a0c },
+  { shirt: 0x5f7287, shirt2: 0x47586c, pants: 0x535c69, pants2: 0x3b434f, vest: 0x2f363f, pouch: 0x3b444f, webbing: 0x262b33, helmet: 0x4c5d71, accent: 0x43a5ff, mask: 0x343c47, lens: 0x101c2a },
+  { shirt: 0x9c7a58, shirt2: 0x795b41, pants: 0x786851, pants2: 0x594c39, vest: 0x4a3d2f, pouch: 0x584937, webbing: 0x3a2f25, helmet: 0x866547, accent: 0xff9022, mask: 0x4c3e31, lens: 0x2a1a0c },
 ];
 const COMMON = { boot: 0x50443a, sole: 0x24211e, skin: 0xb98361, glove: 0x5b5243, glovePad: 0x35312b, pad: 0x33342f, metal: 0x6d7278, polymer: 0x27292b, lace: 0x3b3022, liner: 0x1d1d1b };
 /** [material, gloss] per slot. */

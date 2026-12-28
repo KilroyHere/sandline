@@ -87,7 +87,7 @@ function hang(p, w) {
     const kn = joint('shin' + s), hip = joint('thigh' + s), an = joint('foot' + s), up = y > kn[1], o = (up ? segment(p, hip, kn) : segment(p, kn, an)).out, along = y - kn[1], side = o[0] * Math.sign(p[0]), back = clamp(o[2], 0, 1), around = Math.atan2(o[0] * Math.sign(p[0]), -o[2]);
     const knee = Math.exp(-((along / 3.4) ** 2)), blouse = smoothstep(17, 11.5, y) * smoothstep(8.4, 10.2, y), low = smoothstep(18.5, 13, y);
     f += leg * (0.1 + 0.16 * smoothstep(34, 28, y) + blouse * 0.42 - 0.3 * smoothstep(9.6, 8.2, y) // full over the calf, gathered into the boot
-      + knee * (0.03 + 0.28 * back) * ridge(along + n * 0.5, 2.1) - 0.32 * Math.exp(-((along / 3) ** 4)) * clamp(-o[2], 0, 1) + (1 - knee) * (1 - low) * 0.2 * patchy(p, 11) * ridge(along * 0.75 + around * 1.5 + n * 1.2, 4.3) + low * 0.26 * ridge(y + side * 0.6 + n * 0.8, 2.5)
+      + knee * (0.03 + 0.28 * back) * ridge(along + n * 0.5, 2.1) - 0.42 * Math.exp(-(((along + 0.4) / 3.2) ** 4)) * clamp(-o[2], 0, 1) + (1 - knee) * (1 - low) * 0.2 * patchy(p, 11) * ridge(along * 0.75 + around * 1.5 + n * 1.2, 4.3) + low * 0.26 * ridge(y + side * 0.6 + n * 0.8, 2.5)
       + Math.exp(-(((y - 35) / 2.6) ** 2)) * clamp(-o[2], 0, 1) * 0.2 * ridge(y - Math.abs(p[0]) * 0.9 + n * 0.4, 2.2)); // creases from the hip joint
   }
   const torso = 1 - Math.max(arm, leg);
@@ -157,8 +157,8 @@ both(() => {
     const f = Z - z, q = [x - X, y, f];
     let d = cap(q, [0, 1.6, -1.5], [0, 2.6, -0.7], 1.72, 1.8); // heel counter
     d = smin(d, cap(q, [0, 3.4, 0.6], [0.05, 1.6, 4.4], 1.85, 1.5), 1.3); // instep
-    d = smin(d, cap(q, [-0.75, 1.1, 4.4], [0.7, 1.1, 5.0], 1.32, 1.35), 1.1); // ball
-    d = smin(d, cap(q, [-0.3, 1.12, 6.0], [0.45, 1.1, 6.2], 1.38, 1.4), 1.1); // toe cap
+    d = smin(d, cap(q, [-0.72, 1.05, 4.4], [0.68, 1.05, 5.0], 1.24, 1.27), 1.1); // ball
+    d = smin(d, cap(q, [-0.28, 1.0, 5.9], [0.42, 1.0, 6.1], 1.24, 1.26), 1.0); // toe cap
     d = smin(d, cap([(x - shaftX(y)) * 1.06, y, z - shaftZ(y)], [0, 3.2, 0.3], [0, 11.5, 0.2], 1.95, 2.55), 1.4); // shaft
     d += 0.1 * smoothstep(0.35, 0, Math.abs(f - 4.9 - 0.25 * Math.abs(q[0]))) * smoothstep(1.2, 1.8, y); // seam behind the toe cap
     d -= 0.07 * ridge(y + f * 0.7, 1.35) * Math.exp(-(((y - 4.7) / 1.5) ** 2)); // creases where the ankle bends
@@ -174,8 +174,10 @@ both(() => {
   const line = [...stations.map(f => [-width(f, -1), f]), ...stations.toReversed().map(f => [width(f, 1), f])];
   build(foot, b => b.at(X, 0, Z, 0, 0, 0, () => {
     b.slot('sole', 1.35); b.extrude(line, -0.42, 0.62, 0.12, 'y', 0.9);
-    b.extrude(line.filter(p => p[1] < 0.9).map(([x, f]) => [x * 0.95, f]), -0.85, -0.38, 0.06, 'y'); b.extrude(line.filter(p => p[1] > 2.5).map(([x, f]) => [x * 0.95, f]), -0.8, -0.38, 0.06, 'y');
-  }), { tag: 'boot' });
+  }), { tag: 'sole' });
+  build(foot, b => b.at(X, 0, Z, 0, 0, 0, () => { // heel and tread
+    b.slot('sole', 1.35); b.extrude(line.filter(p => p[1] < 0.9).map(([x, f]) => [x * 0.95, f]), -0.85, -0.38, 0.06, 'y'); b.extrude(line.filter(p => p[1] > 2.5).map(([x, f]) => [x * 0.95, f]), -0.8, -0.38, 0.06, 'y');
+  }), { tag: 'sole', far: 0 });
   const hit = caster(boot), on = y0 => { const d = y0 > 4.8 ? [0, 0, 1] : unit([0, -0.75, 0.66]), o = y0 > 4.8 ? [shaftX(y0), y0, Z - 9] : [X, y0 + 6, Z - 2.0 - (4.8 - y0) * 1.45 - 5.3]; return add(o, d, (hit.hit(o, d) ?? 9) - 0.03); };
   const eyelets = [9.7, 8.5, 7.4, 6.3, 5.3, 4.3, 3.4].map(on);
   build(w, b => {
@@ -266,16 +268,16 @@ for (const y of [29.4, 32.6]) put(drape(legs.R, 16, 3, ringLeg('R', y, y + 1.0),
   }));
 }
 both(() => {
-  const k = joint('shinL'), kneeW = p => { const t = smoothstep(k[1] + 1.6, k[1] - 0.8, p[1]); return new Map([[boneId.thighL, 1 - t], [boneId.shinL, t]]); }, onLeg = (p, t = 1) => Array.from({ length: p.pos.length / 3 }, (_, i) => kneeW(at(p.pos, i)));
+  const k = joint('shinL'), kneeW = p => { const t = smoothstep(k[1] + 2.6, k[1] - 2, p[1]); return new Map([[boneId.thighL, 1 - t], [boneId.shinL, t]]); };
   // Knee pad: soft backing, hard cap that narrows downwards.
   const cap = (a0, y0, y1, taper) => (u, v) => { const y = mix(k[1] + y0, k[1] + y1, v), a = mix(-a0, a0, u) * mix(taper, 1, smoothstep(0, 0.5, v)) * mix(0.86, 1, smoothstep(1, 0.8, v)), c = axis('L', y), d = [Math.sin(a), 0, -Math.cos(a)]; return { o: [c[0] + d[0] * 9, y, c[2] + d[2] * 9], d: d.map(q => -q) }; };
-  const soft = drape(legs.L, 9, 7, cap(1.12, -2.9, 2.5, 0.72), { offset: 0.55, thick: 0.45, blur: 6, bevel: 0.6 }); put(soft, S.webbing, onLeg(soft));
-  const hard = drape(legs.L, 9, 8, cap(0.92, -2.3, 2.0, 0.62), { offset: (u, v) => 0.78 + 0.34 * Math.sin(Math.PI * u) ** 0.8 * Math.sin(Math.PI * v) ** 0.7, thick: 0.4, blur: 8, bevel: 0.55 }); put(hard, S.pad, onLeg(hard), { angle: 0.8 });
-  for (const y of [k[1] - 2.7, k[1] + 1.5]) { const r = drape(legs.L, 14, 3, ringLeg('L', y, y + 0.9), { closed: true, offset: 0.24, thick: 0.22, blur: 5 }); put(r, S.webbing, onLeg(r), { far: 1 }); }
+  const soft = drape(legs.L, 9, 7, cap(1.12, -3.0, 2.5, 0.72), { offset: 0.5, thick: 0.45, blur: 6, bevel: 0.6 }); put(soft, S.webbing, kneeW, { tag: 'pad' });
+  const hard = drape(legs.L, 9, 8, cap(0.92, -2.4, 1.9, 0.62), { offset: (u, v) => 0.85 + 0.34 * Math.sin(Math.PI * u) ** 0.8 * Math.sin(Math.PI * v) ** 0.7, thick: 0.4, blur: 8, bevel: 0.55 }); put(hard, S.pad, new Map([[boneId.thighL, 0.5], [boneId.shinL, 0.5]]), { angle: 0.8, tag: 'pad' }); // one rigid shell halfway between thigh and shin
+  for (const y of [k[1] - 2.9, k[1] + 1.9]) put(drape(legs.L, 14, 3, ringLeg('L', y, y + 0.9), { closed: true, offset: 0.24, thick: 0.22, blur: 5 }), S.webbing, null, { tag: 'pad', far: 1 });
   // Bellows cargo pocket with a buttoned flap.
   const c = add(joint('thighL'), sub(joint('shinL'), joint('thighL')), 0.55), pocket = (a0, a1, y0, y1) => (u, v) => { const y = mix(c[1] + y0, c[1] + y1, v), q = axis('L', y), a = mix(a0, a1, u), d = [Math.sin(a), 0, -Math.cos(a)]; return { o: [q[0] + d[0] * 9, y, q[2] + d[2] * 9], d: d.map(e => -e) }; };
-  put(drape(legs.L, 7, 7, pocket(-2.35, -0.95, -3.2, 2.6), { offset: (u, v) => 0.3 + 0.32 * Math.sin(Math.PI * clamp(u, 0.02, 0.98)) ** 0.5 * (1 - v * 0.5), thick: 0.45, blur: 4 }), S.pants, null);
-  put(drape(legs.L, 7, 4, pocket(-2.42, -0.88, 1.2, 3.1), { offset: (u, v) => 0.8 - 0.34 * v, thick: 0.32, blur: 4 }), S.pants2, null);
+  put(drape(legs.L, 7, 7, pocket(-2.35, -0.95, -3.2, 2.6), { offset: (u, v) => 0.3 + 0.32 * Math.sin(Math.PI * clamp(u, 0.02, 0.98)) ** 0.5 * (1 - v * 0.5), thick: 0.45, blur: 4 }), S.pants, null, { far: 1 });
+  put(drape(legs.L, 7, 4, pocket(-2.42, -0.88, 1.2, 3.1), { offset: (u, v) => 0.8 - 0.34 * v, thick: 0.32, blur: 4 }), S.pants2, null, { far: 1 });
 });
 {
   const s = joint('upperArmL'), e = joint('foreArmL'), ax = unit(sub(e, s)), n = unit(cross(ax, [0, 0, 1])), m = cross(ax, n), out = dot(n, [-1, 0.6, 0]) > 0 ? n : n.map(v => -v), armOnly = sub3(p => p[0] < -8.2);
@@ -300,7 +302,7 @@ function shell(rowsOf, nu) {
 {
   const nv = 10, rows = [az => dome(az, rimEl(az) + 0.03, -0.45), az => dome(az, rimEl(az) - 0.015, -0.12), az => dome(az, rimEl(az) - 0.005, 0.1), az => dome(az, rimEl(az) + 0.04, 0.14)];
   for (let j = 1; j < nv; j++) rows.push(az => { const el = mix(rimEl(az) + 0.05, Math.PI / 2 - 0.02, j / (nv - 1)), p = dome(az, el); return dome(az, el, 0.05 * noise(p[0] * 0.6, p[1] * 0.6, p[2] * 0.6) + 0.03 * ridge(p[1] + noise(p[0] * 0.4, 1, p[2] * 0.4) * 2, 2.6)); });
-  const h = shell(rows, 36); put(h, p => (blotch(p, 2) > 0.2 ? S.shirt2 : S.helmet), headBone, { angle: 1.1, tag: 'helmet', edge: cavity(h, 1.5, 0.8, 1.12) });
+  const h = shell(rows, 36); put(h, S.helmet, headBone, { angle: 1.1, tag: 'helmet', edge: cavity(h, 1.5, 0.8, 1.12).map((v, i) => v * (blotch(at(h.pos, i), 2) > 0.2 ? 0.84 : 1.02)) });
   const lining = shell([az => dome(az, rimEl(az) + 0.02, -1.75), az => dome(az, rimEl(az) + 0.02, -0.9), az => dome(az, rimEl(az) + 0.06, -0.4)], 28);
   for (let i = 0; i < lining.idx.length; i += 3) [lining.idx[i], lining.idx[i + 1]] = [lining.idx[i + 1], lining.idx[i]];
   lining.idx.push(...lining.idx.toReversed()); put(lining, S.liner, headBone, { angle: 1.1, tag: 'helmet', far: 1 }); // pads fill the gap to the head
@@ -332,7 +334,7 @@ both(() => put(drape(headHit, 8, 3, (u, v) => { const t = mix(-0.95, -1.7, u), d
 
 // ---- Levels of detail and output --------------------------------------------------------------------------------
 const clock = performance.now(); if (process.env.KIT_PARTS) for (const t of new Set(pool.map(p => p.tag))) console.log(t, pool.filter(p => p.tag === t).reduce((s, p) => s + p.idx.length / 3, 0));
-const TRIS = { cloth: [5900, 2100, 700], head: [1300, 500, 180], hand: [1300, 420, 150], boot: [1500, 560, 200], lace: [800, 0, 0], helmet: [1600, 560, 200], gear: [6300, 2200, 800], mark: [900, 420, 150] };
+const TRIS = { cloth: [5900, 2100, 900], head: [1300, 500, 180], hand: [1300, 420, 150], boot: [1400, 500, 280], sole: [999, 999, 999], lace: [800, 0, 0], helmet: [1600, 560, 260], gear: [5600, 2000, 720], mark: [900, 480, 260], pad: [800, 260, 90] };
 const lods = await levels(pool, TRIS), chunks = [], header = { slots: SLOTS, bones: BASE.bones, lods: lods.map(l => encode(chunks, l, true)), hand: null, sleeve: null };
 // The first-person hand and sleeve are passed on untouched.
 const tail = chunks.reduce((s, c) => s + c.length, 0), shift = tail - BASE.hand.offset; chunks.push(bytes.subarray(BASE.hand.offset));

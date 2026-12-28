@@ -160,7 +160,7 @@ export class PlayerModel {
   }
 
   reset() {
-    this.fall.active = false; this.ragdoll = false; this.strike = 0; this.swap = 0; this.clock = Math.random() * 20;
+    this.fall.active = false; this.ragdoll = false; this.strike = 0; this.swap = 0; this.clock = Math.random() * 20; this.lungs = this.clock; this.effort = 0; this.breath = 0; this.kneel = 0;
     this.phase = 0; this.gait = 0; this.legYaw = 0; this.airborne = 0; this.duck = 0; this.reload = 0; this.reloadClock = 0; this.vx = 0; this.vz = 0; this.ax = 0; this.az = 0;
     this.moving = false; this.backwards = false; this.dirX = 0; this.dirZ = -1; this.wasGround = true; this.fallSpeed = 0; this.lastY = null; this.fresh = true; this.headYaw = 0; this.lastYaw = null;
     for (const s of this.springs) s.reset();
@@ -237,6 +237,9 @@ export class PlayerModel {
     this.airborne += ((ground ? 0 : 1) - this.airborne) * approach(ground ? 18 : 10, dt);
 
     const run = clamp((speed - 70) / 150, 0, 1) * this.gait;
+    this.effort += (run - this.effort) * approach(run > this.effort ? 0.3 : 0.12, dt); // out of breath after a sprint, for a while
+    this.lungs += dt * (1.5 + this.effort * 2.6);
+    this.kneel = this.duck * (1 - this.gait); // stopped and ducked: down on the right knee
     this.updateHeading(dt, lx, lz, speed);
     this.updateFeet(dt, s, speed, run, ground);
     this.updateBody(dt, s, run, clamp(s.pitch, -1.5, 1.5));
@@ -276,7 +279,7 @@ export class PlayerModel {
     for (const l of legs) {
       const { side } = l, splay = -side * 0.16;
       // Where this foot wants to stand when the body is at rest.
-      const rx = side * (5.4 * narrow + duck * 1.2), rz = moving ? 0 : side > 0 ? 3.4 + duck * 6.5 : -2.6 - duck * 4.5, c = Math.cos(heading), n = Math.sin(heading);
+      const rx = side * (5.4 * narrow + duck * 1.2), rz = moving ? 0 : side > 0 ? 3.4 + duck * 9.5 : -2.6 - duck * 5.5, c = Math.cos(heading), n = Math.sin(heading);
       let tx = s.x + rx * c + rz * n, tz = s.z + rz * c - rx * n;
       l.pitch = 0;
       if (still) { this.plant(l, tx, tz, heading + splay, s.y, ground); if (ground) continue; l.down = true; l.lift = 0; continue; }
@@ -312,7 +315,7 @@ export class PlayerModel {
         l.lift = Math.sin(PI * l.t) * Math.min(3, 1 + off * 0.12); l.pitch = -0.25 * Math.sin(PI * l.t) * (1 - l.t);
         if (l.t >= 1) { l.down = true; l.lift = 0; l.pitch = 0; }
       }
-      if (side > 0 && duck > 0.02) { l.pitch -= 0.85 * duck; l.lift += Math.sin(0.85 * duck) * TOE; } // rear heel up when kneeling
+      if (side > 0 && duck > 0.02) { const up = 0.85 * duck + 0.3 * this.kneel; l.pitch -= up; l.lift += Math.sin(up) * TOE; } // rear heel up when kneeling
     }
     this.fresh = false;
   }
@@ -329,7 +332,7 @@ export class PlayerModel {
   updateBody(dt, s, run, pitch) {
     const { p, q, legs, gait, duck, airborne: air, grip } = this, step = this.phase * 2 * PI, sway = Math.sin(step) * gait;
     const leanX = this.leanX.step(dt, clamp(this.vz / 250, -1, 1) * 0.19 + clamp(this.az / 1800, -1, 1) * 0.13), leanZ = this.leanZ.step(dt, clamp(this.vx / 250, -1, 1) * -0.05 + clamp(this.ax / 1800, -1, 1) * -0.12);
-    const land = Math.max(-1.5, this.land.step(dt)), breathe = Math.sin(this.clock * 1.6), shift = Math.sin(this.clock * 0.43) * (1 - gait) * (1 - duck);
+    const land = Math.max(-1.5, this.land.step(dt)), breathe = (Math.sin(this.lungs) + 0.18 * Math.sin(this.lungs * 2 + 1)) * (0.75 + this.effort * 1.1), shift = Math.sin(this.clock * 0.43) * (1 - gait) * (1 - duck);
     const fx = this.flinchX.step(dt), fz = this.flinchZ.step(dt), ft = this.flinchTwist.step(dt), fold = this.fold.step(dt), buckle = this.buckle.step(dt), nx = this.nodX.step(dt), nz = this.nodZ.step(dt), push = this.push.step(dt), pushX = this.pushX.step(dt);
     // The hips follow the lower foot over steps and slopes, sink with speed and absorb landings.
     const low = clamp(Math.min(legs[0].y, legs[1].y) - s.y, -15, 0), sink = this.drop.step(dt, air > 0.5 ? 0 : low);
@@ -337,13 +340,13 @@ export class PlayerModel {
     const hipY = HIP - DUCK_DROP * duck - run * 0.7 - land - Math.max(0, buckle) + bounce + sink + air * 0.8;
     const lean = leanX + pitch * 0.22 - duck * 0.2 - 0.06 - air * 0.05 - fold * 0.9 + fx - Math.max(0, land) * 0.035;
     p[PELVIS].set(sway * 0.9 * (1 - run * 0.4) + shift * 0.9 + pushX, hipY, duck * 1.6 - lean * 6 - run * 1.2 + push);
-    euler(this.pelvisR, lean * 0.45 - duck * 0.12, this.legYaw * 0.75 + grip.blade * 0.25 * (1 - gait) + Math.cos(step) * 0.13 * run, leanZ * 0.6 + Math.sin(step) * 0.045 * gait + shift * 0.025);
+    euler(this.pelvisR, lean * 0.45 - duck * 0.12, this.legYaw * 0.75 + grip.blade * 0.25 * (1 - gait) + Math.cos(step) * (0.05 * gait + 0.13 * run), leanZ * 0.6 + Math.sin(step) * 0.07 * gait * (1 - run * 0.3) + shift * 0.03);
     q[PELVIS].copy(this.pelvisR).multiply(BIND_Q[PELVIS]);
-    euler(this.chestR, lean, grip.blade + this.legYaw * 0.12 - Math.cos(step) * 0.07 * run + ft, leanZ - Math.sin(step) * 0.02 * gait - shift * 0.03 + fz);
+    euler(this.chestR, lean + breathe * 0.007, grip.blade + this.legYaw * 0.12 - Math.cos(step) * (0.025 * gait + 0.08 * run) + ft, leanZ - Math.sin(step) * 0.035 * gait - shift * 0.035 + fz);
     _q.slerpQuaternions(this.pelvisR, this.chestR, 0.5);
     this.fk(SPINE, _q); this.fk(CHEST, this.chestR);
     // The head holds its line on the target while the body moves underneath it.
-    euler(this.headR, pitch * 0.86 - 0.05 + breathe * 0.006 + nx, this.headYaw - grip.cheek * 0.6, -grip.cheek * (1 - this.reload) + nz);
+    euler(this.headR, pitch * 0.86 - 0.05 + nx, this.headYaw - grip.cheek * 0.6, -grip.cheek * (1 - this.reload) + nz);
     _q.slerpQuaternions(this.chestR, this.headR, 0.55);
     this.fk(NECK, _q); this.fk(HEAD, this.headR);
     this.breath = breathe;
@@ -364,8 +367,8 @@ export class PlayerModel {
       const max = (THIGH + SHIN) * 0.995; let d = f.distanceTo(p[l.hip]);
       if (d > max && l.down && pitch <= 0) { const need = clamp(d - max, 0, 3); f.y += need; pitch = Math.min(pitch, -Math.asin(clamp(need / TOE, 0, 0.8))); d = f.distanceTo(p[l.hip]); } // heel lifts before the leg overextends
       if (d > max) f.sub(p[l.hip]).multiplyScalar(max / d).add(p[l.hip]);
-      const out = l.side * (0.14 + this.duck * (l.side > 0 ? 0.25 : 0.12)), h = heading * 0.6 + this.legYaw * 0.4;
-      _c.set(-Math.sin(h) + Math.cos(h) * out, l.side > 0 ? -this.duck * 0.5 : 0.1, -Math.cos(h) - Math.sin(h) * out);
+      const kneel = l.side > 0 ? this.kneel : 0, out = l.side * (0.14 + this.duck * (l.side > 0 ? 0.25 : 0.12)), h = heading * 0.6 + this.legYaw * 0.4;
+      _c.set(-Math.sin(h) + Math.cos(h) * out, l.side > 0 ? -this.duck * 0.5 - kneel * 2.4 : 0.1, -Math.cos(h) - Math.sin(h) * out);
       this.bend(l.hip, l.shin, f, THIGH, SHIN, _c, -1);
       p[l.ankle].copy(f); euler(q[l.ankle], pitch, heading, 0); q[l.ankle].multiply(BIND_Q[l.ankle]);
     }
@@ -391,9 +394,9 @@ export class PlayerModel {
     this.swap = Math.max(0, this.swap - dt * 3); this.strike = Math.max(0, this.strike - dt * 2.6);
     const back = this.kick.step(dt), rise = this.rise.step(dt), dip = smooth(this.swap), hit = this.strike > 0 ? Math.sin((1 - this.strike) * PI) : 0, step = this.phase * 2 * PI, run = this.gait;
     line.copy(SHOULDERS).applyQuaternion(this.chestR).add(p[CHEST]); // moves with the chest but aims on its own
-    line.y += this.breath * 0.12;
+    line.y += this.breath * 0.14;
     const nade = this.weapon >= FIRST_NADE;
-    euler(aimQ, pitch + rise + this.reload * 0.2 - dip * 0.5 + Math.cos(step * 2) * 0.012 * run + this.breath * 0.003, Math.sin(step) * 0.02 * run + this.reload * 0.14 + this.flinchTwist.x * 0.5 + this.headYaw * -0.15, this.reload * -0.16 + this.leanZ.x * 0.5);
+    euler(aimQ, pitch + rise + this.reload * 0.2 - dip * 0.5 + Math.cos(step * 2) * 0.012 * run + this.breath * 0.004, Math.sin(step) * 0.028 * run + Math.sin(this.clock * 0.9) * 0.004 + this.reload * 0.14 + this.flinchTwist.x * 0.5 + this.headYaw * -0.15, this.reload * -0.16 + this.leanZ.x * 0.5);
     gunP.copy(grip.gun); gunP.z += back; gunP.y -= dip * 2 + this.reload * 1.2 + this.duck * 0.4;
     if (hit) { if (nade) { gunP.y += hit * 9; gunP.z += Math.sin((1 - this.strike) * PI * 2) * 9; } else { gunP.x -= hit * 6; gunP.y += hit * 3; gunP.z -= hit * 7; } }
     gunP.applyQuaternion(aimQ).add(line); gunQ.copy(aimQ).multiply(grip.tilt);
@@ -420,7 +423,7 @@ export class PlayerModel {
   solveArm(n, goal) {
     const { p, q } = this, a = ARMS[n], chest = this.chestR;
     // The collar bone rolls towards the hand, more so when the arm is stretched.
-    p[a.clav].copy(LOCAL_P[a.clav]).applyQuaternion(q[CHEST]).add(p[CHEST]);
+    p[a.clav].copy(LOCAL_P[a.clav]).applyQuaternion(q[CHEST]).add(p[CHEST]); p[a.clav].y += this.breath * 0.13; // shoulders rise with the breath
     _a.copy(LOCAL_P[a.upper]).applyQuaternion(_q.copy(chest).multiply(BIND_Q[a.clav])); _b.subVectors(goal.p, p[a.clav]);
     const far = clamp((_b.length() - 19) / 9, 0, 1); _r.setFromUnitVectors(_a.normalize(), _b.normalize()); _q.identity().slerp(_r, 0.1 + far * 0.3);
     q[a.clav].copy(_q).multiply(chest).multiply(BIND_Q[a.clav]);
