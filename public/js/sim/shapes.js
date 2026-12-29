@@ -3,6 +3,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { MeshBuilder } from '../models/mesh.js';
 import { M } from './common.js';
+import { W } from '../weapons.js';
 
 const PI = Math.PI, TAU = PI * 2;
 const upright = (b, fn) => b.at(0, 0, 0, PI / 2, 0, 0, fn);       // MeshBuilder.lathe runs along -Z, turn that up
@@ -119,11 +120,12 @@ function tyre() {
 }
 
 // ---- brass, by calibre: length, body radius, neck radius, all a touch over life size so they can be seen
-const CASES = [{ l: 1.95, r: .27, n: .19 }, { l: 3.0, r: .36, n: .24 }, { l: .95, r: .24, n: .24 }];
-function casing({ l, r, n }) {
+const CASES = [{ l: 1.95, r: .27, n: .19 }, { l: 3.0, r: .36, n: .24 }, { l: .95, r: .24, n: .24 }, { l: 2.3, r: .4, n: .4, hull: .32 }]; // hull: how much of it is brass, the rest is red plastic
+function casing({ l, r, n, hull }) {
   const b = new MeshBuilder(), h = l / 2, neck = n < r; b.paint(0xc9993f, .85, 1.2);
   const p = [[0, -h], [r * 1.02, -h], [r * 1.02, -h + .07], [r * .84, -h + .1], [r * .84, -h + .16], [r, -h + .2]];
-  upright(b, () => b.lathe(neck ? [...p, [r * .96, l * .2], [n, l * .3], [n, h]] : [...p, [r, h]], 0, 0, 9, .5));
+  if (hull) { const k = -h + l * hull; upright(b, () => b.lathe([...p, [r, k]], 0, 0, 10, .5)); b.paint(0x9c2f25, .3, 1.2); upright(b, () => b.lathe([[r * .97, k], [r * .97, h]], 0, 0, 10)); }
+  else upright(b, () => b.lathe(neck ? [...p, [r * .96, l * .2], [n, l * .3], [n, h]] : [...p, [r, h]], 0, 0, 9, .5));
   b.paint(0x2a2118, .3); upright(b, () => b.lathe([[n, h], [n * .72, h], [n * .6, h - .3], [0, h - .3]], 0, 0, 9));
   return b.build();
 }
@@ -202,7 +204,8 @@ export const TYPES = {
 };
 
 export const SHELLS = CASES.map(c => ({ geo: () => casing(c), half: c.l / 2, radius: c.r }));
-export const shellOf = w => (w === 2 ? 1 : w < 2 ? 0 : 2);
+const CASE = [0, 0, 1, 2, 2, 2]; CASE[W.NOVA] = 3; CASE[W.SCOUT] = 1; CASE[W.GLOCK] = 2; CASE[W.GALIL] = 0;
+export const shellOf = w => CASE[w] ?? 2;
 
 /** Up to five boxes that follow a weapon's outline, from its own vertices. Returns [centre xyz, half xyz] in inches. */
 export function gunBoxes(geo, parts = 5) {

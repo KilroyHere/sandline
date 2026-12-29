@@ -1,6 +1,6 @@
 import { World } from './physics.js';
 import { buildMap } from './map.js';
-import { WEAPONS } from './weapons.js';
+import { WEAPON_IDS, isNade } from './weapons.js';
 import { createUI } from './ui.js';
 import { createAudio } from './audio.js';
 import { createRenderer } from './render.js';
@@ -49,7 +49,7 @@ async function physical() {
 // Draw one frame with every weapon and effect present, so nothing compiles or uploads during a fight.
 function warm() {
   const c = R.camera; c.position.set(-900, 64, -60); c.rotation.set(0, -Math.PI / 2, 0); view.setVisible(true);
-  for (let w = 0; w < 10; w++) { view.equip(w); view.update(.5, { speed: 0, ground: true, vy: 0, lookDX: 0, lookDY: 0, duck: 0, reloading: false, scoped: false, recoilP: 0, recoilY: 0 }); game.free[w].setWeapon(w); game.free[w].setTeam(w % 3); game.free[w].root.visible = true; game.free[w].root.position.set(-700, 0, -200 + w * 40); R.render(.016); }
+  for (let i = 0; i < WEAPON_IDS.length; i++) { const w = WEAPON_IDS[i], m = game.free[i]; view.equip(w); view.update(.5, { speed: 0, ground: true, vy: 0, lookDX: 0, lookDY: 0, duck: 0, reloading: false, scoped: false, recoilP: 0, recoilY: 0 }); m.setWeapon(w); m.setTeam(i % 3); m.root.visible = true; m.root.position.set(-700, 0, -200 + i * 30); R.render(.016); }
   game.free.forEach((m, i) => { m.root.visible = true; m.root.position.set(-620, 0, -260 + i * 24); }); R.render(.016); // uploads every soldier's bones
   R.fx.explosion(-600, 30, -60); R.fx.impact(-600, 30, -60, -1, 0, 0, 0); R.fx.tracer(-800, 50, -60, -500, 50, -60); R.fx.muzzle(-800, 50, -60, 1, 0, 0); R.fx.shell(-800, 60, -60, 0, 50, 0); R.fx.blood(-700, 50, -60, 1, 0, 0); for (let m = 0; m < 12; m++) R.fx.impact(-600, 20 + m * 4, -60, -1, 0, 0, m, m & 1); R.fx.splat(-600, 40, -80, -1, 0, 0); R.fx.ricochet(-700, 40, -60, 1, .2, 0); R.fx.flash(-650, 30, -90); R.fx.smoke('warm', -560, 0, -60, 5); R.render(.016); R.render(.016);
   R.fx.clear(); for (const m of game.free) m.root.visible = false; view.setVisible(false);
@@ -84,13 +84,13 @@ function key(k) {
 }
 function readInput(dt) {
   if (con.open) input.clear();
-  const me = game.me, g = me.gun, s = ui.settings, zoom = g.scope ? Math.tan(WEAPONS[2].zoom[g.scope - 1] * Math.PI / 360) / Math.tan(s.fov * Math.PI / 360) * s.zoomSens : 1, k = s.sens * .022 * Math.PI / 180 * zoom;
+  const me = game.me, g = me.gun, s = ui.settings, zoom = g.scope ? Math.tan(g.def.zoom[g.scope - 1] * Math.PI / 360) / Math.tan(s.fov * Math.PI / 360) * s.zoomSens : 1, k = s.sens * .022 * Math.PI / 180 * zoom;
   const dx = input.dx * k, dy = input.dy * k; input.dx = input.dy = 0; vm.lookDX = dx; vm.lookDY = dy;
   const press = input.fire ? 1 : input.fire2 ? -1 : 0; if (!me.alive && game.spec && press && !clicked) game.spec = game.nextSpec(game.spec, press); clicked = press !== 0;
   if (me.alive) { me.yaw -= dx; if (Math.abs(me.yaw) > 1e3) me.yaw %= 2 * Math.PI; me.pitch = Math.max(-1.553, Math.min(1.553, me.pitch + (s.invertY ? dy : -dy))); }
   const c = me.cmd, off = ui.isTyping(); c.f = off ? 0 : (input.down('KeyW', 'ArrowUp') ? 1 : 0) - (input.down('KeyS', 'ArrowDown') ? 1 : 0); c.s = off ? 0 : (input.down('KeyD', 'ArrowRight') ? 1 : 0) - (input.down('KeyA', 'ArrowLeft') ? 1 : 0);
   c.jump = !off && input.down('Space'); c.duck = input.down('KeyC', 'ControlLeft', 'ControlRight'); c.walk = input.down('ShiftLeft', 'ShiftRight'); c.autoHop = s.autoHop; c.fire = input.fire || input.down('KeyV'); c.fire2 = input.fire2; c.use = !off && input.down('KeyE');
-  if (!me.alive) input.wheel = 0; else if (input.wheel) { const i = g.slots.indexOf(g.cur); let n = i; do n = (n + (input.wheel > 0 ? 1 : 5)) % 6; while (g.slots[n] < 0 || g.slots[n] > 6 && !g.mag[g.slots[n]]); g.select(g.slots[n]); input.wheel = 0; }
+  if (!me.alive) input.wheel = 0; else if (input.wheel) { const i = g.slots.indexOf(g.cur); let n = i; do n = (n + (input.wheel > 0 ? 1 : 5)) % 6; while (g.slots[n] < 0 || isNade(g.slots[n]) && !g.mag[g.slots[n]]); g.select(g.slots[n]); input.wheel = 0; }
 }
 
 const STILL = { viewP: 0, viewY: 0, scope: 0, cur: 0, mag: [1], reloading: 0 }; // the gun of someone on another computer, whose ammunition is not known here
@@ -116,7 +116,7 @@ function loop(t) {
 }
 function drawHud(t, me, g) {
   const m = game.match, d = g.def, eye = game.eyes, s = game.scores(); hud.hp = me.hp; hud.armor = Math.round(me.armor); hud.ammo = g.mag[g.cur]; hud.reserve = g.res[g.cur]; hud.weapon = g.cur; hud.slots = g.slots; hud.nades = g.mag[g.cur]; hud.counts = g.mag; hud.mode = m.mode; hud.round = m.round; hud.freeze = (m.mode === 2 || m.mode === 3 && !m.phase) && m.rs === 0 ? m.left : 0; hud.aliveA = game.alive(1); hud.aliveB = game.alive(2); hud.spectating = !game.me.alive && game.spec ? game.spec.name : ''; hud.doing = game.doing(game.spec); hud.watching = game.watching; hud.pick = game.drops.near && !me.use && !game.bomb.wantsHands(me) ? game.drops.near.w : -1; hud.blind = Math.min(1, me.blind / 1.4); hud.names = game.nameTags(R.camera, innerWidth, innerHeight); hud.time = m.left; hud.scoreA = s[0]; hud.scoreB = s[1]; hud.team = me.team; hud.teamMode = !!m.mode; if (t > paceAt) { paceAt = t + 1000; const q = R.pace; hud.pace = ` of ${Math.round(1 / q.refresh / q.every)}, ${Math.round((q.late || 0) * 100)}% late, detail ${R.stats.scale.toFixed(2)}`; } hud.limit = m.limit;
-  hud.fps = R.stats.fps; hud.ping = game.net?.ping ?? 0; hud.spread = Math.tan(g.spread(me.body) * Math.PI / 180) / Math.tan(R.camera.fov * Math.PI / 360) * innerHeight / 2; hud.scoped = g.scope > 0; hud.alive = me.alive; hud.protect = me.protect; hud.reloadFrac = g.reloading ? 1 - g.reloading / d.reload : 0; if (m.mode === 3) game.bomb.hud(hud, R.camera, innerWidth, innerHeight); ui.hud(hud);
+  hud.fps = R.stats.fps; hud.ping = game.net?.ping ?? 0; hud.spread = Math.tan((g.spread(me.body) + (d.cone || 0)) * Math.PI / 180) / Math.tan(R.camera.fov * Math.PI / 360) * innerHeight / 2; hud.scoped = g.scope > 0; hud.alive = me.alive; hud.protect = me.protect; hud.reloadFrac = g.reloading ? 1 - g.reloading / g.reloadTotal : 0; if (m.mode === 3) game.bomb.hud(hud, R.camera, innerWidth, innerHeight); ui.hud(hud);
   if (t > radarAt) { radarAt = t + 50; if (ui.settings.minimap) ui.drawRadar(eye.x, eye.z, eye.yaw, game.radarDots(), m.mode === 3 ? game.bomb.spots : null); const tab = state === 'game' && input.down('Tab') || m.phase === 1; if (tab) { ui.scoreboard(true, game.rows(), { teamMode: !!m.mode }); } else if (game.tab) ui.scoreboard(false, []); game.tab = tab; }
 }
 // Runs off a worker-backed timer, so a background tab still reports itself instead of freezing for everyone else.

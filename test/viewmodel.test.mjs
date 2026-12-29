@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../public/js/vendor/three.module.min.js';
 import { ViewModel } from '../public/js/models/viewmodel.js';
-import { gunGeometry, gunMerged, WEAPON_COUNT } from '../public/js/models/guns.js';
+import { gunGeometry, gunMerged } from '../public/js/models/guns.js';
+import { WEAPONS, WEAPON_IDS, GUN_IDS, W } from '../public/js/weapons.js';
 import { handGeometry, sleeveGeometry, POSES } from '../public/js/models/hands.js';
 
 const still = { speed: 0, ground: true, vy: 0, lookDX: 0, lookDY: 0, duck: 0, scoped: false, recoilP: 0, recoilY: 0 };
@@ -18,7 +19,7 @@ const sound = (g, label) => {
 test('every hand, sleeve and gun part is finite and complete', () => {
   for (const pose of Object.keys(POSES)) for (const left of [false, true]) sound(handGeometry(pose, left).geometry, pose);
   for (let team = 0; team < 3; team++) for (const left of [false, true]) sound(sleeveGeometry(team, left), 'sleeve');
-  for (let w = 0; w < WEAPON_COUNT; w++) { const g = gunGeometry(w); for (const k of ['body', 'mag', 'bolt']) if (g[k]) sound(g[k], `${w} ${k}`); sound(gunMerged(w), `${w} merged`); }
+  for (const w of WEAPON_IDS) { const g = gunGeometry(w); for (const k of ['body', 'mag', 'bolt']) if (g[k]) sound(g[k], `${w} ${k}`); sound(gunMerged(w), `${w} merged`); }
 });
 
 test('soldiers carry the gun without its first-person details', () => {
@@ -27,7 +28,7 @@ test('soldiers carry the gun without its first-person details', () => {
 
 test('at rest guns stay clear of the crosshair', () => {
   const vm = make(), p = new THREE.Vector3(), tan = Math.tan(33 * Math.PI / 180);
-  for (let w = 0; w < WEAPON_COUNT; w++) {
+  for (const w of WEAPON_IDS) {
     vm.equip(w); run(vm, 2);
     for (const mesh of [vm.body, vm.mag, vm.bolt]) {
       if (!mesh.visible) continue; mesh.updateMatrix();

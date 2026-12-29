@@ -5,6 +5,7 @@ import { World as Level } from './physics.js';
 import { lamps } from './map.js';
 import { gunGeometry, gunMerged } from './models/guns.js';
 import { MATERIAL as SURFACE } from './models/detail.js';
+import { W, WEAPONS, WEAPON_IDS, GUN_IDS, isGun } from './weapons.js';
 import { M, IN, H, GROUP, friction, surface, clamp, qmul, qrot, qaxis, qeuler, rng } from './sim/common.js';
 import { TYPES, SHELLS, shellOf, buildShards, lampGeometry, gunBoxes } from './sim/shapes.js';
 import { Ragdoll } from './sim/ragdoll.js';
@@ -12,7 +13,7 @@ import { Shadows } from './sim/shadows.js';
 import { PLACES } from './sim/placement.js';
 
 const G = 9.81, MAX_DOLLS = 8, GUNS = 14, MAGS = 10, SETS = 3, MAX_STEPS = 3;
-const SHELL_CAP = [30, 6, 26], GUN_MASS = [3.6, 3.1, 6.2, 2.2, 1.9, .9, .35, .4], SHELL_MASS = [.012, .03, .008];
+const SHELL_CAP = [30, 6, 26, 10], GUN_MASS = [3.6, 3.1, 6.2, 2.2, 1.9, .9, .35, .4], SHELL_MASS = [.012, .03, .008, .02]; GUN_MASS[W.NOVA] = 3.4; GUN_MASS[W.SCOUT] = 3.8; GUN_MASS[W.GLOCK] = .8; GUN_MASS[W.GALIL] = 3.7;
 const AMBIENT = { r: .45, g: .47, b: .5 };               // light the meshes are drawn with; instances scale it to where they lie
 const ZERO = { x: 0, y: 0, z: 0 };
 const sane = (...v) => v.every(n => Math.abs(n) < 1e5);    // one NaN or absurd number stops the engine for good, some steps later
@@ -74,8 +75,8 @@ class Sim {
     for (const k in shards) this.shardPools[k] = shards[k].map(s => this.pool(this.layer(s.geo, s.turns * SETS, k === 'bottle' ? SURFACE.glass : 0), s.turns * SETS, 'shard', s, () => [this.RAPIER.ColliderDesc.convexHull(s.hull)], s.mass, { friction: .5, bounce: k === 'bottle' ? .25 : .12, drag: .8 }));
     this.pools.shell = SHELLS.map((s, i) => this.pool(this.layer(s.geo(), SHELL_CAP[i], SURFACE.metal), SHELL_CAP[i], 'shell', s, () => [this.RAPIER.ColliderDesc.cylinder(s.half * M, s.radius * M)], SHELL_MASS[i], { friction: .35, bounce: .42, drag: 2.2, ccd: true })); await rest();
     this.pools.gun = []; this.pools.mag = [];
-    for (let w = 0; w < 8; w++) {
-      const geo = gunMerged(w), boxes = gunBoxes(geo), mag = w < 6 && centred(gunGeometry(w).mag), R = this.RAPIER, cap = w === 7 ? 1 : w === 6 ? 2 : 6;
+    for (const w of WEAPON_IDS) { if (w > 7 && !isGun(w)) continue;
+      const geo = gunMerged(w), boxes = gunBoxes(geo), mag = isGun(w) && !WEAPONS[w].shells && centred(gunGeometry(w).mag), R = this.RAPIER, cap = w === 7 ? 1 : w === 6 ? 2 : 6;
       const parts = b => () => b.map(([x, y, z, a, c, d]) => R.ColliderDesc.roundCuboid(Math.max(.001, (a - .1) * M), Math.max(.001, (c - .1) * M), Math.max(.001, (d - .1) * M), .1 * M).setTranslation(x * M, y * M, z * M));
       this.pools.gun[w] = this.pool(this.layer(geo, cap), cap, 'gun', { foot: [1.6, 2, (geo.boundingBox.max.z - geo.boundingBox.min.z) / 2 - 1], axis: 2 }, parts(boxes), GUN_MASS[w], { friction: .55, bounce: .1, drag: .9, ccd: true, group: GROUP.gun });
       this.pools.mag[w] = mag ? this.pool(this.layer(mag, 4), 4, 'mag', {}, parts(gunBoxes(mag, 1)), .22, { friction: .5, bounce: .15, drag: .9, ccd: true }) : null; await rest();
@@ -161,7 +162,7 @@ class Sim {
   async warm() {
     for (let i = 0; i < 90; i++) { this.tick(); if (i % 10 === 9) await rest(); }
     for (const r of [...this.props, ...this.lamps]) { r.body.setLinvel(ZERO, false); r.body.setAngvel(ZERO, false); r.rest = [r.body.translation(), r.body.rotation()]; r.body.sleep(); }
-    const [x, y, z] = [-600, 40, -20]; for (let w = 0; w < 6; w++) { this.shell(w, x, y, z + w * 5, 50, 60, 10); this.dropMag(w, x + 30, y, z, 0, 0, 0); this.dropGun(w, x + w * 9, y + 10, z + 40, 0, 0, 20, 30, 0); } for (const n of ['bottle', 'pot', 'jar']) { const p = this.props.find(p => p.name === n); if (p) this.shatter(p, 1, 0, 0, 1); }
+    const [x, y, z] = [-600, 40, -20]; for (const w of GUN_IDS) { this.shell(w, x, y, z + w * 5, 50, 60, 10); this.dropMag(w, x + 30, y, z, 0, 0, 0); this.dropGun(w, x + w * 9, y + 10, z + 40, 0, 0, 20, 30, 0); } for (const n of ['bottle', 'pot', 'jar']) { const p = this.props.find(p => p.name === n); if (p) this.shatter(p, 1, 0, 0, 1); }
     for (const o of [{ part: 0, dz: 1 }, { part: 3, dx: 1 }, { blast: true, dx: 1 }]) this.ragdoll(practice(x - 60, z), { ...o, x, y, z }); this.bullet(x, 5, z + 40, 0, 0, -1, 90, 1); this.blast(x, 10, z, 200, .5);
     for (let i = 0; i < 40; i++) { this.tick(); this.draw(.5); if (i % 10 === 9) await rest(); }
     this.reset(); this.frames = 3; for (const l of this.layers) l.mesh.visible = true; // three frames with everything visible (at zero size) put it all on the GPU
@@ -355,7 +356,7 @@ class Sim {
 
   reset() {
     while (this.dolls.length) this.release(this.dolls[0].model); this.dying.length = 0; for (const r of this.props) this.restore(r); for (const r of this.lamps) this.restore(r);
-    const loose = [...this.pools.shell, ...this.pools.gun, ...this.pools.mag.filter(Boolean), ...Object.values(this.shardPools).flat()]; for (const p of loose) { for (const r of p.list) this.retire(r); p.next = 0; }
+    const loose = [...this.pools.shell, ...[...this.pools.gun, ...this.pools.mag].filter(Boolean), ...Object.values(this.shardPools).flat()]; for (const p of loose) { for (const r of p.list) this.retire(r); p.next = 0; }
     this.active.length = 0; this.busy = 0; this.acc = 0;
   }
   dispose() { for (const l of this.layers) { l.mesh.removeFromParent(); l.mesh.dispose(); } this.shadows?.mesh.removeFromParent(); if (this.R.lanterns) this.R.lanterns.mesh.visible = true; this.world.free(); }
