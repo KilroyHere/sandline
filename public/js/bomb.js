@@ -102,10 +102,10 @@ export class BombMode {
     else if (b.state === B.carried && was === B.dropped && b.carrier === g.me.id) g.ui.banner('You have the bomb', 'Plant it at A or B', 2200);
   }
   blow() {
-    const g = this.g, b = this.rules.bomb, me = g.me, up = me.alive;
+    const g = this.g, b = this.rules.bomb, me = g.me, eye = g.eyes, up = me.alive;
     for (const e of [...g.list]) if (e.owned && e.alive) { const dx = e.x - b.x, dy = e.y + 40 - b.y, dz = e.z - b.z, d = Math.hypot(dx, dy, dz) || 1, q = bombDamage(d); if (q > 1) g.damage(e, null, q, 1, 7, dx / d, dy / d, dz / d); }
     if (up && !me.alive) g.ui.death({ by: 'The bomb', weapon: -1, hpLeft: 0 });
-    g.A.play('explosion', { x: b.x, y: b.y + 20, z: b.z, gain: 1.8 }); g.shake = Math.max(g.shake || 0, Math.max(0, 1.6 - Math.hypot(me.x - b.x, me.z - b.z) / BLAST)); g.sim?.blast(b.x, b.y, b.z, 500, 2);
+    g.A.play('explosion', { x: b.x, y: b.y + 20, z: b.z, gain: 1.8 }); g.shake = Math.max(g.shake || 0, Math.max(0, 1.6 - Math.hypot(eye.x - b.x, eye.z - b.z) / BLAST)); g.sim?.blast(b.x, b.y, b.z, 500, 2);
     for (let i = 0; i < 5; i++) { const a = i * 1.257, r = i ? 70 : 0; g.R.fx.explosion(b.x + Math.cos(a) * r, b.y + 4 + i * 9, b.z + Math.sin(a) * r); }
   }
   call() {
@@ -118,10 +118,10 @@ export class BombMode {
 
   // ---------- what the screen shows ----------
   hud(h, cam, w, ht) {
-    const g = this.g, m = g.match, me = g.me, R = this.rules, b = R.bomb, p = R.purses.get(me.id), att = this.att(), a = me.team === att, planted = b.state === B.planted;
+    const g = this.g, m = g.match, me = g.eyes, R = this.rules, b = R.bomb, p = R.purses.get(me.id), att = this.att(), a = me.team === att, planted = b.state === B.planted;
     h.attacking = a; h.money = p ? p.money : START; h.helmet = !!me.helmet && me.armor > 0; h.kit = !!p?.kit && !a; h.carry = b.state === B.carried && b.carrier === me.id; h.shop = this.open(); h.purse = p; h.rules = R; h.me = me.id; h.ticking = planted && m.rs === 1;
     const mine = b.actor === me.id && me.use; h.job = mine ? (planted ? 2 : 1) : 0; h.jobFrac = mine ? b.progress / R.needs(me.id) : 0; h.jobLeft = mine ? R.needs(me.id) - b.progress : 0;
-    h.hint = mine || !me.alive || m.rs !== 1 ? 0 : R.canPlant(me, att) ? 1 : R.canDefuse(me, att) && !b.actor ? 2 : 0;
+    h.hint = mine || me !== g.me || !me.alive || m.rs !== 1 ? 0 : R.canPlant(me, att) ? 1 : R.canDefuse(me, att) && !b.actor ? 2 : 0;
     for (let i = 0; i < 3; i++) {
       const k = this.marks[i], s = this.spots[i]; let show, far;
       if (i < 2) { show = !(planted || b.state === B.exploded || b.state === B.defused); far = h.carry || !m.rs ? 9e3 : 1300; }

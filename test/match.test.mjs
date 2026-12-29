@@ -75,3 +75,15 @@ test('a paused copy of the game neither runs the bots nor stands around unkillab
   a.g.asleep = () => false; const f = a.g.frame; a.g.frame = () => {}; await spin(hub, [a, b], 5000); b.g.upkeep(); assert.equal(b.g.host, true, 'an old copy that does not know it is paused is passed over'); assert.equal(b.g.ents.has('a1'), false); assert.equal(b.g.list.filter(e => e.kind === 'bot').length, 4);
   a.g.frame = f; await spin(hub, [a, b], 1500); assert.equal(b.g.ents.has('a1'), true, 'and is back once it runs again'); a.g.stop(); b.g.stop();
 });
+test('watching: an onlooker takes no part, sees through living eyes, and leaves the rules alone', async () => {
+  for (const mode of ['ffa', 'elim', 'bomb']) {
+    const { g } = client(new Hub(), 'w'), held = []; g.view.equip = w => { g.view.weapon = w; }; assert.equal(await g.start({ ...opt({ net: null }, 'Me', { bots: 5, difficulty: 3, gameMode: mode }), watch: true }), true);
+    assert.equal(g.list.length, 6); assert.ok(!g.list.includes(g.me) && g.rows().every(r => !r.me && r.bot), 'only bots play'); if (mode !== 'ffa') assert.deepEqual([1, 2].map(t => g.list.filter(e => e.team === t).length), [3, 3]);
+    for (let i = 0; i < 60 * 60; i++) {
+      g.frame(1 / 60); const e = g.spec; if (i % 500 === 499) { const n = g.nextSpec(e), back = n && g.nextSpec(n, -1); assert.ok(!n || n.alive && (back === e || !e.alive || n === e)); g.spec = n || e; }
+      assert.ok(Object.values(g.cam).every(Number.isFinite)); assert.ok(!g.me.alive && !g.list.includes(g.me));
+      if (e?.alive && g.held === e && g.spec === e) { assert.equal(g.view.weapon, e.weapon, 'the gun in view is the gun in hand'); assert.ok(Math.hypot(g.cam.x - e.x, g.cam.z - e.z) < 12); held.push(g.doing(e)); }
+    }
+    assert.ok(held.length > 1500 && held.includes('Fighting'), `${mode}: ${held.length}`); assert.ok(g.list.some(e => e.kills > 0)); g.stop(); assert.equal(g.watching, false);
+  }
+});

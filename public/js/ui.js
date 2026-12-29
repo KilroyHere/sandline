@@ -101,7 +101,7 @@ const HTML = `
   <div id="vit"><div class="hp pl">${iconHTML('health')}<span class="big"></span><div class="bar"><i></i></div></div><div class="ar pl">${iconHTML('armor')}<span class="big"></span><div class="bar"><i></i></div></div></div>
   <div id="slots"></div><div id="arm" class="pl"><div class="wi"></div><div class="am"><b class="big"></b><span></span></div></div>
   <div id="prot" hidden>${iconHTML('armor')}Spawn protection</div>
-  <div id="frz" hidden><span></span><b></b></div><div id="spec" hidden><span>Watching <b></b></span><span>Click for next player</span></div>
+  <div id="frz" hidden><span></span><b></b></div><div id="spec" hidden><span>Watching <b></b></span><i></i><span>Click for next, right click for previous</span></div>
   <div id="ban"><div class="in"><b></b><span></span></div></div>
   <div id="death" hidden><p></p><div class="who"><b></b><div class="wi"></div></div><div class="ft"><span></span><span></span></div><div class="bar"><i></i></div></div>
 </div>
@@ -117,7 +117,8 @@ const HTML = `
       <div>${seg('gameMode', 'Mode', MODE_IDS.map(m => [m, MODES[m][0]]))}<p id="modeline"></p></div>
       <div class="opt"><span class="lab">Bots</span>${seg('bots', 'Number of bots', [...Array(10).keys()].map(i => [i, i]), 'num')}</div>
       <div class="opt"><span class="lab">Bot difficulty</span>${seg('difficulty', 'Bot difficulty', [[0, 'Easy'], [1, 'Normal'], [2, 'Hard'], [3, 'Expert']])}</div>
-      <div class="pair"><button type="button" class="btn" data-act="practice">Practice vs bots</button><button type="button" class="btn" data-panel="private">Private match</button></div>
+      <div class="pair"><button type="button" class="btn" data-act="practice">Practice vs bots</button><button type="button" class="btn" data-act="watch">Watch bots play</button></div>
+      <button type="button" class="btn" data-panel="private">Private match</button>
     </form>
   </div>
   <nav id="nav"><claude-share></claude-share><button type="button" class="btn" data-panel="controls">Controls</button><button type="button" class="btn" data-panel="settings">Settings</button></nav>
@@ -226,7 +227,7 @@ export function createUI(handlers = {}) {
   };
   const pick = w => { S.loadout[w < 4 ? 'primary' : 'secondary'] = w; paintSettings(); save(); H.onClick?.(); H.onLoadout?.({ primary: S.loadout.primary, secondary: S.loadout.secondary }); };
   const act = {
-    close: () => closePanel(), practice: () => play('practice'), create: () => { const c = myCode; myCode = ''; play('create', c); },
+    close: () => closePanel(), practice: () => play('practice'), watch: () => play('watch'), create: () => { const c = myCode; myCode = ''; play('create', c); },
     copy, resume: () => H.onResume?.(), leave: () => { closePanel(); setCode(''); H.onLeave?.(); }, loadout: () => api.loadout(true),
   };
   root.addEventListener('click', e => {
@@ -273,7 +274,7 @@ export function createUI(handlers = {}) {
   const hpBox = $('#vit'), hpT = $('.hp .big'), hpB = $('.hp .bar i'), arT = $('.ar .big'), arB = $('.ar .bar i'), low = $('#low');
   const arm = $('#arm'), amT = $('.am .big'), rsT = $('.am span'), gun = weaponIcon(); $('#arm .wi').appendChild(gun);
   const [aBox, tBox, bBox] = $('#top').children, aT = aBox.children[1], aL = aBox.children[0], bT = bBox.children[0], bL = bBox.children[1], tT = tBox.children[0], lim = tBox.children[1], aN = aBox.children[2], bN = bBox.children[2];
-  const blind = $('#blind'), frz = $('#frz'), frzT = $('#frz span'), frzN = $('#frz b'), spec = $('#spec'), specN = $('#spec b');
+  const blind = $('#blind'), frz = $('#frz'), frzT = $('#frz span'), frzN = $('#frz b'), spec = $('#spec'), specN = $('#spec b'), specD = $('#spec i');
   const rel = $('#rel'), relT = $('#rel p'), relB = $('#rel i'), relBar = $('#rel .bar'), scope = $('#scope'), prot = $('#prot'), perf = $('#perf');
   const slotBox = $('#slots'), slots = Array.from({ length: SLOTS }, (_, i) => {
     const el = doc.createElement('div'), k = doc.createElement('b'), n = doc.createElement('span'), ic = weaponIcon(); el.className = 'pl'; el.hidden = true; k.textContent = i + 1; el.append(k, ic, n); slotBox.appendChild(el); return { el, ic, n, w: -1, on: false, c: -1 };
@@ -397,14 +398,14 @@ export function createUI(handlers = {}) {
       if (h.hp !== L.hp) { const v = Math.max(0, Math.ceil(h.hp)); hpT.textContent = v; hpB.style.transform = `scaleX(${clamp(h.hp / 100, 0, 1)})`; L.hp = h.hp; }
       if (h.armor !== L.armor) { arT.textContent = Math.max(0, Math.ceil(h.armor)); arB.style.transform = `scaleX(${clamp(h.armor / 100, 0, 1)})`; L.armor = h.armor; }
       const lo = !!h.alive && h.hp <= 25; if (lo !== L.low) { L.low = lo; hpBox.classList.toggle('low', lo); low.classList.toggle('on', lo); }
-      paintSlots(h);
+      paintSlots(h); const sp = h.spectating || '';
       const w = h.weapon, ammo = w > 6 ? countOf(h, w) : h.ammo, ch = w !== L.weapon;
       if (ch) setWeaponIcon(gun, w);
       if (ch || ammo !== L.ammo) amT.textContent = w === 6 ? '' : ammo;
       if (ch || h.reserve !== L.reserve) { rsT.textContent = w >= 6 ? '' : h.reserve; rsT.hidden = w >= 6; }
       const la = w < 6 && ammo <= LOW_AMMO[w]; if (la !== L.lowAmmo) { L.lowAmmo = la; arm.classList.toggle('low', la); }
       // under the crosshair: reload progress, or a nudge when the magazine is dry
-      const rf = h.reloadFrac, rl = rf > 0 && rf < 1 ? Math.round(rf * 100) : w < 6 && ammo === 0 && h.alive ? (h.reserve > 0 ? -1 : -3) : -2;
+      const rf = h.reloadFrac, rl = rf > 0 && rf < 1 ? Math.round(rf * 100) : w < 6 && ammo === 0 && h.alive && !sp ? (h.reserve > 0 ? -1 : -3) : -2;
       if (rl !== L.rel) {
         if ((rl < 0) || (L.rel < 0)) { rel.hidden = rl === -2; relBar.hidden = rl < 0; text(relT, rl === -1 ? 'Empty. Press R to reload' : rl === -3 ? 'Out of ammo' : 'Reloading'); }
         if (rl >= 0) relB.style.transform = `scaleX(${rl / 100})`; L.rel = rl;
@@ -414,12 +415,12 @@ export function createUI(handlers = {}) {
       const t = Math.max(0, Math.ceil(h.time)); if (t !== L.t) { L.t = t; const s = t % 60; tT.textContent = (t / 60 | 0) + (s < 10 ? ':0' : ':') + s; const e = t <= 10; if (e !== L.end) { L.end = e; tBox.classList.toggle('end', e); } }
       if (h.scoreA !== L.a) aT.textContent = L.a = h.scoreA; if (h.scoreB !== L.b) bT.textContent = L.b = h.scoreB;
       const mode = h.mode ?? (h.teamMode ? 1 : 0);
-      if (mode !== L.mode) { L.mode = mode; L.team = mode > 0; L.limit = L.na = L.nb = -1; if (mode !== 3) bomb.off(); $('#pause [data-act=loadout]').hidden = mode === 3; hudEl.classList.toggle('tdm', L.team); hudEl.classList.toggle('elim', mode >= 2); aL.textContent = L.team ? 'Blue' : 'You'; bL.textContent = L.team ? 'Orange' : 'Best'; }
+      if (mode !== L.mode || h.watching !== L.watching) { L.mode = mode; L.watching = h.watching; L.team = mode > 0; L.limit = L.na = L.nb = -1; if (mode !== 3) bomb.off(); $('#pause [data-act=loadout]').hidden = mode === 3 || !!h.watching; hudEl.classList.toggle('tdm', L.team); hudEl.classList.toggle('elim', mode >= 2); aL.textContent = L.team ? 'Blue' : h.watching ? 'Bot' : 'You'; bL.textContent = L.team ? 'Orange' : 'Best'; }
       if (h.limit !== L.limit || h.round !== L.round) { L.limit = h.limit; L.round = h.round; lim.textContent = mode >= 2 ? h.round ? 'Round ' + h.round : 'First to ' + (h.limit || 7) : h.limit ? 'First to ' + h.limit : ''; }
       if (mode >= 2) { const na = h.aliveA | 0, nb = h.aliveB | 0; if (na !== L.na) { L.na = na; aN.textContent = na + ' alive'; } if (nb !== L.nb) { L.nb = nb; bN.textContent = nb + ' alive'; } }
       const fz = h.freeze > 0 ? Math.ceil(h.freeze) : 0;
       if (fz !== L.freeze) { if (!fz !== !L.freeze) frz.hidden = !fz; L.freeze = fz; if (fz) { text(frzT, h.round ? `Round ${h.round} starts in` : 'Round starts in'); frzN.textContent = fz; } }
-      const sp = h.spectating || ''; if (sp !== L.spec) { L.spec = sp; spec.hidden = !sp; if (sp) text(specN, sp); }
+      if (sp !== L.spec) { L.spec = sp; spec.hidden = !sp; if (sp) text(specN, sp); } if (sp) text(specD, h.doing || '');
       const out = !h.alive; if (out !== L.out) { L.out = out; hudEl.classList.toggle('out', out); }
       const bl = h.blind > 0 ? Math.round((1 - (1 - Math.min(1, h.blind)) ** 2) * 100) / 100 : 0; // holds near white, then clears smoothly
       if (bl !== L.blind) { if (!bl !== !L.blind) blind.hidden = !bl; L.blind = bl; blind.style.opacity = bl; }

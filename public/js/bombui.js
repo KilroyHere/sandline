@@ -43,14 +43,14 @@ export function createBombUI(root, H) {
   const api = {
     get isOpen() { return !shop.hidden; },
     open(v) { shop.hidden = !(v && last?.shop); if (!shop.hidden) { paintShop(last); } },
-    off() { if (!on) return; on = false; hudEl.classList.remove('bomb'); shop.hidden = true; last = null; L.money = -1; for (const m of marks) { m.o = 0; m.e.style.opacity = 0; } },
+    off() { if (!on) return; on = false; hudEl.classList.remove('bomb'); shop.hidden = job.hidden = true; last = null; L.money = L.job = L.hint = -1; for (const m of marks) { m.o = 0; m.e.style.opacity = 0; } },
     paint(h) {
       if (!on) { on = true; hudEl.classList.add('bomb'); } last = h;
       if (h.money !== L.money) { const d = h.money - L.money; cashEl.textContent = shopCash.textContent = cash(h.money); if (L.money >= 0 && d) { gain.textContent = (d > 0 ? '+' : '-') + cash(Math.abs(d)); gain.hidden = false; gain.classList.toggle('less', d < 0); clearTimeout(gainT); gainT = setTimeout(() => { gain.hidden = true; }, 2600); } L.money = h.money; }
-      if (h.carry !== L.carry) has.hidden = !(L.carry = h.carry); if (h.kit !== L.kit) kit.hidden = !(L.kit = h.kit);
+      if (h.carry !== L.carry) { has.hidden = !(L.carry = h.carry); has.lastChild.data = h.spectating ? 'Has the bomb' : 'You have the bomb'; } if (h.kit !== L.kit) kit.hidden = !(L.kit = h.kit);
       if (h.job !== L.job || h.hint !== L.hint) { L.job = h.job; L.hint = h.hint; L.left = -1; job.hidden = !h.job && !h.hint; jobBar.hidden = !h.job; if (h.hint) jobT.innerHTML = HINT[h.hint]; }
       if (h.job) { const f = Math.round(h.jobFrac * 200), s = Math.ceil(h.jobLeft * 10); if (f !== L.frac) { L.frac = f; jobB.style.transform = `scaleX(${f / 200})`; } if (s !== L.left) { L.left = s; jobT.textContent = `${h.job === 1 ? 'Planting' : 'Defusing'} ${(s / 10).toFixed(1)}`; } }
-      const r = h.freeze > 0 ? (h.attacking ? 'Attack: plant the bomb at A or B' : 'Defend sites A and B') : ''; if (r !== L.role) { L.role = r; role.hidden = !r; roleT.textContent = r; roleB.innerHTML = '<kbd>B</kbd> Buy'; }
+      const r = h.freeze > 0 ? (h.attacking ? 'Attack: plant the bomb at A or B' : 'Defend sites A and B') : ''; if (r !== L.role) { L.role = r; role.hidden = !r; roleT.textContent = r; roleB.innerHTML = '<kbd>B</kbd> Buy'; roleB.hidden = !!h.spectating; }
       for (let i = 0; i < 3; i++) {
         const m = marks[i], k = h.marks[i], o = Math.round(k.visible * 20) / 20; if (o !== m.o) { m.o = o; m.e.style.opacity = o; } if (!o) continue;
         const x = Math.round(k.x), y = Math.round(k.y); if (x !== m.x || y !== m.y) { m.x = x; m.y = y; m.e.style.transform = `translate(${x}px,${y}px)`; } if (k.hot !== m.hot) m.e.classList.toggle('hot', m.hot = k.hot);

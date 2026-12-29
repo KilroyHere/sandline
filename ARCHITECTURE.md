@@ -147,3 +147,4 @@ Match mode 3, bomb defusal (gameMode 'bomb'): `rounds.js` holds the rules alone 
 - ui.js: `hud.blind` 0..1 (white overlay, opacity only), `hud.names` array of {name,x,y (screen px),hp,visible} reused each frame, max 8, `hud.mode`, `hud.round`, `hud.freeze` seconds, `hud.aliveA/aliveB`, `hud.spectating` name or ''. Slots up to 6 with counts from `hud.counts[weaponId]`.
 - bots.js: `me.world.smokes` respected for vision; `me.blind` 0..1 seconds-scaled; brain may output `cmd.weapon` 7/8/9 with `cmd.fire` to throw, `me.nades` = {7:n,8:n,9:n}.
 - models: grenades 8 and 9 need gunGeometry variants (body recolour/reshape is fine).
+- game.js: `game.eyes` is whoever the picture is drawn from: `me` while alive, otherwise `game.spec`. Looks and sound that belong to the first person (gun, recoil, scope, hit marks, radar, own footsteps) test `e === this.eyes`; rules never do. `start({ watch: true })` makes `me` a bare camera that is not in `game.list`.
