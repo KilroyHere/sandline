@@ -5,6 +5,7 @@ export const MAPS = [
   { id: 'town', key: 't', name: 'Town', line: 'Desert streets, a raised court and a covered market.', files: () => [import('./town.js'), import('./town.baked.js')] },
   { id: 'harbour', key: 'h', name: 'Harbour', line: 'A stone quay, a warehouse and a street above.', files: () => [import('./harbour.js'), import('./harbour.baked.js')] },
   { id: 'depot', key: 'd', name: 'Depot', line: 'Long lines between wagons, close fights in a dim shed.', files: () => [import('./depot.js'), import('./depot.baked.js')] },
+  { id: 'terraces', key: 's', name: 'Terraces', line: 'A hillside village: three levels, a chapel, a mill.', files: () => [import('./terraces.js'), import('./terraces.baked.js')] },
 ];
 export const isMap = id => typeof id === 'string' && MAPS.some(m => m.id === id);
 /** The map on this list with that id, or the first one. */

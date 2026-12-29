@@ -1,17 +1,18 @@
 // What every map is made of: materials, the brush builders, and the triangles that come out. The maps themselves are in maps/.
 // Convex brushes serve both collision and drawing. No rendering code here, so Node can load it.
-export const MAT = { sand: 0, tan: 1, cream: 2, rose: 3, stone: 4, pave: 5, crate: 6, metal: 7, wood: 8, trim: 9, cloth: 10, glass: 11 };
+export const MAT = { sand: 0, tan: 1, cream: 2, rose: 3, stone: 4, pave: 5, crate: 6, metal: 7, wood: 8, trim: 9, cloth: 10, glass: 11, tile: 14 }; // 12 and 13 are layers of the renderer, see textures.js
 // s: size of one texture repeat, c: average colour (linear) for bounce light.
 // Ballistics: skin = cost of breaking the surface, per = cost per inch of thickness (crates and containers are hollow), ric = ricochet below this grazing sine.
 export const MATS = [
   { s: 256, c: [.52, .37, .22], skin: 999, per: 9, ric: .07 }, { s: 256, c: [.55, .39, .24], skin: 8, per: 2.6, ric: .1 }, { s: 256, c: [.66, .56, .42], skin: 8, per: 2.6, ric: .1 }, { s: 256, c: [.52, .25, .16], skin: 8, per: 2.6, ric: .1 },
   { s: 192, c: [.45, .34, .22], skin: 12, per: 5.5, ric: .17 }, { s: 192, c: [.45, .38, .29], skin: 14, per: 6, ric: .17 }, { s: 0, c: [.36, .22, .1], skin: 6, per: .35, ric: .05 }, { s: 128, c: [.06, .22, .24], skin: 14, per: .12, ric: .24 },
   { s: 96, c: [.22, .12, .06], skin: 2, per: 1.2, ric: .05 }, { s: 160, c: [.58, .47, .34], skin: 8, per: 2.8, ric: .13 }, { s: 96, c: [.55, .12, .07], skin: 1, per: .2, ric: 0 }, { s: 64, c: [.05, .08, .1], skin: 1, per: .5, ric: 0 },
+  , , { s: 96, c: [.42, .19, .1], skin: 4, per: 2, ric: .1 },
 ];
 // Skins: a brush can look like something else than it is made of. Rules, sounds and sparks go by the material, only the picture and
 // the bounce light by the skin. The numbers are layers of textures.js. o.look dresses a whole brush, o.lookTop its top alone.
 // o.turn: the grain runs along x instead of upwards. o.coarse: fewer triangles, and less of the light map: for long thin things and open ground.
-export const LOOK = { iron: 14, track: 15 }, LOOKS = { 14: { s: 128, c: [.17, .065, .04] }, 15: { s: 128, c: [.33, .24, .16] } };
+export const LOOK = { iron: 15, track: 16 }, LOOKS = { 15: { s: 128, c: [.17, .065, .04] }, 16: { s: 128, c: [.33, .24, .16] } };
 /** Texture scale and average colour of the side of a brush, as drawn. */
 export const skin = b => LOOKS[b.look] ?? MATS[b.side];
 export const SUN = (() => { const v = [0.52, 0.72, 0.4], l = Math.hypot(...v); return v.map(x => x / l); })();
@@ -41,11 +42,17 @@ export function builders() {
   };
   const round = (x, z, r, y0, y1, side, n = 10, o = {}) => B.push(prism(Array.from({ length: n }, (_, i) => [x + Math.cos(i / n * 6.28318530718) * r, z + Math.sin(i / n * 6.28318530718) * r]), y0, y1, side, { ...o, smooth: true }));
   const barrel = (x, z, y = 0) => { round(x, z, 14, y, y + 42, M.metal, 12); };
-  // ramp rising along +x (d=1) or -x (d=-1)
-  const ramp = (x0, z0, x1, z1, h, d, side) => {
-    const b = box(x0, z0, x1, z1, 0, h, side), L = x1 - x0, l = Math.hypot(h, L);
-    const nx = -d * h / l, ny = L / l, px = d > 0 ? x0 : x1;
-    b.planes = new Float64Array([...b.planes, nx, ny, 0, nx * px]); b.ramp = d; b.n = [nx, ny, 0]; return b;
+  // ramp rising by h along +x (d=1) or -x (d=-1). o: base = height of its foot, axis 'z' = rising along z instead
+  const ramp = (x0, z0, x1, z1, h, d, side, { base = 0, axis = 'x', ...o } = {}) => {
+    const b = box(x0, z0, x1, z1, base, base + h, side, o), deep = axis === 'z', L = deep ? z1 - z0 : x1 - x0, l = Math.hypot(h, L);
+    const n = -d * h / l, ny = L / l, p = deep ? d > 0 ? z0 : z1 : d > 0 ? x0 : x1; b.n = deep ? [0, ny, n] : [n, ny, 0];
+    b.planes = new Float64Array([...b.planes, ...b.n, n * p + ny * base]); b.ramp = d; b.axis = axis; return b;
+  };
+  // Tiled roof over a rectangle, for show: y = where the walls end, h = how high it rises, axis = the way the ridge runs, mat = the gable ends
+  const gable = (x0, z0, x1, z1, y, h, axis, mat, e = 14) => {
+    x0 -= e; z0 -= e; x1 += e; z1 += e; deco(x0, z0, x1, z1, y, y + 4, M.wood); const o = { base: y + 4, axis: axis === 'x' ? 'z' : 'x', solid: false, top: M.tile }, x = (x0 + x1) / 2, z = (z0 + z1) / 2;
+    if (axis === 'x') { ramp(x0, z0, x1, z, h, 1, mat, o); ramp(x0, z, x1, z1, h, -1, mat, o); deco(x0 - 2, z - 5, x1 + 2, z + 5, y + h, y + h + 7, M.tile); }
+    else { ramp(x0, z0, x, z1, h, 1, mat, o); ramp(x, z0, x1, z1, h, -1, mat, o); deco(x - 5, z0 - 2, x + 5, z1 + 2, y + h, y + h + 7, M.tile); }
   };
   const stairs = (x0, z0, x1, z1, n, rise, dir, side, base = 0) => {
     for (let i = 0; i < n; i++) {
@@ -54,11 +61,12 @@ export function builders() {
       if (dir === 'z+') box(x0, z0 + Z * f, x1, z1, y - rise, y, side); if (dir === 'z-') box(x0, z0, x1, z1 - Z * f, y - rise, y, side);
     }
   };
-  // Building: body, plinth, cornice, windows on the sides asked for. o.gap: how far apart windows are at least; the roof beams then keep clear of them
+  // Building: body, plinth, cornice, windows on the sides asked for. o: win, wy = height of the sills, plinth = top of the stone foot, beam = how far apart the roof beams are.
+  // gap: how far apart windows are at least; the beams then keep clear of them
   const house = (x0, z0, x1, z1, h, mat, o = {}) => {
     box(x0, z0, x1, z1, 0, h, mat, { top: M.trim });
     const e = 5; deco(x0 - e, z0 - e, x1 + e, z1 + e, h - 22, h + 8, M.trim);
-    deco(x0 - 3, z0 - 3, x1 + 3, z1 + 3, 0, 20, M.stone);
+    deco(x0 - 3, z0 - 3, x1 + 3, z1 + 3, 0, o.plinth ?? 20, M.stone);
     for (const s of o.win ?? 'nsew') {
       const ns = s === 'n' || s === 's', a = ns ? x0 : z0, b = ns ? x1 : z1, n = Math.floor((b - a) / (o.gap ?? 190));
       for (let i = 0; i < n; i++) {
@@ -74,7 +82,7 @@ export function builders() {
           put(c - w - 34, c - w - 7, y, y + H, 3.5, M.wood); put(c + w + 7, c + w + 34, y, y + H, 3.5, M.wood);
         } else put(c - 2, c + 2, y, y + H, 3, M.wood);
       }
-      const beams = o.gap ? n * 2 : Math.floor((b - a) / 72); // protruding roof beams
+      const beams = o.gap ? n * 2 : Math.floor((b - a) / (o.beam ?? 72)); // protruding roof beams
       for (let i = 0; i < beams; i++) {
         const c = a + (b - a) * (i + .5) / beams, y = h - 48;
         if (s === 'n') deco(c - 5, z0 - 18, c + 5, z0, y, y + 10, M.wood); if (s === 's') deco(c - 5, z1, c + 5, z1 + 18, y, y + 10, M.wood);
@@ -103,7 +111,7 @@ export function builders() {
   const unseen = (x0, z0, x1, z1, y0, y1, side) => { box(x0, z0, x1, z1, y0, y1, side).unseen = true; };
   // Keeps people in where a wall would spoil the view: over a quay, above a parapet. Bullets, eyes and grenades pass, nothing is drawn.
   const fence = (x0, z0, x1, z1, y0 = 0, y1 = 400) => { const b = box(x0, z0, x1, z1, y0, y1, M.stone); b.solid = false; b.fence = true; return b; };
-  return { B, box, deco, crate, round, barrel, ramp, stairs, house, awning, gate, floor, block, unseen, fence };
+  return { B, box, deco, crate, round, barrel, ramp, stairs, house, awning, gate, floor, block, unseen, fence, gable };
 }
 
 // Triangle data for the static world. Each face is cut into cells so baked light has something to hang on.
@@ -142,7 +150,15 @@ export function buildGeometry(B, world, bounds) {
     if (b.fence || b.unseen) continue; const { pts, y0, y1 } = b, side = b.look ?? b.side, top = b.lookTop ?? b.top, S = skin(b).s, TS = (LOOKS[top] ?? MATS[top]).s;
     if (b.ramp) {
       const [x0, , z0] = b.min, [x1, , z1] = b.max, up = b.ramp > 0, s = S || 128, xl = up ? x0 : x1, xh = up ? x1 : x0;
-      quad(b, [x0, up ? y0 : y1, z1], [x1 - x0, (up ? 1 : -1) * (y1 - y0), 0], [0, 0, z0 - z1], b.n, top, (x, y, z) => [x / s, z / s]);
+      if (b.axis === 'z') { // the same, turned: texture runs across, gable ends face east and west
+        const q = TS || 128, zl = up ? z0 : z1, zh = up ? z1 : z0; quad(b, [x0, up ? y0 : y1, z0], [0, (up ? 1 : -1) * (y1 - y0), z1 - z0], [x1 - x0, 0, 0], b.n, top, (x, y, z) => [z / q, x / q]);
+        for (const [x, sg] of [[x0, -1], [x1, 1]]) { const base = pos.length / 3, N = 6;
+          for (let i = 0; i <= N; i++) { const z = zl + (zh - zl) * i / N; for (const y of [y0, y0 + (y1 - y0) * i / N]) { pos.push(x, y, z); nor.push(sg, 0, 0); uv.push(z / s, y / s); lay.push(side, 1); edge.push(...NONE); } }
+          for (let i = 0; i < N; i++) { const p = base + i * 2, f = (sg > 0) !== up; f ? idx.push(p, p + 2, p + 3, p, p + 3, p + 1) : idx.push(p, p + 3, p + 2, p, p + 1, p + 3); }
+        }
+        continue;
+      }
+      quad(b, [x0, up ? y0 : y1, z1], [x1 - x0, (up ? 1 : -1) * (y1 - y0), 0], [0, 0, z0 - z1], b.n, top, (x, y, z) => b.top === b.side ? [x / s, z / s] : [x / TS, z / TS]);
       for (const [z, sg] of [[z0, -1], [z1, 1]]) { // side triangles as thin wedges
         const n = [0, 0, sg], base = pos.length / 3, N = 6;
         for (let i = 0; i <= N; i++) { const x = xl + (xh - xl) * i / N; for (const y of [y0, y0 + (y1 - y0) * i / N]) { pos.push(x, y, z); nor.push(...n); uv.push(x / s, y / s); lay.push(side, 1); edge.push(...NONE); } }

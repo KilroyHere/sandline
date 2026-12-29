@@ -4,8 +4,8 @@
 //   normal RGBA8, tangent-space normal derived from the height; blue = grain, so the detail layer gives relief and speckle in one lookup
 import * as THREE from './vendor/three.module.min.js';
 
-export const LAYER = { sand: 0, tan: 1, cream: 2, rose: 3, stone: 4, pave: 5, crate: 6, metal: 7, wood: 8, trim: 9, cloth: 10, glass: 11, detail: 12, barrel: 13, iron: 14, track: 15 };
-export const LAYERS = 16;
+export const LAYER = { sand: 0, tan: 1, cream: 2, rose: 3, stone: 4, pave: 5, crate: 6, metal: 7, wood: 8, trim: 9, cloth: 10, glass: 11, detail: 12, barrel: 13, tile: 14, iron: 15, track: 16 };
+export const LAYERS = 17;
 
 const N = 512, W = N - 1, PX = N * N;
 let color, H, base;                      // output bytes, height of the current layer, byte offset of the current layer
@@ -227,6 +227,16 @@ function glass() { // a whole window: 2 x 3 panes behind a painted frame
   }
 }
 
+function tile() { // roof tiles: half pipes in rows. x runs down the slope, y across it
+  const rnd = rng(61), tone = Array.from({ length: 64 }, () => [rnd(), rnd(), rnd()]);
+  for (let y = 0, i = 0; y < N; y++) for (let x = 0; x < N; x++, i++) {
+    const col = Math.floor(y / 64), v = (y % 64) / 64, pipe = Math.sin(v * Math.PI), [t, h, slip] = tone[col * 8 + ((x + 512 - (tone[col][2] * 9 | 0)) >> 6 & 7)], u = ((x + 512 - (tone[col][2] * 9 | 0)) % 64) / 64;
+    const lap = smooth(.0, .09, u) * smooth(1, .97, u), dip = smooth(.0, .34, pipe), a = A[i], c = C[i], d = D[i], lichen = smooth(.62, .8, at(B, x + 33, y + 71) + (c - .5) * .3) * .5;
+    const k = (.78 + t * .34 + (a - .5) * .2 + (c - .5) * .14 + (d - .5) * .1) * (.45 + .55 * dip) * (.55 + .45 * lap) * (.96 + slip * .08);
+    put(i, mix(186 + h * 22, 168, lichen) * k, mix(112 + h * 26, 150, lichen) * k, mix(80 + h * 16, 112, lichen) * k, .1 + pipe * .55 + lap * .14 + u * .1 + (d - .5) * .05);
+  }
+}
+
 function detail() { // utility noise, stored so that the sRGB decode gives the value back. r grain, g broad, b medium
   const enc = new Uint8Array(1024); for (let i = 0; i < 1024; i++) { const v = i / 1023; enc[i] = 255 * (v < .0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - .055); }
   for (let i = 0; i < PX; i++) put(i, enc[(D[i] * .55 + C[i] * .45) * 1023 | 0], enc[A[i] * 1023 | 0], enc[B[i] * 1023 | 0], .5 + (D[i] - .5) * .5 + (C[i] - .5) * .4);
@@ -248,7 +258,7 @@ function finish(layer, normal, strength, cavity) {
 
 const RECIPES = [ // paint, normal strength, cavity
   [sand, 5, .16], [() => plaster(197, 168, 134, 0, 0, .74), 6, .16], [() => plaster(214, 199, 174, 210, 330, .75), 6, .15], [() => plaster(192, 140, 114, 350, 120, .76), 6, .16],
-  [stone, 5, .2], [pave, 6, .2], [crate, 9, .12], [metal, 9, .06], [wood, 7, .16], [trim, 6, .16], [cloth, 3, .05], [glass, 6, 0], [detail, 5, 0], [barrel, 9, .06], [iron, 8, .1], [track, 7, .13],
+  [stone, 5, .2], [pave, 6, .2], [crate, 9, .12], [metal, 9, .06], [wood, 7, .16], [trim, 6, .16], [cloth, 3, .05], [glass, 6, 0], [detail, 5, 0], [barrel, 9, .06], [tile, 6, .1], [iron, 8, .1], [track, 7, .13],
 ];
 
 // Resolves without waiting for timers, so loading is not throttled in a background tab.

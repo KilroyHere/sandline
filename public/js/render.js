@@ -7,6 +7,7 @@ import { MAT, SUN, ATLAS, buildGeometry } from './map.js';
 import { LAYER, buildTextures, breathe } from './textures.js';
 import { createEffects } from './effects.js';
 import { detailTexture, DETAIL_GLSL } from './models/detail.js';
+import { growTrees } from './trees.js';
 
 THREE.ColorManagement.enabled = false;
 
@@ -86,8 +87,8 @@ const WORLD_FS = COMMON + SHADOW + FLASH + /* glsl */`
 uniform sampler2DArray uTex, uNrm; uniform sampler2D uLightMap; uniform vec3 cameraPosition;
 in vec3 vP, vN, vL; in vec4 vE, vM; in vec2 vUv; flat in float vLayer; flat in float vTint;
 out vec4 frag;
-const float GLOSS[16] = float[16](0., .02, .03, .02, .06, .12, .04, .45, .05, .08, 0., .9, 0., .4, .22, 0.);
-const float RELIEF[16] = float[16](.45, .28, .24, .28, .6, .42, .1, .06, .1, .4, .1, 0., 0., .1, .1, .45); // strength of the fine grain in the normal
+const float GLOSS[17] = float[17](0., .02, .03, .02, .06, .12, .04, .45, .05, .08, 0., .9, 0., .4, .05, .22, 0.);
+const float RELIEF[17] = float[17](.45, .28, .24, .28, .6, .42, .1, .06, .1, .4, .1, 0., 0., .1, .3, .1, .45); // strength of the fine grain in the normal
 // close fit to skyBase away from the sun, for faint mirrors: a fifth of the cost
 vec3 skyMirror(float y) { float k = 1. - clamp(y, 0., 1.); k *= k; return mix(vec3(.20, .50, .76), vec3(1.12, 1.03, .86), k * k); }
 float fresnel(float c) { float k = 1. - max(c, 0.), q = k * k; return q * q * k; }
@@ -119,7 +120,7 @@ void main() {
     alb = mix(alb, vec3(.50, .355, .21), smoothstep(13., 1., vP.y - macro.x * 9.) * .34);
   }
   if (L == 5) alb = mix(alb, vec3(.52, .375, .225) * (.85 + .3 * t.a), smoothstep(.50, .74, macro.y) * .55); // blown sand on paving
-  if (L == 14) alb = mix(vec3(dot(alb, vec3(.6, .5, .3))) * vec3(1.02, .95, .86), alb, smoothstep(.55, .95, vTint)); // the darker the ironwork, the less red paint is left on it
+  if (L == 15) alb = mix(vec3(dot(alb, vec3(.6, .5, .3))) * vec3(1.02, .95, .86), alb, smoothstep(.55, .95, vTint)); // the darker the ironwork, the less red paint is left on it
   alb *= vTint;
 
   // cotangent frame from screen derivatives, no tangents stored
@@ -131,7 +132,7 @@ void main() {
     Nb += axis == 1 ? vec3(fine.x, 0., fine.y) : axis == 0 ? vec3(0., fine.y, fine.x) : vec3(fine, 0.);
     // Nothing built has a razor edge: round the last inch towards the neighbouring face, chip it a little and rub it lighter
     float e = min(min(vE.x, vE.y), min(vE.z, vE.w)), ex = dFdx(e), ey = dFdy(e), px = max(abs(ex), abs(ey));
-    if (e < 3. && px < 1.6 && L != 0 && (L < 10 || L == 14)) {
+    if (e < 3. && px < 1.6 && L != 0 && (L < 10 || L == 15)) {
       float k = smoothstep(1.5, .15, e - (grain - .4) * 1.3 - (macro.y - .5)) * smoothstep(1.6, .5, px); vec3 o = -(a * ex + b * ey);
       Nb += o * (k * .8 * inversesqrt(max(dot(o, o), 1e-12))); alb *= 1. + k * (L == 7 ? .1 : .34 * grain);
     }
@@ -456,7 +457,7 @@ function skyline(m, map) {
 }
 
 // Palm crowns and strings of pennants, all in one mesh that sways in the vertex shader.
-function foliage({ palms, bunting = [] }) {
+function foliage({ palms, bunting = [], trees = [] }) {
   const pos = [], nor = [], col = [], r = rng(9);
   const tri = (a, b, c, ca, cb, cc) => {
     const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...n) || 1; if (n[1] < 0) for (let k = 0; k < 3; k++) n[k] = -n[k];
@@ -482,6 +483,7 @@ function foliage({ palms, bunting = [] }) {
     for (let i = 0; i < 8; i++) frond(x, y - 2, z, turn + .35 + i / 8 * 6.283 + r() * .3, .30 + r() * .1, 96 + r() * 12, .72, .75 + r() * .25, false);
     for (let i = 0; i < 6; i++) frond(x, y - 6, z, turn + .2 + i / 6 * 6.283 + r() * .5, -.12, 58 + r() * 14, .75, .8 + r() * .3, true);
   }
+  growTrees(trees, pos, nor, col);
   // bunting: [from, to, sag], hung well above head height
   const reds = [.50, .085, .05], creams = [.66, .56, .42], teals = [.05, .24, .25], gold = [.60, .33, .07];
   for (const [a, b, sag] of bunting) {
