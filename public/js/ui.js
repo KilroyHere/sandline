@@ -1,16 +1,17 @@
 // Menus and HUD. Builds its own DOM inside #ui; index.html only supplies the canvas and the loading screen.
 // hud() runs every frame, so it compares against the last values and touches the DOM only when something changed.
 import { buildMap, BOUNDS } from './map.js';
-import { WEAPONS } from './weapons.js';
+import { WEAPONS, PRIMARY, SECONDARY, isPrimary, isGun, isNade } from './weapons.js';
 import { installSprite, weaponIcon, setWeaponIcon, iconHTML, wordmarkHTML } from './icons.js';
 import { createBombUI } from './bombui.js';
 
 const GUNS = WEAPONS.map(d => d.name), LOW_AMMO = WEAPONS.map(d => d.mag > 1 ? Math.ceil(d.mag * .26) : -1);
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 // Loadout bars, 0..1, read from the real weapon data: damage (with armour penetration), fire rate, control, mobility.
-const STATS = WEAPONS.slice(0, 6).map(d => {
+const LOADOUT = [...PRIMARY, ...SECONDARY]; // in the order of the number keys
+const STATS = WEAPONS.map(d => {
   const climb = d.pat ? Math.max(...d.pat.y) : (d.kick || 0) * 2;
-  return [Math.sqrt(d.dmg * (1 + d.armor) / 227), d.rpm / 900, 1 - climb / 11, (d.speed - 180) / 70].map(v => clamp(v, .06, 1));
+  return [Math.sqrt(d.dmg * (d.pellets ? d.pellets * .6 : 1) * (1 + d.armor) / 227), d.rpm / 900, 1 - climb / 11, (d.speed - 180) / 70].map(v => clamp(v, .06, 1));
 });
 const MODES = { // label, one line under the picker
   ffa: ['Free for all', 'Everyone against everyone. Respawn and keep going.'],
@@ -46,8 +47,8 @@ function loadSettings() {
   d.name = cleanName(d.name) || NAMES[0];
   if (!['auto', 'low', 'medium', 'high'].includes(d.quality)) d.quality = 'auto';
   if (!/^#[0-9a-f]{6}$/i.test(d.crosshair.color)) d.crosshair.color = COLORS[0];
-  if (![0, 1, 2, 3].includes(d.loadout.primary)) d.loadout.primary = 0;
-  if (![4, 5].includes(d.loadout.secondary)) d.loadout.secondary = 5;
+  if (!PRIMARY.includes(d.loadout.primary)) d.loadout.primary = 0;
+  if (!SECONDARY.includes(d.loadout.secondary)) d.loadout.secondary = 5;
   d.match.gameMode = MODES[d.match.gameMode] ? d.match.gameMode : 'ffa';
   d.match.bots = clamp(d.match.bots | 0, 0, 9); d.match.difficulty = clamp(d.match.difficulty | 0, 0, 3);
   return d;
@@ -83,7 +84,7 @@ const seg = (id, label, items, cls = '') => `<div class="seg ${cls}" role="group
 const slider = (k, label, min, max, step) => `<label class="row"><span>${label}</span><input type="range" data-set="${k}" min="${min}" max="${max}" step="${step}"><output data-out="${k}"></output></label>`;
 const toggle = (k, label) => `<div class="row tog"><span id="tg-${k.replace('.', '-')}">${label}</span><button type="button" class="sw" role="switch" aria-labelledby="tg-${k.replace('.', '-')}" data-tog="${k}"></button></div>`;
 const key = (what, ...k) => `<div><dt>${what}</dt><dd>${k.map(x => `<kbd>${x}</kbd>`).join('')}</dd></div>`;
-const gunCard = (w, n) => `<button type="button" class="w" data-gun="${w}">${iconHTML(w)}<span class="nm"><b>${GUNS[w]}</b><kbd>${n}</kbd></span><span class="st">${['Damage', 'Fire rate', 'Control', 'Mobility'].map((t, i) => `<span>${t}</span><i style="--v:${STATS[w][i] * 100}%"></i>`).join('')}</span></button>`;
+const gunCard = w => `<button type="button" class="w" data-gun="${w}">${iconHTML(w)}<span class="nm"><b>${GUNS[w]}</b><kbd>${(LOADOUT.indexOf(w) + 1) % 10}</kbd></span><span class="st">${['Damage', 'Fire rate', 'Control', 'Mobility'].map((t, i) => `<span>${t}</span><i style="--v:${STATS[w][i] * 100}%"></i>`).join('')}</span></button>`;
 const panel = (id, title, body) => `<section class="panel" id="p-${id}" role="dialog" aria-labelledby="h-${id}" hidden><header><h2 id="h-${id}">${title}</h2><button type="button" class="x" data-act="close" aria-label="Close">${iconHTML('close')}</button></header><div class="body">${body}</div></section>`;
 
 const HTML = `
@@ -154,7 +155,7 @@ ${panel('settings', 'Settings', `
   <h3>Game</h3>${toggle('autoHop', 'Hold Space to keep hopping')}${toggle('hitMarks', 'Hit markers and kill messages')}${toggle('minimap', 'Show radar')}${toggle('showFps', 'Show frame rate and ping')}`)}
 ${panel('controls', 'Controls', `<dl class="keys">${key('Move', 'W', 'A', 'S', 'D')}${key('Aim', 'Mouse')}${key('Fire', 'Left click')}${key('Scope or stab', 'Right click')}${key('Jump', 'Space')}${key('Crouch', 'C', 'Ctrl')}${key('Walk quietly', 'Shift')}${key('Reload', 'R')}${key('Pick up or swap a gun', 'E')}${key('Drop your gun', 'X')}${key('Weapons', '1-3', 'Wheel')}${key('Console', '`')}${key('Last weapon', 'Q')}${key('HE grenade', '4')}${key('Flashbang', '5')}${key('Smoke', '6')}${key('Next grenade', 'G')}${key('Inspect', 'F')}${key('Plant or defuse', 'E')}${key('Loadout or buy', 'B')}${key('Scores', 'Tab')}${key('Chat', 'T')}${key('Menu', 'Esc')}</dl>
   <p class="tip">A mouse is best. On a trackpad, hold <kbd>V</kbd> to fire while you aim.</p>`)}
-<section id="load" role="dialog" aria-label="Loadout" hidden><header><h2>Loadout</h2><p>Press a number to pick, <kbd>B</kbd> to close</p></header><div class="grid">${[0, 1, 2, 3].map(w => gunCard(w, w + 1)).join('')}</div><div class="grid two">${[4, 5].map(w => gunCard(w, w + 1)).join('')}</div></section>
+<section id="load" role="dialog" aria-label="Loadout" hidden><header><h2>Loadout</h2><p>Press a number to pick, <kbd>B</kbd> to close</p></header><div class="grid">${PRIMARY.map(gunCard).join('')}</div><div class="grid two">${SECONDARY.map(gunCard).join('')}</div></section>
 <div id="stat" role="status" hidden></div>`;
 
 export function createUI(handlers = {}) {
@@ -225,7 +226,7 @@ export function createUI(handlers = {}) {
     btn.textContent = ok ? 'Copied' : 'Select it'; clearTimeout(btn._t); btn._t = setTimeout(() => { btn.textContent = 'Copy'; }, 1600);
     if (!ok) getSelection()?.selectAllChildren(btn.closest('.panel') ? $('#code') : $('.code b'));
   };
-  const pick = w => { S.loadout[w < 4 ? 'primary' : 'secondary'] = w; paintSettings(); save(); H.onClick?.(); H.onLoadout?.({ primary: S.loadout.primary, secondary: S.loadout.secondary }); };
+  const pick = w => { S.loadout[isPrimary(w) ? 'primary' : 'secondary'] = w; paintSettings(); save(); H.onClick?.(); H.onLoadout?.({ primary: S.loadout.primary, secondary: S.loadout.secondary }); };
   const act = {
     close: () => closePanel(), practice: () => play('practice'), watch: () => play('watch'), create: () => { const c = myCode; myCode = ''; play('create', c); },
     copy, resume: () => H.onResume?.(), leave: () => { closePanel(); setCode(''); H.onLeave?.(); }, loadout: () => api.loadout(true),
@@ -254,8 +255,8 @@ export function createUI(handlers = {}) {
   // ---------- loadout ----------
   const loadEl = $('#load');
   addEventListener('keydown', e => {
-    if (loadEl.hidden || isTyping()) return; const n = e.code.startsWith('Digit') ? +e.code[5] : e.code.startsWith('Numpad') ? +e.code[6] : 0;
-    if (n >= 1 && n <= 6) pick(n - 1); else if (e.code === 'KeyB' || e.key === 'Escape') { if (!e.repeat) api.loadout(false); } else return;
+    if (loadEl.hidden || isTyping()) return; const m = /^(?:Digit|Numpad)(\d)$/.exec(e.code), w = m ? LOADOUT[(+m[1] + 9) % 10] : undefined;
+    if (w !== undefined) pick(w); else if (e.code === 'KeyB' || e.key === 'Escape') { if (!e.repeat) api.loadout(false); } else return;
     e.preventDefault(); e.stopImmediatePropagation();
   }, true);
 
@@ -285,10 +286,10 @@ export function createUI(handlers = {}) {
     const own = h.slots || NONE;
     for (let i = 0; i < SLOTS; i++) {
       const s = slots[i], w = own[i] ?? -1;
-      if (s.w !== w) { s.w = w; s.c = -1; s.el.hidden = w < 0; if (w < 0) continue; setWeaponIcon(s.ic, w); s.el.classList.toggle('nd', w > 6); if (w < 7) { s.n.hidden = true; s.el.classList.remove('spent'); } }
+      if (s.w !== w) { s.w = w; s.c = -1; s.el.hidden = w < 0; if (w < 0) continue; setWeaponIcon(s.ic, w); s.el.classList.toggle('nd', isNade(w)); if (!isNade(w)) { s.n.hidden = true; s.el.classList.remove('spent'); } }
       if (w < 0) continue;
       const on = w === h.weapon; if (on !== s.on) { s.on = on; s.el.classList.toggle('on', on); }
-      if (w > 6) { const c = countOf(h, w); if (c !== s.c) { s.c = c; s.n.textContent = c; s.n.hidden = c < 2; s.el.classList.toggle('spent', !c); } }
+      if (isNade(w)) { const c = countOf(h, w); if (c !== s.c) { s.c = c; s.n.textContent = c; s.n.hidden = c < 2; s.el.classList.toggle('spent', !c); } }
     }
   };
 
@@ -401,13 +402,13 @@ export function createUI(handlers = {}) {
       if (h.armor !== L.armor) { arT.textContent = Math.max(0, Math.ceil(h.armor)); arB.style.transform = `scaleX(${clamp(h.armor / 100, 0, 1)})`; L.armor = h.armor; }
       const lo = !!h.alive && h.hp <= 25; if (lo !== L.low) { L.low = lo; hpBox.classList.toggle('low', lo); low.classList.toggle('on', lo); }
       paintSlots(h); const sp = h.spectating || '';
-      const w = h.weapon, ammo = w > 6 ? countOf(h, w) : h.ammo, ch = w !== L.weapon;
+      const w = h.weapon, ammo = isNade(w) ? countOf(h, w) : h.ammo, ch = w !== L.weapon;
       if (ch) setWeaponIcon(gun, w);
       if (ch || ammo !== L.ammo) amT.textContent = w === 6 ? '' : ammo;
-      if (ch || h.reserve !== L.reserve) { rsT.textContent = w >= 6 ? '' : h.reserve; rsT.hidden = w >= 6; }
-      const la = w < 6 && ammo <= LOW_AMMO[w]; if (la !== L.lowAmmo) { L.lowAmmo = la; arm.classList.toggle('low', la); }
+      if (ch || h.reserve !== L.reserve) { rsT.textContent = isGun(w) ? h.reserve : ''; rsT.hidden = !isGun(w); }
+      const la = isGun(w) && ammo <= LOW_AMMO[w]; if (la !== L.lowAmmo) { L.lowAmmo = la; arm.classList.toggle('low', la); }
       // under the crosshair: reload progress, or a nudge when the magazine is dry
-      const rf = h.reloadFrac, rl = rf > 0 && rf < 1 ? Math.round(rf * 100) : w < 6 && ammo === 0 && h.alive && !sp ? (h.reserve > 0 ? -1 : -3) : -2;
+      const rf = h.reloadFrac, rl = rf > 0 && rf < 1 ? Math.round(rf * 100) : isGun(w) && ammo === 0 && h.alive && !sp ? (h.reserve > 0 ? -1 : -3) : -2;
       if (rl !== L.rel) {
         if ((rl < 0) || (L.rel < 0)) { rel.hidden = rl === -2; relBar.hidden = rl < 0; text(relT, rl === -1 ? 'Empty. Press R to reload' : rl === -3 ? 'Out of ammo' : 'Reloading'); }
         if (rl >= 0) relB.style.transform = `scaleX(${rl / 100})`; L.rel = rl;
@@ -428,10 +429,10 @@ export function createUI(handlers = {}) {
       if (bl !== L.blind) { if (!bl !== !L.blind) blind.hidden = !bl; L.blind = bl; blind.style.opacity = bl; }
       paintTags(h.names || NONE, h.team); if (mode === 3) bomb.paint(h);
 
-      const sc = !!h.scoped && !!h.alive && w === 2; if (sc !== L.scope) { L.scope = sc; scope.hidden = !sc; }
-      const x = !!h.alive && w !== 2; if (x !== L.xh) { L.xh = x; xh.el.style.display = x ? '' : 'none'; }
+      const sc = !!h.scoped && !!h.alive && !!WEAPONS[w]?.zoom; if (sc !== L.scope) { L.scope = sc; scope.hidden = !sc; }
+      const x = !!h.alive && !WEAPONS[w]?.zoom; if (x !== L.xh) { L.xh = x; xh.el.style.display = x ? '' : 'none'; }
       if (x) xh.spread(h.spread || 0);
-      const pk = h.alive && h.pick >= 0 ? h.pick : -1; if (pk !== L.pick) { L.pick = pk; pickEl.hidden = pk < 0; if (pk >= 0) pickEl.innerHTML = `<kbd>E</kbd>${pk < 4 && !(h.slots?.[0] >= 0) ? "Take" : "Swap for"} ${GUNS[pk]}`; }
+      const pk = h.alive && h.pick >= 0 ? h.pick : -1; if (pk !== L.pick) { L.pick = pk; pickEl.hidden = pk < 0; if (pk >= 0) pickEl.innerHTML = `<kbd>E</kbd>${isPrimary(pk) && !(h.slots?.[0] >= 0) ? "Take" : "Swap for"} ${GUNS[pk]}`; }
       const pr = !!h.protect && !!h.alive; if (pr !== L.prot) { L.prot = pr; prot.hidden = !pr; }
       if (dead) { if (h.alive && now > dMin || !dDur && now > dMin + 4500) api.death(null); else if (dDur) tickDeath(now); }
       if (S.showFps && now - L.perfAt > 250) {

@@ -1,5 +1,6 @@
 // Original weapon silhouettes and interface glyphs, drawn facing right so a kill feed reads killer -> victim.
 // Each entry is [width, height, svg inner markup]; everything paints with currentColor.
+import { W } from './weapons.js';
 const p = d => `<path fill-rule="evenodd" d="${d}"/>`;
 
 export const WEAPON_ICONS = [
@@ -27,6 +28,17 @@ export const WEAPON_ICONS = [
   // 9 Smoke: plain canister with a wide band and a drifting plume
   [56, 47, p('M9 11V6.500Q9 5 10.5 5H19l11 6q2 1 2 3.500V27h-3.500V16L23 13v2H9Z') + p('M7 16.500h20l1.5 1.500v6h-23v-6ZM5.5 26h23v9h-23Zm0 11h23v6l-2 2h-19l-2-2Z') + p('M37 40q-5.5 0-5.5-5.5 0-4.5 4.5-5.2-1-8.3 7-8.3 6 0 7 5.5 5 .5 5 6.5 0 7-6.5 7Z')],
 ];
+// 14 Nova: pistol grip, long tube under the barrel, ribbed pump
+WEAPON_ICONS[W.NOVA] = [160, 47, p('M2 14.5 26 11.500h9V22H28.500L6 33H3Z') + p('M34 10h32v14h-6.500l-1.500 6H49l-2-6-3.500 11.500q-4.500 1.500-9 0L38.500 23 34 22ZM49.500 25.500l1 2.500h5.700l.6-2.500ZM52 13v4h11v-4Z') + p('M38 5.500h20V8h2v2H36V8h2Z') +
+  p('M67.500 11H157V7.500h2V16H124v-1.500h-4V16H67.500Z') + p('M67.500 17.500H76v6h-8.500Z') + p('M77.500 17h29l2 1.500v7l-2 1.500h-29l-2-1.500v-7ZM82 19v6h1.800v-6Zm5.500 0v6h1.800v-6Zm5.500 0v6h1.800v-6Zm5.500 0v6h1.800v-6Z') + p('M110 17.500h13v6h-13Z')];
+// 15 Scout: open skeleton butt, slim scope, thin barrel
+WEAPON_ICONS[W.SCOUT] = [168, 47, p('M2 14.500 8 13h31v6h-7Q22 20 14 34H3ZM9 17v12q6-9 14-12Z') + p('M38 13h45v9H67l-1.500 5.500H54L52 22l-2.500.5L46 35.500q-4.500 1.500-9 0L41 22h-3ZM54.500 23.500l.9 2.500h7.200l.6-2.500Z') + p('M67.500 23.500H81V31H68.500Z') +
+  p('M40 3.500h8l2.500 1.500h17l4-2.500h11v8H71.500l-4-2.500h-2V11h-3.500V8h-9v3H50V8h-2l-1 1.500h-7Z') + p('M84.500 13h26l2 2v5l-2 2h-26ZM90 16v1.800h6V16Zm9 0v1.800h6V16Z') + p('M114 14.500h43V13h9v6.500h-9V18h-43Z') + p('M58 17.500h8l3 5-2 1.500-3-4h-6Z')];
+// 16 Glock: slab slide, square guard, stepped grip
+WEAPON_ICONS[W.GLOCK] = [68, 47, p('M7 5h2l1-1.500h4L15 5h44l1-1.500h3l.5 1.500H65v12.500H8L6.500 16ZM11 7.500v6h1.800v-6Zm3.600 0v6h1.800v-6Zm3.600 0v6H20v-6Zm19.300-.5v3H51V7Z') + p('M8 19h57v3.500H42V29l-2 2H29.500l-1.500 4 .5 1.500-2 2 .5 1.500L25 45.500q-8 1.500-16-.5L13 28Zm23.500 4-1 5H39v-5Z')];
+// 17 Galil: folding tube stock, upright sights, tall magazine
+WEAPON_ICONS[W.GALIL] = [146, 47, p('M2 11h5l1 2h27v4H15l12 5.500h8V26h-9L8 17.500V33H3Z') + p('M36.500 11 40 8h3V4.500h4V8h26l3 3V22H63l-1 6.500H50.500L49 22 46 35.500q-4 1.500-8.500 0L41 22h-4.500ZM52 23.500l1 3h7l.6-3Z') + p('M62 24h14q0 9 5 18l-10 3.500q-8-10-9-21.500Z') +
+  p('M77.500 13h26l2 2v7l-2 2h-26ZM82 15.500v6h1.800v-6Zm5.500 0v6h1.800v-6Zm5.500 0v6h1.800v-6Zm5.500 0v6h1.800v-6Z') + p('M77.500 7.500H108V2h4v6l2 5h17v-1h11v7h-11v-1h-24.500v-6H77.500Z')];
 
 export const GLYPHS = {
   health: [24, 24, p('M9 3h6v6h6v6h-6v6H9v-6H3V9h6Z')],

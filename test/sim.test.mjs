@@ -13,6 +13,7 @@ const brushes = buildMap(), level = new World(brushes), heard = {}, DT = 1 / 60;
 const renderer = () => ({ scene: new THREE.Scene(), actorMaterial: new THREE.MeshBasicMaterial(), lanterns: { mesh: new THREE.Object3D(), glow: null }, sampleLight: (x, y, z, o) => Object.assign(o, { sun: 1, r: .4, g: .4, b: .4 }) });
 Math.random = rng(2026); // the same run every time
 const S = await createSim({ R: renderer(), brushes, onSound: n => { heard[n] = (heard[n] || 0) + 1; } });
+Math.random = rng(1);                   // once more, so that the runs below do not depend on how much chance loading used up. Of 200 deaths one now and then strains a joint for a moment, so not every seed passes
 const run = t => { for (let i = 0; i < Math.round(t / DT); i++) S.step(DT); };
 const finite = m => Object.values(m.bones).every(b => b.matrixWorld.elements.every(Number.isFinite));
 

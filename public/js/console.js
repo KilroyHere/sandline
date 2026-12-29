@@ -1,10 +1,10 @@
 // The console: a line of text in, a command out. createCommands() is the logic alone (no page needed), createConsole() the panel.
 // Settings, chat and status work anywhere. Everything that bends the rules works only without other people: see Game.sandbox.
-import { WEAPONS } from './weapons.js';
+import { WEAPONS, W } from './weapons.js';
 import { ATT, DEF, CAP, packGear } from './rounds.js';
 import { MOVE } from './physics.js';
 
-const ITEMS = { ak47: 0, ak: 0, m4a1: 1, m4: 1, awp: 2, mp9: 3, deagle: 4, usp: 5, hegrenade: 7, he: 7, flashbang: 8, flash: 8, smokegrenade: 9, smoke: 9, vest: 10, vesthelm: 11, kit: 12, health: 13 };
+const ITEMS = { ak47: 0, ak: 0, m4a1: 1, m4: 1, awp: 2, mp9: 3, deagle: 4, usp: 5, nova: W.NOVA, ssg08: W.SCOUT, scout: W.SCOUT, glock: W.GLOCK, galilar: W.GALIL, galil: W.GALIL, hegrenade: 7, he: 7, flashbang: 8, flash: 8, smokegrenade: 9, smoke: 9, vest: 10, vesthelm: 11, kit: 12, health: 13 };
 const LEVELS = ['easy', 'normal', 'hard', 'expert'], MODES = ['Free for all', 'Team deathmatch', 'Elimination', 'Bomb defusal'];
 const COLOR_NAMES = { green: '#3dffb0', white: '#ffffff', yellow: '#ffe53d', cyan: '#4fd8ff', pink: '#ff5cc8', red: '#ff4b1e' };
 // Console name: the setting it stands for, and what it does. The type and limits come from the setting itself.
@@ -63,7 +63,7 @@ export function createCommands(api) {
   range('sv_gravity', 'gravity', 50, 4000, 'Gravity, normally 800', (c, v) => { MOVE.gravity = v; }, () => MOVE.gravity);
   range('host_timescale', 'speed', .1, 5, 'Slow motion or fast forward, normally 1');
   add('give', '<item>', Object.keys(ITEMS).filter((k, i, L) => ITEMS[k] !== ITEMS[L[i - 1]]).join(', '), a => {
-    const k = (a[0] || '').toLowerCase().replace(/^(weapon|item)_/, ''), w = Object.hasOwn(ITEMS, k) ? ITEMS[k] : -1; if (w < 0) return no(`Items: ${all.get('give').help}`); G().grant(w); say(`Here you go: ${w < 10 ? WEAPONS[w].name : k}`);
+    const k = (a[0] || '').toLowerCase().replace(/^(weapon|item)_/, ''), w = Object.hasOwn(ITEMS, k) ? ITEMS[k] : -1; if (w < 0) return no(`Items: ${all.get('give').help}`); G().grant(w); say(`Here you go: ${WEAPONS[w]?.name ?? k}`);
   }, 'cheatme');
   add('money', '[amount]', 'Set your money in bomb defusal', a => { const g = G(); if (g.match.mode !== 3) return no('Only bomb defusal has money'); const v = a[0] === undefined ? CAP : number(a[0]); if (!(v >= 0)) return no('How much?'); say(`You have $${g.bomb.rules.purse(g.me.id).money = Math.round(clamp(v, 0, CAP))}`); }, 'cheat');
   add('setpos', '<x> <y> <z>', 'Go to a place, as getpos prints it', a => { const v = a.slice(0, 3).map(number); if (v.length < 3 || !v.every(n => Math.abs(n) < 5000)) return no('setpos needs three numbers'); G().place(...v); }, 'cheatme');

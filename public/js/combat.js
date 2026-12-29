@@ -42,6 +42,22 @@ export function bullet(world, targets, self, w, ox, oy, oz, dx, dy, dz, canHit, 
   cb.leg(lx, ly, lz, sx, sy, sz, dx, dy, dz, legs);
 }
 
+// Where the pellets of one shell go: spread evenly over the cone, turned and shaken by a dice roll that comes from the shot itself, so
+// everybody who hears of the shot draws, and counts, the same ones. yaw and pitch must be what is sent: see shotAngle().
+export const shotAngle = v => Math.round(v * 1e4) / 1e4;
+const RAYS = new Float64Array(3 * 16);
+/** Fills and returns a shared array of directions, x y z for each pellet. */
+export function pellets(w, yaw, pitch) {
+  const d = WEAPONS[w], n = d.pellets, r = Math.tan(d.cone * Math.PI / 180), sy = Math.sin(yaw), cy = Math.cos(yaw), sp = Math.sin(pitch), cp = Math.cos(pitch);
+  let s = Math.imul(Math.round(yaw * 1e4), 0x9E3779B1) ^ Math.imul(Math.round(pitch * 1e4), 0x85EBCA77); const roll = () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  const turn = roll() * 6.2832;
+  for (let i = 0; i < n; i++) {
+    const a = turn + i * 2.39996 + (roll() - .5) * .9, q = r * Math.sqrt((i + roll()) / n), x = Math.cos(a) * q, y = Math.sin(a) * q; // right and up of the aim point
+    const dx = -sy * cp + cy * x + sy * sp * y, dy = sp + cp * y, dz = -cy * cp - sy * x + cy * sp * y, l = Math.hypot(dx, dy, dz); RAYS[i * 3] = dx / l; RAYS[i * 3 + 1] = dy / l; RAYS[i * 3 + 2] = dz / l;
+  }
+  return RAYS;
+}
+
 export function melee(world, targets, self, ox, oy, oz, yaw, pitch, heavy, canHit) {
   const reach = heavy ? 58 : 70, cp = Math.cos(pitch); let best = null, bt = reach;
   for (let i = -2; i <= 2; i++) {

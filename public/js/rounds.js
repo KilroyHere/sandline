@@ -1,5 +1,6 @@
 // Bomb defusal, the rules alone: sides, money, shop, the bomb and how a round ends. No drawing, no sound, no network.
 // The host runs tick(); everyone else holds a copy (pack / adopt), so any of them can carry on when the host leaves.
+import { W, PRIMARY, isPrimary, isPistol, isNade } from './weapons.js';
 export const T = { freeze: 12, live: 100, fuse: 40, plant: 3, defuse: 10, kit: 5, after: 5 }; // seconds
 export const HALF = 6, LIMIT = 7, START = 800, CAP = 16000;
 export const B = { none: 0, carried: 1, dropped: 2, planted: 3, defused: 4, exploded: 5 };
@@ -22,15 +23,16 @@ export const VEST = 10, HELMET = 11, KIT = 12;
 export const SHOP = [
   { id: 3, price: 1250 }, { id: 0, price: 2700, side: 1 }, { id: 1, price: 3100, side: 2 }, { id: 2, price: 4750 }, { id: 4, price: 700 },
   { id: VEST, price: 650, name: 'Vest' }, { id: HELMET, price: 1000, name: 'Vest and helmet' }, { id: 7, price: 300 }, { id: 8, price: 200 }, { id: 9, price: 300 }, { id: KIT, price: 400, side: 2, name: 'Defuse kit' },
+  { id: W.NOVA, price: 1050 }, { id: W.SCOUT, price: 1700 }, { id: W.GLOCK, price: 200, side: 1 }, { id: W.GALIL, price: 1800, side: 1 },
 ];
 const ITEM = new Map(SHOP.map(i => [i.id, i]));
-export const BOUNTY = [300, 300, 100, 600, 300, 300, 1500, 300]; // for a kill, by weapon
+export const BOUNTY = [300, 300, 100, 600, 300, 300, 1500, 300]; BOUNTY[W.NOVA] = 900; // for a kill, by weapon, 300 for the rest
 const WIN = { [WHY.kills]: 3250, [WHY.time]: 3250, [WHY.bomb]: 3500, [WHY.defuse]: 3500 }, LOSS = [1400, 1900, 2400, 2900, 3400];
 
 const num = v => (Number.isFinite(v) ? v : 0), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), idOf = v => (typeof v === 'string' ? v.slice(0, 24) : '');
-// What somebody owns, as one number: primary + 1, Deagle, helmet, kit, grenades (one bit each), armour.
-export const packGear = p => (p.primary + 1) | (p.secondary === 4 ? 8 : 0) | (p.helmet ? 16 : 0) | (p.kit ? 32 : 0) | p.nades << 6 | p.armor << 9;
-const unpackGear = (p, g) => { g = num(g) | 0; p.primary = Math.min(4, g & 7) - 1; p.secondary = g & 8 ? 4 : 5; p.helmet = !!(g & 16); p.kit = !!(g & 32); p.nades = g >> 6 & 7; p.armor = Math.min(100, g >> 9 & 127); return p; };
+// What somebody owns, as one number: place in PRIMARY + 1 (three bits, so seven at most), Deagle, helmet, kit, grenades (one bit each), armour, Glock.
+export const packGear = p => (PRIMARY.indexOf(p.primary) + 1) | (p.secondary === 4 ? 8 : p.secondary === W.GLOCK ? 65536 : 0) | (p.helmet ? 16 : 0) | (p.kit ? 32 : 0) | p.nades << 6 | p.armor << 9;
+const unpackGear = (p, g) => { g = num(g) | 0; p.primary = PRIMARY[(g & 7) - 1] ?? -1; p.secondary = g & 8 ? 4 : g & 65536 ? W.GLOCK : 5; p.helmet = !!(g & 16); p.kit = !!(g & 32); p.nades = g >> 6 & 7; p.armor = Math.min(100, g >> 9 & 127); return p; };
 const bare = p => { p.primary = -1; p.secondary = 5; p.helmet = p.kit = false; p.nades = 0; p.armor = 0; return p; };
 
 export class Rounds {
@@ -47,12 +49,12 @@ export class Rounds {
   // What this item costs `id` now, or a reason why not: 'side', 'have', 'money', 'item'.
   price(id, item, attacking) {
     const i = ITEM.get(item), p = this.purse(id); if (!i) return 'item'; if (i.side && (i.side === 1) !== !!attacking) return 'side';
-    if (item < 4 ? p.primary === item : item === 4 ? p.secondary === 4 : item > 6 && item < 10 ? p.nades >> item - 7 & 1 : item === KIT ? p.kit : item === VEST ? p.armor >= 100 : p.helmet && p.armor >= 100) return 'have';
+    if (isPrimary(item) ? p.primary === item : isPistol(item) ? p.secondary === item : isNade(item) ? p.nades >> item - 7 & 1 : item === KIT ? p.kit : item === VEST ? p.armor >= 100 : p.helmet && p.armor >= 100) return 'have';
     const cost = item === HELMET && p.armor >= 100 ? 350 : item === HELMET && p.helmet ? 650 : i.price; return cost > p.money ? 'money' : cost;
   }
   buy(id, item, attacking) {
     const c = this.price(id, item, attacking); if (typeof c === 'string') return c; const p = this.purse(id); p.money -= c;
-    if (item < 4) p.primary = item; else if (item === 4) p.secondary = 4; else if (item < 10) p.nades |= 1 << item - 7; else if (item === KIT) p.kit = true; else { p.armor = 100; if (item === HELMET) p.helmet = true; }
+    if (isPrimary(item)) p.primary = item; else if (isPistol(item)) p.secondary = item; else if (isNade(item)) p.nades |= 1 << item - 7; else if (item === KIT) p.kit = true; else { p.armor = 100; if (item === HELMET) p.helmet = true; }
     return '';
   }
   // Each death pays once, whatever arrives over the network.
@@ -135,11 +137,13 @@ export function shopping(p, { attacking, last, awp, roll, level = 1 }) {
   const list = [], rifle = attacking ? 0 : 1, cost = attacking ? 2700 : 3100, nades = level ? (roll < .5 ? [9, 8, 7] : [8, 7, 9]) : []; let m = p.money;
   const add = i => { const c = i === HELMET && p.armor >= 100 ? 350 : ITEM.get(i).price; if (c <= m) { list.push(i); m -= c; return true; } return false; };
   const armour = () => p.armor >= 60 && p.helmet || add(HELMET) || p.armor >= 60 || add(VEST), extras = keep => { if (!attacking && !p.kit && m - 400 >= keep && roll < .75) add(KIT); for (const n of nades) if (m - 300 >= keep && !(p.nades >> n - 7 & 1)) add(n); };
-  if (p.primary >= 0 && p.primary !== 3 || p.primary === 3 && m < cost + 1000) { armour(); extras(last ? 0 : 1500); return list; } // carried a gun over
+  const small = p.primary === 3 || p.primary === W.NOVA; // good for a round, no reason not to buy a rifle
+  if (p.primary >= 0 && !small || small && m < cost + 1000) { armour(); extras(last ? 0 : 1500); return list; } // carried a gun over
   if (awp && level && roll > .82 && m >= 5750) { add(2); armour(); extras(0); return list; }
   if (m >= cost + 650) { add(rifle); armour(); extras(0); return list; }
-  if (m <= START) { roll < .55 || level === 0 ? add(VEST) : roll < .75 && !attacking ? (add(KIT), add(8)) : add(4); return list; } // pistol round
-  if (last || m >= 2600 && roll < .45) { if (m >= 1900) { add(3); armour(); } else if (m >= 1350) { add(4); add(VEST); } else add(4) || add(VEST); extras(last ? 0 : 900); return list; } // force
+  if (m <= START) { roll < .55 || level === 0 ? add(VEST) : roll < .75 ? attacking ? (add(W.GLOCK), add(8), add(9)) : (add(KIT), add(8)) : add(4); return list; } // pistol round
+  if (attacking && m >= 2450 && (last || roll < .6)) { add(W.GALIL); armour(); extras(last ? 0 : 900); return list; } // the cheap rifle now beats the good one later
+  if (last || m >= 2600 && roll < .45) { if (m >= 2350 && level && roll > .3 && roll < .4) { add(W.SCOUT); armour(); } else if (m >= 1900) { add(roll < .2 ? W.NOVA : 3); armour(); } else if (m >= 1350) { add(4); add(VEST); } else add(4) || add(VEST); extras(last ? 0 : 900); return list; } // force
   if (m >= 2100 && roll > .7) add(4); // saving: at most a better pistol
   return list;
 }

@@ -6,7 +6,8 @@
 //
 // Poses are built in model space (root yaw removed) in p[] and q[], then written to the bones in world space.
 import * as THREE from '../vendor/three.module.min.js';
-import { gunGeometry, gunMerged, WEAPON_COUNT, FIRST_NADE } from './guns.js';
+import { gunGeometry, gunMerged } from './guns.js';
+import { W, WEAPONS, WEAPON_IDS, isGun, isNade } from '../weapons.js';
 import { handPose } from './hands.js';
 import { ANCHORS } from './viewmodel.js';
 import { RIG, TEAMS, LODS, soldierGeometry } from './soldier.js';
@@ -72,6 +73,7 @@ const RIFLE = { gun: [3.5, 2.0, -12.6], blade: -0.66, cheek: 0.13 };
 const PISTOL = { gun: [0.7, 3.2, -20.5], blade: -0.12, cheek: 0.03 }, THROWN = { gun: [8.6, -2.2, -13.5], blade: -0.3, cheek: 0, tilt: [0.1, 0.15, 0] };
 const STANCE = [RIFLE, RIFLE, { ...RIFLE, gun: [3.5, 2.2, -13.4] }, { ...RIFLE, gun: [3.2, 1.9, -13.2], blade: -0.5 }, PISTOL, PISTOL, { gun: [7.4, -5.5, -15.5], blade: -0.35, cheek: 0, tilt: [0.75, 0.3, 0.1] }, THROWN, THROWN, THROWN];
 const KICK = [1.3, 1.1, 2.8, 0.9, 1.6, 1.0, 0, 0, 0, 0];
+STANCE[W.NOVA] = STANCE[W.GALIL] = RIFLE; STANCE[W.SCOUT] = STANCE[2]; STANCE[W.GLOCK] = PISTOL; KICK[W.NOVA] = 2.6; KICK[W.SCOUT] = 2; KICK[W.GLOCK] = 1; KICK[W.GALIL] = 1.2;
 
 const holds = [];
 function weaponHold(w) {
@@ -79,14 +81,14 @@ function weaponHold(w) {
     const a = ANCHORS[w], s = STANCE[w];
     return {
       gun: V(...s.gun), tilt: Q().setFromEuler(new THREE.Euler(...(s.tilt || [0, 0, 0]))), blade: s.blade, cheek: s.cheek, geometry: gunMerged(w), muzzle: V(...gunGeometry(w).muzzle),
-      right: hold(a.grip, 1), left: a.rest ? hold(a.rest, 0) : null, mag: a.mag ? hold(a.mag, 0) : null, rack: a.rack ? hold(a.rack, 0) : null,
+      right: hold(a.grip, 1), left: a.rest ? hold(a.rest, 0) : null, mag: a.mag ? hold(a.mag, 0) : null, rack: a.rack ? hold(a.rack, 0) : null, shells: WEAPONS[w].shells?.[1] || 0,
     };
   })();
 }
 /** Builds geometry ahead of time so nobody hitches mid-match. */
 export function prebuildPlayers(teams = Array.from({ length: TEAMS }, (_, i) => i)) {
   for (const t of teams) for (let l = 0; l < LODS; l++) soldierGeometry(t, l);
-  for (let w = 0; w < WEAPON_COUNT; w++) weaponHold(w);
+  for (const w of WEAPON_IDS) weaponHold(w);
   fingers('slack', 0); fingers('slack', 1);
 }
 
@@ -140,7 +142,7 @@ export class PlayerModel {
   fire() {
     this.kick.kick(KICK[this.weapon]); this.quiet = 0; this.effort = Math.min(1, this.effort + 0.02); // a fight takes it out of you too
     this.rise.kick(KICK[this.weapon] * 0.03);
-    if (this.weapon >= 6) this.strike = 1;
+    if (!isGun(this.weapon)) this.strike = 1;
   }
 
   /** Flinch of the struck region. part: 0 head, 1 chest, 2 stomach, 3 legs; dx, dz: world direction of the shot. */
@@ -412,7 +414,7 @@ export class PlayerModel {
     const back = this.kick.step(dt), rise = this.rise.step(dt), dip = smooth(this.swap), hit = this.strike > 0 ? Math.sin((1 - this.strike) * PI) : 0, step = this.phase * 2 * PI + PI, run = this.gait;
     line.copy(SHOULDERS).applyQuaternion(this.chestR).add(p[CHEST]); // moves with the chest but aims on its own
     line.y += this.breath * 0.14;
-    const nade = this.weapon >= FIRST_NADE;
+    const nade = isNade(this.weapon);
     euler(aimQ, pitch + rise + this.reload * 0.2 - dip * 0.5 + Math.cos(step * 2) * 0.012 * run + this.breath * (0.004 + this.effort * 0.004) - this.rest * (this.hurt * 0.2 + this.effort * 0.07) * (1 - this.reload), Math.sin(step) * 0.028 * run + Math.sin(this.clock * 0.9) * 0.004 + this.reload * 0.14 + this.flinchTwist.x * 0.5 + this.headYaw * -0.15, this.reload * -0.16 + this.leanZ.x * 0.5);
     gunP.copy(grip.gun); gunP.z += back; gunP.y -= dip * 2 + this.rest * (this.hurt * 1.6 + this.effort * 0.5) + this.reload * 1.2 + this.duck * 0.4;
     if (hit) { if (nade) { gunP.y += hit * 9; gunP.z += Math.sin((1 - this.strike) * PI * 2) * 9; } else { gunP.x -= hit * 6; gunP.y += hit * 3; gunP.z -= hit * 7; } }
@@ -430,7 +432,9 @@ export class PlayerModel {
   supportHand(out) {
     const { grip, gunP, gunQ, chestR, p } = this, t = this.reloadClock;
     let a = grip.left, b = grip.left, k = 0, pouch = 0;
-    if (t > 0 && grip.mag) {
+    if (t > 0 && grip.shells) { // one after the other from the pouch into the port
+      if (t < 0.25) { b = grip.mag; k = smooth(t / 0.25); } else { a = b = grip.mag; pouch = 0.5 - 0.5 * Math.cos((t - 0.45) / grip.shells * 2 * PI); }
+    } else if (t > 0 && grip.mag) {
       if (t < 0.22) { b = grip.mag; k = smooth(t / 0.22); } else if (t < 0.95) { a = b = grip.mag; pouch = smooth(clamp((t - 0.24) / 0.3, 0, 1)) - smooth(clamp((t - 0.62) / 0.3, 0, 1)); }
       else if (t < 1.3) { a = grip.mag; b = grip.rack || grip.left; k = smooth(clamp((t - 1.02) / 0.22, 0, 1)); } else if (t < 1.65) { a = grip.rack || grip.left; k = smooth((t - 1.3) / 0.35); }
     }

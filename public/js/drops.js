@@ -1,15 +1,15 @@
 // Guns on the floor: dropped with X, left behind by the dead, picked up by walking over them or swapped with E.
 // The owner of a player says "this fell", the host keeps the list and decides who gets what, everybody draws it.
 // Where a gun ends up is worked out once, from the map alone; the rigid bodies in sim.js have no say in it.
-import { WEAPONS } from './weapons.js';
+import { WEAPONS, W, isGun, isPrimary, slotOf } from './weapons.js';
 import { packGear } from './rounds.js';
 import { gunMerged } from './models.js';
 import * as THREE from './vendor/three.module.min.js';
 
 export const MAX = 10, REACH = 72; // guns on the floor at once; how far you can bend down for one
 const REACH_Y = 60, STEP_ON = 44, STAY = 20, FLIGHT = .38, THROW = 110, LAG = 60; // STAY: seconds, where people respawn. LAG: what a moving player may have covered since they asked
-const RANK = [4, 4, 5, 2]; // what a bot would rather have
-const fin = (v, a, b) => Math.max(a, Math.min(b, Number.isFinite(v) ? v : 0)), slotOf = w => (w < 4 ? 0 : 1), off = (e, d) => Math.hypot(e.x - d.x, e.z - d.z);
+const RANK = [4, 4, 5, 2]; RANK[W.NOVA] = 2; RANK[W.SCOUT] = 3; RANK[W.GALIL] = 3; // what a bot would rather have
+const fin = (v, a, b) => Math.max(a, Math.min(b, Number.isFinite(v) ? v : 0)), off = (e, d) => Math.hypot(e.x - d.x, e.z - d.z);
 
 export class Drops {
   constructor(g) { this.g = g; this.list = []; this.meshes = []; this.last = 0; this.askAt = 0; this.near = null; }
@@ -35,7 +35,7 @@ export class Drops {
 
   // ---------- host ----------
   put(e, w, mag, res, x, y, z, yaw) {
-    if (!(Number.isInteger(w) && w >= 0 && w < 6)) return; const d = WEAPONS[w], g = this.g;
+    if (!(Number.isInteger(w) && isGun(w))) return; const d = WEAPONS[w], g = this.g;
     if (g.match.mode === 3) { // a gun is worth money: only what the host knows they had can fall
       const p = g.bomb.rules.purse(e.id); if (e.swap === w) e.swap = -1; else if (p.primary === w) p.primary = -1; else if (p.secondary !== w) return; else p.secondary = 5; if (e.owned) e.gear = packGear(p);
     }
@@ -44,13 +44,13 @@ export class Drops {
   grant(e, id) {
     const i = this.list.findIndex(d => d.id === id), d = this.list[i], g = this.g, s = !e.owned && e.buf?.[e.buf.length - 1], x = s ? s[1] : e.x, y = s ? s[2] : e.y, z = s ? s[3] : e.z; // others by their latest message, not by where they are drawn
     if (!d || !e.alive || Math.hypot(x - d.x, z - d.z) > REACH + (s ? LAG : 0) || Math.abs(y - d.y) > REACH_Y) return; this.list.splice(i, 1);
-    if (g.match.mode === 3) { const p = g.bomb.rules.purse(e.id); if (d.w < 4) { e.swap = p.primary; p.primary = d.w; } else { e.swap = p.secondary; p.secondary = d.w; } if (e.owned) e.gear = packGear(p); }
+    if (g.match.mode === 3) { const p = g.bomb.rules.purse(e.id); if (isPrimary(d.w)) { e.swap = p.primary; p.primary = d.w; } else { e.swap = p.secondary; p.secondary = d.w; } if (e.owned) e.gear = packGear(p); }
     if (e.owned) this.got(e, d.w, d.mag, d.res); else g.tellGot(e, d);
   }
   // A bot without a real gun goes for one it can see nearby, as a place to be (see BotBrain.takeJob).
   fetch(e) {
     const s = e.gun.slots[0], have = s < 0 ? 0 : RANK[s]; if (have > 2 || !this.list.length || e.use) return null; let best = null, far = 520;
-    for (const d of this.list) { if (d.w > 3 || RANK[d.w] <= have || Math.abs(e.y - d.y) > REACH_Y) continue; const l = off(e, d); if (l < REACH) { this.grant(e, d.id); return null; } if (l < far && this.g.world.clear(e.x, e.y + 60, e.z, d.x, d.y + 12, d.z)) { far = l; best = d; } }
+    for (const d of this.list) { if (!isPrimary(d.w) || RANK[d.w] <= have || Math.abs(e.y - d.y) > REACH_Y) continue; const l = off(e, d); if (l < REACH) { this.grant(e, d.id); return null; } if (l < far && this.g.world.clear(e.x, e.y + 60, e.z, d.x, d.y + 12, d.z)) { far = l; best = d; } }
     if (!best) return null; const j = e.fetching ??= { key: 0, on: true, act: '', x: 0, y: 0, z: 0, fx: NaN, fz: NaN, urgent: false, force: false, long: false, leash: 900, anchor: false }; j.key = -2 - best.id; j.x = best.x; j.y = best.y; j.z = best.z; return j;
   }
 
@@ -60,14 +60,14 @@ export class Drops {
     this.near = null; if (!me.alive || !this.list.length) return; const cp = Math.cos(me.pitch), lx = -Math.sin(me.yaw) * cp, ly = Math.sin(me.pitch), lz = -Math.cos(me.yaw) * cp; let score = 1e9;
     for (const d of this.list) {
       const l = off(me, d); if (l > REACH || Math.abs(me.y - d.y) > REACH_Y) continue; const dx = d.x - me.x, dy = d.y - me.y - me.eye, dz = d.z - me.z, s = l - 220 * (dx * lx + dy * ly + dz * lz) / (Math.hypot(dx, dy, dz) || 1);
-      if (l < STEP_ON && d.w < 4 && me.gun.slots[0] < 0 && !(d.by === me.id && g.time - d.at < 1.2)) this.ask(me, d); if (s < score && g.world.clear(me.x, me.y + me.eye, me.z, d.x, d.y + 6, d.z)) { score = s; this.near = d; }
+      if (l < STEP_ON && isPrimary(d.w) && me.gun.slots[0] < 0 && !(d.by === me.id && g.time - d.at < 1.2)) this.ask(me, d); if (s < score && g.world.clear(me.x, me.y + me.eye, me.z, d.x, d.y + 6, d.z)) { score = s; this.near = d; }
     }
   }
   pack() { return this.list.map(d => [d.id, d.w, d.mag, d.res, d.x, d.y, d.z, d.yaw, d.by]); }
   adopt(rows) {
     if (!Array.isArray(rows)) return; const now = this.g.time, old = this.list; this.list = [];
     for (const r of rows.slice(0, MAX)) {
-      if (!Array.isArray(r) || !Number.isInteger(r[0]) || !Number.isInteger(r[1]) || r[1] < 0 || r[1] > 5) continue; this.last = Math.max(this.last, r[0]);
+      if (!Array.isArray(r) || !Number.isInteger(r[0]) || !Number.isInteger(r[1]) || !isGun(r[1])) continue; this.last = Math.max(this.last, r[0]);
       this.list.push(old.find(d => d.id === r[0]) || { id: r[0], w: r[1], mag: fin(r[2], 0, 99), res: fin(r[3], 0, 200), x: fin(r[4], -2000, 2000), y: fin(r[5], -50, 1000), z: fin(r[6], -2000, 2000), yaw: fin(r[7], -360, 360), by: String(r[8]).slice(0, 24), at: now });
     }
   }
