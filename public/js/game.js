@@ -77,12 +77,12 @@ export class Game {
   }
   restart() {
     for (const c of this.corpses) this.retire(c.model); this.corpses.length = this.nades.length = this.smokes.length = 0; this.R.fx.smokeClear?.();
-    this.newMatch(); for (const e of [...this.list]) if (e.owned) this.spawn(e); this.view.setVisible(true); this.balance(); this.sim?.reset();
+    this.newMatch(); this.even(true); for (const e of [...this.list]) if (e.owned) this.spawn(e); this.view.setVisible(true); this.balance(); this.sim?.reset();
   }
 
   // ---------- session ----------
   async start({ net, code, name, gameMode, bots, difficulty, loadout, watch = false }) {
-    this.stop(); this.active = true; this.watching = watch; this.net = net; this.idleAt = 0; this.offline = !net; this.time = 0; this.acc = 0; this.seq = 0; this.events = [];
+    this.stop(); this.active = true; this.watching = watch; this.net = net; this.idleAt = 0; this.offline = !net; this.time = this.evenAt = this.unevenAt = this.loneAt = 0; this.acc = 0; this.seq = 0; this.events = [];
     this.opts = { mode: gameMode === 'bomb' ? 3 : gameMode === 'elim' ? 2 : gameMode === 'tdm' ? 1 : 0, bots: clamp(bots | 0, 0, 9), diff: clamp(difficulty | 0, 0, 3) };
     const me = this.me = this.add(new Entity(net ? '' : 'me', text(name, 16) || 'Player', 'me'));
     me.body = newBody(); me.prev = { x: 0, y: 0, z: 0, eye: 64 }; me.loadout = loadout;
@@ -127,6 +127,7 @@ export class Game {
     if (!this.active || !this.net || !this.match) return; this.rekey(); const now = performance.now();
     for (const [id, p] of [...this.peers]) if (now - p.at > 15000) this.dropPeer(id);
     this.elect(); if (this.host) { this.balance(); this.even(); }
+    if (this.match.mode >= 2 && this.list.length < 2 && !this.watching && this.time > (this.loneAt || 0)) { this.loneAt = this.time + 20; this.ui.banner('Waiting for an opponent', 'The round starts when somebody joins', 4000); }
   }
   dropPeer(id) {
     const p = this.peers.get(id); this.peers.delete(id); const e = this.ents.get(id); if (e && e.kind === 'remote') this.remove(e);
@@ -191,12 +192,12 @@ export class Game {
     }
   }
   // People come and go, so sides drift apart. An empty side is filled at once, otherwise only between rounds (or, in deathmatch, with
-  // someone who is dead anyway). Bots move before people, and the last to arrive before the others.
+  // someone who is dead anyway, or with anybody once it has lasted). Bots move before people, and the last to arrive before the others.
   even(pause = false) {
     const m = this.match; if (!this.host || !m?.mode || m.phase || this.time < (this.evenAt || 0)) return;
     for (let k = 0; k < 9; k++) {
-      let a = 0, b = 0; for (const e of this.list) e.team === 1 ? a++ : b++; if (Math.abs(a - b) < 2) return;
-      const big = a > b ? 1 : 2, now = pause || !a || !b; let best = null, score = -1;
+      let a = 0, b = 0; for (const e of this.list) e.team === 1 ? a++ : b++; if (Math.abs(a - b) < 2) { this.unevenAt = 0; return; }
+      const big = a > b ? 1 : 2, now = pause || !a || !b || m.mode === 1 && this.time - (this.unevenAt ||= this.time) > 12; let best = null, score = -1;
       for (const e of this.list) {
         if (e.team !== big || !now && (m.mode > 1 || e.alive)) continue; const age = e === this.me ? this.join : this.peers.get(e.id)?.join || 0;
         const s = (e.kind === 'bot' ? 4 : 0) + (e.alive ? 0 : 1) + (this.bomb.rules.bomb.carrier === e.id ? 0 : 2) + age / 1e14; if (s > score) { score = s; best = e; }
