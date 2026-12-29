@@ -1,7 +1,7 @@
 // Bomb defusal: the rules alone, then whole matches, then several clients over a lossy network.
 import test from 'node:test'; import assert from 'node:assert/strict';
 globalThis.document ??= { hidden: false }; const { Game } = await import('../public/js/game.js');
-const { Rounds, B, T, WHY, SITES, START, CAP, HALF, VEST, HELMET, KIT, ATT, DEF, bombDamage, packGear, shopping, siteAt } = await import('../public/js/rounds.js');
+const { Rounds, B, T, WHY, SITES, START, CAP, HALF, VEST, HELMET, KIT, ATT, DEF, bombDamage, packGear, shopping, siteAt, SHOP, BOUNTY } = await import('../public/js/rounds.js'); const { WEAPONS, W, GUN_IDS, isPrimary, isPistol } = await import('../public/js/weapons.js');
 const { World } = await import('../public/js/physics.js'); const { buildMap } = await import('../public/js/map.js'); const THREE = await import('../public/js/vendor/three.module.min.js');
 const DT = 1 / 128, A = SITES[0], man = (id, team, x = 0, z = 0) => ({ id, team, alive: true, x, y: 0, z, ground: true, use: false });
 // Two against two, bomb with a1, everybody on site A.
@@ -60,7 +60,16 @@ test('gear: the living keep what is left, the dead start bare, half time starts 
 test('a copy of the rules survives the wire, garbage does not break it', () => {
   const s = plant(setup()); s.R.purse('a1').primary = 2; s.R.purse('d1').armor = 77; s.d1.use = true; run(s.R, s.L, 4, 30); const c = new Rounds(); c.adopt(...JSON.parse(JSON.stringify([s.R.pack(), s.R.packPurses(s.L)])));
   for (const e of s.L) assert.deepEqual([c.purse(e.id).money, packGear(c.purse(e.id))], [s.R.purse(e.id).money, packGear(s.R.purse(e.id))]); assert.ok(Math.abs(c.bomb.progress - 4) < .05); assert.equal(run(c, s.L, 6.1, 26), DEF, 'the next host finishes the defuse');
-  for (const bad of [null, 5, [], [1e99, NaN, 'x', {}, [], 7, 'q'], [[], ['x'], [5, 5, 5], ['a', 'b', 'c'], ['__proto__', 1e99, -1], null]]) { assert.doesNotThrow(() => c.adopt(bad, bad)); const b = c.bomb; assert.ok([b.x, b.y, b.z, b.progress].every(Number.isFinite) && b.state >= 0 && b.state <= 5 && typeof b.carrier === 'string'); for (const p of c.purses.values()) assert.ok(p.money >= 0 && p.money <= CAP && p.primary >= -1 && p.primary < 4 && p.armor <= 100); }
+  for (const bad of [null, 5, [], [1e99, NaN, 'x', {}, [], 7, 'q'], [[], ['x'], [5, 5, 5], ['a', 'b', 'c'], ['__proto__', 1e99, -1], null]]) { assert.doesNotThrow(() => c.adopt(bad, bad)); const b = c.bomb; assert.ok([b.x, b.y, b.z, b.progress].every(Number.isFinite) && b.state >= 0 && b.state <= 5 && typeof b.carrier === 'string'); for (const p of c.purses.values()) assert.ok(p.money >= 0 && p.money <= CAP && (p.primary === -1 || isPrimary(p.primary)) && isPistol(p.secondary) && p.armor <= 100); }
+});
+test('every gun has a price, survives the wire and pays for a kill; the cheap attacker guns are for attackers', () => {
+  for (const w of GUN_IDS.filter(w => w !== 5)) {
+    const side = SHOP.find(s => s.id === w)?.side, R = new Rounds(), p = R.purse('a'); assert.ok(SHOP.find(s => s.id === w).price > 0, WEAPONS[w].name); p.money = CAP; p.armor = 100; p.helmet = p.kit = true; p.nades = 7;
+    if (side) assert.equal(R.buy('a', w, side !== 1), 'side'); assert.equal(R.buy('a', w, side !== 2), ''); assert.equal(R.buy('a', w, side !== 2), 'have');
+    const C = new Rounds(); C.adopt(...JSON.parse(JSON.stringify([R.pack(), R.packPurses([{ id: 'a' }])]))); const q = C.purse('a'); for (const k of ['primary', 'secondary', 'armor', 'helmet', 'kit', 'nades']) assert.equal(q[k], p[k], WEAPONS[w].name + ' ' + k); assert.equal(q[isPrimary(w) ? 'primary' : 'secondary'], w);
+  }
+  assert.equal(BOUNTY[W.NOVA], 900); const got = new Set(); for (const attacking of [true, false]) for (let m = 800; m < 6000; m += 150) for (let roll = 0; roll < 1; roll += .05) { const p = new Rounds().purse('b'); p.money = m; for (const i of shopping(p, { attacking, last: false, awp: true, roll, level: 1 })) got.add(i); }
+  for (const w of GUN_IDS) if (w !== 5) assert.ok(got.has(w), 'bots never buy the ' + WEAPONS[w].name);
 });
 test('bots shop within their means and for their side', () => {
   for (const attacking of [true, false]) for (let m = 0; m <= CAP; m += 450) for (const roll of [.1, .4, .6, .9]) for (const last of [true, false]) { const R = new Rounds(), p = R.purse('b'); p.money = m; for (const i of shopping(p, { attacking, last, awp: true, roll, level: 1 })) assert.equal(R.buy('b', i, attacking), '', `${i} for ${m}`); if (m >= 6000) assert.ok(p.primary >= 0 && p.armor === 100, 'rich and unarmed'); }

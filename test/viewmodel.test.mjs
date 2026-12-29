@@ -40,7 +40,7 @@ test('at rest guns stay clear of the crosshair', () => {
 
 test('the action cycles on every shot and comes home', () => {
   const vm = make();
-  for (const w of [0, 1, 3, 4, 5]) {
+  for (const w of [0, 1, 3, 4, 5, W.GLOCK, W.GALIL]) {
     vm.equip(w); run(vm, 2); assert.equal(vm.bolt.position.z, 0);
     for (let shot = 0; shot < 3; shot++) { vm.fire(); let far = 0; for (let i = 0; i < 20; i++) { vm.update(1 / 240, still); far = Math.max(far, vm.bolt.position.z); } assert.ok(far > gunGeometry(w).travel * 0.8, `weapon ${w} shot ${shot}`); assert.equal(vm.bolt.position.z, 0); }
   }
@@ -48,7 +48,7 @@ test('the action cycles on every shot and comes home', () => {
 
 test('an empty magazine locks the action open until the reload drops it', () => {
   const vm = make(), empty = { ...still, ammo: 0 };
-  for (const [w, locks] of [[0, false], [1, true], [4, true], [5, true]]) {
+  for (const [w, locks] of [[0, false], [1, true], [4, true], [5, true], [W.GLOCK, true], [W.GALIL, false]]) {
     vm.equip(w); run(vm, 2, empty); assert.equal(vm.bolt.position.z > 1, locks, `weapon ${w}`);
     if (!locks) continue;
     vm.reload(2); run(vm, 1, empty); assert.ok(vm.bolt.position.z > 1); run(vm, 0.8, empty); assert.ok(vm.bolt.position.z < 0.05, `weapon ${w} closes`);
@@ -57,8 +57,8 @@ test('an empty magazine locks the action open until the reload drops it', () => 
 
 test('the magazine leaves with the reload, returns, and the hand keeps hold of it', () => {
   const vm = make(), grip = new THREE.Vector3(), start = new THREE.Vector3();
-  for (let w = 0; w < 6; w++) {
-    vm.equip(w); run(vm, 2); vm.reload(2);
+  for (const w of GUN_IDS) {
+    if (WEAPONS[w].shells) continue; vm.equip(w); run(vm, 2); vm.reload(2);
     let low = 0, slip = 0; const held = [];
     for (let i = 0; i < 480; i++) {
       vm.update(1 / 240, still); low = Math.min(low, vm.mag.position.y); vm.mag.updateMatrix();
@@ -81,9 +81,9 @@ test('the gun settles after recoil and turning, whatever the frame rate', () => 
 });
 
 test('through every reload the wrists bend like wrists, and nothing jumps', () => {
-  const vm = make(), palm = new THREE.Quaternion(), was = [new THREE.Quaternion(), new THREE.Quaternion()], out = new THREE.Vector3(), arm = new THREE.Vector3(), secs = [2.4, 2.8, 3.4, 2, 2.1, 2];
-  for (let w = 0; w < 6; w++) {
-    vm.equip(w); run(vm, 2); vm.reload(secs[w]);
+  const vm = make(), palm = new THREE.Quaternion(), was = [new THREE.Quaternion(), new THREE.Quaternion()], out = new THREE.Vector3(), arm = new THREE.Vector3(), secs = [2.4, 2.8, 3.4, 2, 2.1, 2]; const loads = GUN_IDS.map(w => [w, secs[w] ?? WEAPONS[w].reload, 0]).filter(l => l[0] !== W.NOVA); for (const n of [1, 3, 8]) loads.push([W.NOVA, 1 + n * .5, n]);
+  for (const [w, sec, shells] of loads) {
+    secs[w] = sec; vm.equip(w); run(vm, 2); vm.reload(sec, shells);
     for (let i = 0; i < secs[w] * 120; i++) {
       vm.update(1 / 120, still);
       [[vm.handL, vm.armL], [vm.handR, vm.armR]].forEach(([hand, sleeve], k) => {
@@ -93,5 +93,26 @@ test('through every reload the wrists bend like wrists, and nothing jumps', () =
         for (const name of ['position', 'normal']) assert.ok(Number.isFinite(hand.geometry.attributes[name].array[0]), at);
       });
     }
+  }
+});
+
+test('guns worked by hand: the action stays shut in the recoil, opens afterwards and is home before the next shot', () => {
+  const vm = make();
+  for (const w of [2, W.NOVA, W.SCOUT]) {
+    vm.equip(w); run(vm, 2); vm.fire(); run(vm, 0.1); assert.equal(vm.bolt.position.z, 0); let far = 0, slip = 0; const at = vm.left.pos.z;
+    for (let t = 0.1; t < 60 / WEAPONS[w].rpm; t += 1 / 240) { vm.update(1 / 240, still); far = Math.max(far, vm.bolt.position.z); if (w === W.NOVA) slip = Math.max(slip, Math.abs(vm.left.pos.z - at - vm.bolt.position.z)); }
+    assert.ok(far > gunGeometry(w).travel * 0.95, `weapon ${w} opens`); assert.ok(vm.bolt.position.z < 0.05, `weapon ${w} is shut again`); assert.ok(slip < 0.35, `the hand stays on the pump: ${slip}`);
+  }
+});
+
+test('the shotgun takes its shells one by one, in step with the count', () => {
+  const vm = make(), [first, each, last] = WEAPONS[W.NOVA].shells;
+  for (const n of [1, 4, 8]) {
+    vm.equip(W.NOVA); run(vm, 2); vm.reload(first + n * each + last, n); let trips = 0, out = false, racked = 0;
+    for (let t = 0; t < first + n * each + last - 0.01; t += 1 / 240) {
+      vm.update(1 / 240, still); const far = vm.mag.position.y < -6; if (far && !out) trips++; out = far; racked = Math.max(racked, vm.bolt.position.z);
+      if (t > first) { const u = (t - first) % each; if (t < first + n * each && u > each * 0.95 && u < each * 0.98) assert.ok(vm.mag.position.length() < 0.05, `shell ${trips} of ${n} is in when it counts`); }
+    }
+    assert.equal(trips, n); assert.equal(racked > 1, n === 8, 'only an empty gun is pumped'); run(vm, 1); assert.ok(vm.bolt.position.z === 0 && vm.mag.position.length() === 0);
   }
 });
