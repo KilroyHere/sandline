@@ -1,7 +1,7 @@
 // Bomb defusal inside a running match: joins the rules (rounds.js) and the bots' plan (squad.js) to Game.
 // The host decides everything here; clients only say "I hold the use key" (a flag) and "I want this" (an event).
 import { TICK } from './physics.js';
-import { Rounds, B, T, WHY, HALF, LIMIT, LAST, BLAST, SITES, START, ATT, SIDE, bombDamage, packGear, shopping } from './rounds.js';
+import { Rounds, B, T, WHY, HALF, LIMIT, LAST, BLAST, START, ATT, SIDE, bombDamage, packGear, shopping } from './rounds.js';
 import { Squad } from './squad.js';
 import { BombView } from './bombview.js';
 import * as THREE from './vendor/three.module.min.js';
@@ -10,9 +10,9 @@ const v3 = new THREE.Vector3(), WHYTEXT = { [WHY.time]: 'Time ran out', [WHY.bom
 
 export class BombMode {
   constructor(g) {
-    this.g = g; this.rules = new Rounds(); this.squad = new Squad(g.nav); this.view = null; this.list = []; this.shown = -1; this.beepAt = 0; this.beepOn = 0;
+    this.g = g; const S = this.sites = g.world.map.sites; this.rules = new Rounds(S); this.squad = new Squad(g.nav, g.world.map); this.view = null; this.list = []; this.shown = -1; this.beepAt = 0; this.beepOn = 0;
     this.rest = (x, y, z) => this.land(x, y, z); this.clear = (e, b) => g.world.clear(e.x, e.y + 44, e.z, b.x, b.y + 10, b.z);
-    this.marks = Array.from({ length: 3 }, (_, i) => ({ label: i < 2 ? SITES[i].name : '', x: 0, y: 0, visible: 0, hot: false, wx: i < 2 ? SITES[i].x : 0, wy: 60, wz: i < 2 ? SITES[i].z : 0 }));
+    this.marks = Array.from({ length: 3 }, (_, i) => ({ label: i < 2 ? S[i].name : '', x: 0, y: 0, visible: 0, hot: false, wx: i < 2 ? S[i].x : 0, wy: 60 + (S[i]?.y || 0), wz: i < 2 ? S[i].z : 0 }));
     this.spots = this.marks.map(() => ({ x: 0, z: 0, label: '', on: false })); this.role = 0;
   }
   get on() { return this.g.match?.mode === 3; }
@@ -20,6 +20,7 @@ export class BombMode {
 
   // ---------- life of a match ----------
   fresh() { this.rules.reset(); this.squad.reset(); this.shown = B.none; }
+  dispose() { this.view?.dispose(); this.view = null; } // the map is about to go
   stop() { this.rules.reset(); this.shown = -1; this.view?.hide(); }
   // Hand somebody what they own. Called on every spawn, and when a purchase arrives.
   outfit(e, spawned) {
@@ -98,7 +99,7 @@ export class BombMode {
   // The same on every screen, whoever decided it.
   changed(was) {
     const g = this.g, b = this.rules.bomb; this.shown = b.state; this.beepAt = 0;
-    if (b.state === B.planted) { g.ui.banner('Bomb planted', `Site ${SITES[b.site]?.name ?? ''}`, 2600); g.A.play('round_start'); }
+    if (b.state === B.planted) { g.ui.banner('Bomb planted', `Site ${this.sites[b.site]?.name ?? ''}`, 2600); g.A.play('round_start'); }
     else if (b.state === B.defused) g.A.play('bolt', { x: b.x, y: b.y + 8, z: b.z }); else if (b.state === B.exploded) this.blow();
     else if (b.state === B.carried && was === B.dropped && b.carrier === g.me.id) g.ui.banner('You have the bomb', 'Plant it at A or B', 2200);
   }
@@ -124,7 +125,7 @@ export class BombMode {
   // What this player is there for right now.
   duty(e) {
     const b = this.rules.bomb, a = this.attacking(e); if (this.g.match.rs === 2 || this.g.match.phase) return '';
-    if (b.state === B.planted) return a ? 'Guard the bomb until it goes off' : `Defuse the bomb at ${SITES[b.site]?.name ?? 'the site'}`;
+    if (b.state === B.planted) return a ? 'Guard the bomb until it goes off' : `Defuse the bomb at ${this.sites[b.site]?.name ?? 'the site'}`;
     if (!a) return 'Stop them planting at A or B'; return b.state === B.dropped ? 'Pick up the bomb' : b.carrier === e.id ? 'Plant the bomb at A or B' : 'Protect the bomb carrier';
   }
   hud(h, cam, w, ht) {
@@ -143,7 +144,7 @@ export class BombMode {
     h.marks = this.marks; return h;
   }
   draw() {
-    const g = this.g; if (!this.on) { this.view?.hide(); return; } this.view ??= new BombView(g.R); const b = this.rules.bomb, c = b.state === B.carried ? g.ents.get(b.carrier) : null;
+    const g = this.g; if (!this.on) { this.view?.hide(); return; } this.view ??= new BombView(g.R, this.sites); const b = this.rules.bomb, c = b.state === B.carried ? g.ents.get(b.carrier) : null;
     this.view.draw(b, c, c === g.me || c === g.spec, g.time < this.beepOn, g.time);
   }
 }

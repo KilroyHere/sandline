@@ -8,10 +8,8 @@ export const WHY = { kills: 1, time: 2, bomb: 3, defuse: 4 };
 export const REACH = 64, REACH_Y = 72, GRAB = 52, STILL = 40; // how near to defuse and pick up, and how far a planter may drift
 export const BLAST = 1100; // radius of the bomb, far beyond its site
 
-// Where the bomb can go. Both sites lie on the defenders' half: two or three ways in, cover inside, and a yard that joins them.
-export const SITES = [{ name: 'A', x0: 700, z0: -1040, x1: 1030, z1: -725 }, { name: 'B', x0: 690, z0: 655, x1: 1030, z1: 965 }];
-for (const s of SITES) { s.x = (s.x0 + s.x1) / 2; s.z = (s.z0 + s.z1) / 2; }
-export const siteAt = (x, y, z) => { if (y > -20 && y < 24) for (let i = 0; i < SITES.length; i++) { const s = SITES[i]; if (x > s.x0 && x < s.x1 && z > s.z0 && z < s.z1) return i; } return -1; };
+// Which of the map's bomb sites this is, or -1. A site: { name, x0, z0, x1, z1, y (height of its floor, 0 if left out) }
+export const siteAt = (sites, x, y, z) => { for (let i = 0; i < sites.length; i++) { const s = sites[i], h = y - (s.y || 0); if (h > -20 && h < 24 && x > s.x0 && x < s.x1 && z > s.z0 && z < s.z1) return i; } return -1; };
 
 // The colour is the job: blue defends and starts in the east, orange attacks from the west. After round six everybody changes
 // team, and the score goes with the people.
@@ -36,7 +34,7 @@ const unpackGear = (p, g) => { g = num(g) | 0; p.primary = PRIMARY[(g & 7) - 1] 
 const bare = p => { p.primary = -1; p.secondary = 5; p.helmet = p.kit = false; p.nades = 0; p.armor = 0; return p; };
 
 export class Rounds {
-  constructor() { this.purses = new Map(); this.bomb = { state: B.none, x: 0, y: 0, z: 0, carrier: '', actor: '', progress: 0, site: -1 }; this.loss = [0, 1, 1]; this.why = 0; this.planter = ''; }
+  constructor(sites) { this.sites = sites; this.purses = new Map(); this.bomb = { state: B.none, x: 0, y: 0, z: 0, carrier: '', actor: '', progress: 0, site: -1 }; this.loss = [0, 1, 1]; this.why = 0; this.planter = ''; }
 
   // ---------- money ----------
   purse(id) { let p = this.purses.get(id); if (!p) this.purses.set(id, p = bare({ money: START, dead: -1 })); return p; }
@@ -77,7 +75,7 @@ export class Rounds {
   }
 
   // ---------- the bomb ----------
-  canPlant(e) { const b = this.bomb; return b.state === B.carried && b.carrier === e.id && e.alive && e.team === ATT && !!e.ground && siteAt(e.x, e.y, e.z) >= 0; }
+  canPlant(e) { const b = this.bomb; return b.state === B.carried && b.carrier === e.id && e.alive && e.team === ATT && !!e.ground && siteAt(this.sites, e.x, e.y, e.z) >= 0; }
   canDefuse(e) { const b = this.bomb; return b.state === B.planted && e.alive && e.team === DEF && !!e.ground && Math.hypot(e.x - b.x, e.z - b.z) < REACH && Math.abs(e.y - b.y) < REACH_Y; }
   needs(id) { return this.bomb.state === B.planted ? (this.purses.get(id)?.kit ? T.kit : T.defuse) : T.plant; }
   give(id) { const b = this.bomb; b.state = B.carried; b.carrier = id; b.actor = ''; b.progress = 0; }
@@ -96,7 +94,7 @@ export class Rounds {
         if (!go) { b.progress = 0; b.actor = ''; b.x = who.x; b.y = who.y; b.z = who.z; } // stays where planting began, so walking on breaks it off
         else {
           b.actor = who.id; b.progress += dt;
-          if (b.progress >= T.plant) { b.state = B.planted; b.site = siteAt(who.x, who.y, who.z); b.x = who.x; b.y = who.y; b.z = who.z; this.planter = who.id; b.carrier = b.actor = ''; b.progress = 0; this.pay(who.id, 300); return 0; }
+          if (b.progress >= T.plant) { b.state = B.planted; b.site = siteAt(this.sites, who.x, who.y, who.z); b.x = who.x; b.y = who.y; b.z = who.z; this.planter = who.id; b.carrier = b.actor = ''; b.progress = 0; this.pay(who.id, 300); return 0; }
         }
       }
     } else if (b.state === B.dropped) { for (const e of list) if (e.alive && e.team === ATT && Math.hypot(e.x - b.x, e.z - b.z) < GRAB && Math.abs(e.y - b.y) < REACH_Y) { this.give(e.id); b.x = e.x; b.y = e.y; b.z = e.z; break; } }
@@ -120,7 +118,7 @@ export class Rounds {
   adopt(k, q) {
     if (Array.isArray(k)) {
       const b = this.bomb; b.state = clamp(num(k[0]) | 0, 0, 5); b.x = clamp(num(k[1]), -2000, 2000); b.y = clamp(num(k[2]), -50, 1000); b.z = clamp(num(k[3]), -2000, 2000);
-      b.carrier = idOf(k[4]); b.actor = idOf(k[5]); b.progress = clamp(num(k[6]) / 100, 0, T.defuse); b.site = clamp(num(k[7]) | 0, -1, SITES.length - 1); this.why = clamp(num(k[8]) | 0, 0, 4); this.loss[1] = clamp(num(k[9]) | 0, 0, 4); this.loss[2] = clamp(num(k[10]) | 0, 0, 4);
+      b.carrier = idOf(k[4]); b.actor = idOf(k[5]); b.progress = clamp(num(k[6]) / 100, 0, T.defuse); b.site = clamp(num(k[7]) | 0, -1, this.sites.length - 1); this.why = clamp(num(k[8]) | 0, 0, 4); this.loss[1] = clamp(num(k[9]) | 0, 0, 4); this.loss[2] = clamp(num(k[10]) | 0, 0, 4);
     }
     if (Array.isArray(q)) {
       const keep = new Set(); for (const r of q.slice(0, 32)) { if (!Array.isArray(r) || !idOf(r[0])) continue; const id = idOf(r[0]), p = this.purse(id); keep.add(id); p.money = clamp(num(r[1]) | 0, 0, CAP); unpackGear(p, r[2]); }

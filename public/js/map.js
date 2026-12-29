@@ -1,4 +1,5 @@
-// The level: convex brushes used for both collision and drawing. No rendering code here, so Node can load it.
+// What every map is made of: materials, the brush builders, and the triangles that come out. The maps themselves are in maps/.
+// Convex brushes serve both collision and drawing. No rendering code here, so Node can load it.
 export const MAT = { sand: 0, tan: 1, cream: 2, rose: 3, stone: 4, pave: 5, crate: 6, metal: 7, wood: 8, trim: 9, cloth: 10, glass: 11 };
 // s: size of one texture repeat, c: average colour (linear) for bounce light.
 // Ballistics: skin = cost of breaking the surface, per = cost per inch of thickness (crates and containers are hollow), ric = ricochet below this grazing sine.
@@ -8,11 +9,8 @@ export const MATS = [
   { s: 96, c: [.22, .12, .06], skin: 2, per: 1.2, ric: .05 }, { s: 160, c: [.58, .47, .34], skin: 8, per: 2.8, ric: .13 }, { s: 96, c: [.55, .12, .07], skin: 1, per: .2, ric: 0 }, { s: 64, c: [.05, .08, .1], skin: 1, per: .5, ric: 0 },
 ];
 export const SUN = (() => { const v = [0.52, 0.72, 0.4], l = Math.hypot(...v); return v.map(x => x / l); })();
-export const BOUNDS = { x: 1536, z: 1152 };
-export const lamps = [];
-export const palms = [[-1430, -420], [-1180, 880], [1420, -330], [1190, -900], [-440, -1090], [1420, 560]];
 
-const M = MAT, HAIR = .25; // decoration that shares a plane with a wall stands this proud of it, or the two flicker
+const M = MAT; export const HAIR = .25; // decoration that shares a plane with a wall stands this proud of it, or the two flicker
 function prism(pts, y0, y1, side, o = {}) { // pts counter-clockwise seen from above when x is right and z is down... winding is fixed up
   let a = 0; for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; a += p[0] * q[1] - q[0] * p[1]; }
   if (a > 0) pts = pts.slice().reverse();
@@ -26,7 +24,8 @@ function prism(pts, y0, y1, side, o = {}) { // pts counter-clockwise seen from a
   });
   return { pts, y0, y1, side, top: o.top ?? side, planes: new Float64Array(planes), min, max, solid: o.solid !== false, fit: MATS[side].s === 0, smooth: o.smooth, tint: o.tint ?? 1 };
 }
-export function buildMap() {
+// What a map is built with. Every call adds brushes to B: solid ones stop people and bullets, deco() only shows, fence() only stops people.
+export function builders() {
   const B = [];
   const box = (x0, z0, x1, z1, y0, y1, side, o) => { const b = prism([[x0, z0], [x1, z0], [x1, z1], [x0, z1]], y0, y1, side, o); B.push(b); return b; };
   const deco = (x0, z0, x1, z1, y0, y1, side, o) => box(x0, z0, x1, z1, y0, y1, side, { ...o, solid: false });
@@ -90,85 +89,23 @@ export function buildMap() {
     deco(x0 - 5, z0, x1 + 5, z1, h - 18, h + 8, M.trim);
     for (const x of [x0 - 4, x1 - 4]) { deco(x, a - 14, x + 8, a + HAIR, 0, oh, M.stone); deco(x, b - HAIR, x + 8, b + 14, 0, oh, M.stone); deco(x, a - 14, x + 8, b + 14, oh - HAIR, oh + 14, M.stone); }
   };
-
-  const X = BOUNDS.x, Z = BOUNDS.z;
-  // ground, laid as zones
+  // Ground, laid as zones
   const floor = (x0, z0, x1, z1, m) => box(x0, z0, x1, z1, -32, 0, m);
-  floor(-X - 64, -Z - 64, X + 64, -576, M.sand); floor(-X - 64, -576, -1088, 512, M.sand); floor(1088, -576, X + 64, 512, M.sand);
-  floor(-1088, -576, 1088, 512, M.pave); floor(-X - 64, 512, -480, Z + 64, M.sand); floor(-480, 512, 608, Z + 64, M.pave); floor(608, 512, X + 64, Z + 64, M.sand);
-
-  // perimeter
-  house(-X - 200, -Z - 200, -640, -Z, 300, M.tan, { win: 's' }); house(-640, -Z - 200, 256, -Z, 380, M.cream, { win: 's', wy: 210 });
-  house(256, -Z - 200, 900, -Z, 280, M.rose, { win: 's' }); house(900, -Z - 200, X + 200, -Z, 340, M.tan, { win: 's' });
-  house(-X - 200, Z, -700, Z + 200, 320, M.rose, { win: 'n' }); house(-700, Z, 700, Z + 200, 300, M.tan, { win: '' }); house(700, Z, X + 200, Z + 200, 360, M.cream, { win: 'n' });
-  house(-X - 200, -Z, -X, -200, 340, M.cream, { win: 'e' }); house(-X - 200, -200, -X, 420, 270, M.tan, { win: 'e' }); house(-X - 200, 420, -X, Z, 310, M.cream, { win: 'e' });
-  house(X, -Z, X + 200, -380, 300, M.rose, { win: 'w' }); house(X, -380, X + 200, 300, 330, M.tan, { win: 'w' }); house(X, 300, X + 200, Z, 280, M.cream, { win: 'w' });
-
-  // blocks between the lanes
-  house(-1088, -576, -320, -256, 288, M.cream); house(128, -576, 1088, -256, 300, M.tan);
-  house(-1088, 192, -64, 512, 272, M.tan); house(320, 192, 1088, 512, 310, M.rose);
-
-  // --- mid ---
-  gate(128, 176, -256, 192, -96, 32, 132, 232, M.stone);
-  box(400, -256, 944, -160, 0, 96, M.stone, { top: M.pave }); // catwalk
-  stairs(944, -256, 1088, -160, 6, 16, 'x-', M.stone); ramp(256, -256, 400, -160, 96, 1, M.pave);
-  for (const x of [470, 610, 750, 890]) box(x, -168, x + 60, -160, 96, 124, M.trim);
-  crate(-150, 130, 56, 0, .1); crate(-216, 138, 56, 0, -.05); crate(-180, 134, 44, 56, .5);
-  crate(520, 60, 64, 0, .3); crate(-620, -190, 64, 0, 0); crate(-552, -196, 48, 0, .25); barrel(-500, -210);
-  crate(760, 140, 64, 0, -.12); barrel(700, 164);
-  box(-900, 40, -772, 72, 0, 48, M.stone, { top: M.trim }); box(-900, 40, -868, 160, 0, 48, M.stone, { top: M.trim });
-
-  // --- north lane: raised court ---
-  gate(-720, -672, -Z, -576, -930, -760, 150, 230, M.cream); gate(624, 672, -Z, -576, -960, -790, 150, 230, M.rose);
-  box(-256, -Z, 288, -864, 0, 64, M.stone, { top: M.pave }); stairs(-80, -864, 96, -768, 4, 16, 'z-', M.trim);
-  ramp(-416, -1100, -256, -960, 64, 1, M.pave); stairs(288, -1100, 384, -980, 4, 16, 'x-', M.trim);
-  for (const [a, b] of [[-256, -80], [96, 288]]) box(a, -876, b, -864, 64, 92, M.trim);
-  crate(-150, -1050, 64, 64, .15); crate(-80, -1064, 64, 64, -.1); crate(-118, -1056, 52, 128, .4); crate(180, -960, 64, 64, .3); crate(214, -1100, 48, 64, 0);
-  awning(60, -1148, 180, -1040, 176);
-  crate(-500, -640, 64, 0, .2); crate(-560, -660, 48, 0, -.2); crate(430, -640, 64, 0, -.1); barrel(480, -610); barrel(500, -640); crate(-900, -1080, 64, 0, .1); crate(-900, -700, 64, 0, .4);
-  crate(860, -650, 64, 0, 0); crate(860, -650, 48, 64, .3); crate(930, -1090, 64, 0, -.2); barrel(800, -1120);
-  round(-110, -650, 40, 0, 26, M.stone, 14); round(-110, -650, 12, 26, 70, M.trim, 10); // well
-
-  // connectors
-  crate(-280, -420, 56, 0, .1); crate(84, -520, 56, 0, .2); awning(-318, -560, -200, -470, 150);
-  crate(284, 330, 60, 0, .15); barrel(-36, 440); barrel(-34, 408);
-
-  // --- south lane: covered market hall ---
-  const hw = (x0, x1) => { // hall end wall with two doors
-    box(x0, 512, x1, 608, 0, 240, M.tan); box(x0, 736, x1, 928, 0, 240, M.tan); box(x0, 1056, x1, Z, 0, 240, M.tan);
-    for (const [a, b] of [[608, 736], [928, 1056]]) { box(x0, a, x1, b, 128, 240, M.tan); deco(x0 - 4, a - 12, x1 + 4, a + HAIR, 0, 128, M.wood); deco(x0 - 4, b - HAIR, x1 + 4, b + 12, 0, 128, M.wood); deco(x0 - 4, a - 12, x1 + 4, b + 12, 128 - HAIR, 140, M.wood); }
-  };
-  hw(-480, -448); hw(576, 608);
-  const roof = (x0, z0, x1, z1) => box(x0, z0, x1, z1, 208, 240, M.trim);
-  roof(-448, 512, -96, Z); roof(224, 512, 576, Z); roof(-96, 512, 224, 700); roof(-96, 980, 224, Z);
-  for (const x of [-300, -96, 176, 396]) for (const z of [676, 980]) { box(x, z, x + 40, z + 40, 14, 194, M.cream); box(x - 6, z - 6, x + 46, z + 46, 0, 14, M.stone); box(x - 6, z - 6, x + 46, z + 46, 194, 208, M.stone); }
-  for (const z of [600, 860, 1090]) { deco(-448, z - 7, -96, z + 7, 194, 208, M.wood); deco(224, z - 7, 576, z + 7, 194, 208, M.wood); }
-  crate(40, 830, 64, 0, .1); crate(108, 846, 64, 0, -.15); crate(66, 836, 52, 64, .4); crate(-380, 860, 64, 0, .1); crate(500, 830, 64, 0, -.1); crate(500, 830, 44, 64, .2);
-  crate(-400, 1110, 56); crate(320, 1100, 56, 0, .3); barrel(540, 1120); barrel(-420, 550);
-  box(-240, 1080, -100, 1120, 0, 42, M.wood); box(280, 560, 440, 596, 0, 42, M.wood);
-  lamps.length = 0;
-  for (const [x, z] of [[-272, 800], [-272, 1080], [-272, 580], [416, 800], [416, 1080], [416, 580], [64, 600], [64, 1070]]) { lamps.push([x, 176, z]); deco(x - 1, z - 1, x + 1, z + 1, 188, 208, M.wood); }
-  lamps.push([152, 118, -32]);
-
-  // side alleys
-  crate(-760, 1090, 64, 0, .1); crate(-760, 1090, 48, 64, .5); crate(-820, 560, 64, 0, .2); crate(-600, 840, 64, 0, .35); barrel(-560, 560);
-  crate(860, 600, 64, 0, .1); crate(780, 1000, 64, 0, -.2); crate(848, 1016, 64, 0, .1); barrel(720, 1010); awning(700, 540, 820, 620, 140);
-  // yards
-  house(-1330, -330, -1230, 230, 190, M.rose, { win: '' }); house(1230, -280, 1330, 340, 200, M.cream, { win: '' });
-  box(1150, 700, 1260, 940, 0, 104, M.metal); box(-1300, -860, -1190, -640, 0, 104, M.metal);
-  crate(-1200, 520, 64, 0, .2); crate(-1270, 540, 64, 0, -.1); crate(-1450, 720, 64, 0, .4); crate(1200, -560, 64, 0, .1); crate(1450, -700, 64, 0, .3); crate(1220, 560, 56, 0, .3);
-  awning(-1530, -40, -1410, 120, 140); awning(1410, 0, 1530, 150, 140);
-  for (const [x, z] of palms) round(x, z, 7, 0, 200, M.wood, 8);
-  for (const [x, z] of palms) round(x, z, 34, 0, 14, M.stone, 12, { top: M.sand });
-  // invisible lid on the outer edge is not needed: walls are far above jump height
-  return B;
+  // Any upright convex shape: pts = its corners from above, in order
+  const block = (pts, y0, y1, side, o) => { const b = prism(pts, y0, y1, side, o); B.push(b); return b; };
+  // Solid but never drawn, for what lies out of sight: the sea bed
+  const unseen = (x0, z0, x1, z1, y0, y1, side) => { box(x0, z0, x1, z1, y0, y1, side).unseen = true; };
+  // Keeps people in where a wall would spoil the view: over a quay, above a parapet. Bullets, eyes and grenades pass, nothing is drawn.
+  const fence = (x0, z0, x1, z1, y0 = 0, y1 = 400) => { const b = box(x0, z0, x1, z1, y0, y1, M.stone); b.solid = false; b.fence = true; return b; };
+  return { B, box, deco, crate, round, barrel, ramp, stairs, house, awning, gate, floor, block, unseen, fence };
 }
 
 // Triangle data for the static world. Each face is cut into cells so baked light has something to hang on.
 // Every face also gets a rectangle in one shared light map (charts, lm) and its distance to each sharp outer edge (edge, 1/16 inch).
 export const ATLAS = 1024; const FAR = 65535, NONE = [FAR, FAR, FAR, FAR];
-export function buildGeometry(B, world) {
-  const pos = [], nor = [], uv = [], lay = [], idx = [], edge = [], charts = [], STEP = 34;
+// bounds: half the size of the map, { x, z }. Faces further than the backs of its outer houses are left out.
+export function buildGeometry(B, world, bounds) {
+  const LX = bounds.x + 264, LZ = bounds.z + 268, pos = [], nor = [], uv = [], lay = [], idx = [], edge = [], charts = [], STEP = 34;
   const inside = (x, y, z, n) => world.solidAt(x + n[0] * 2, y + n[1] * 2, z + n[2] * 2);
   // quad a,b,c,d (ccw from outside), n normal, projected uv
   const quad = (b, a, u, v, n, mat, uvf, nf) => {
@@ -178,7 +115,7 @@ export function buildGeometry(B, world) {
     const id = new Map(), use = [], first = pos.length / 3; let i0 = nu, i1 = 0, j0 = nv, j1 = 0;
     for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
       const pts = [[i + .5, j + .5], [i + .01, j + .01], [i + .99, j + .01], [i + .99, j + .99], [i + .01, j + .99]];
-      if (pts.some(([p, q]) => { const x = at(p, q, 0), y = at(p, q, 1), z = at(p, q, 2); return !inside(x, y, z, n) && Math.abs(x) < 1800 && Math.abs(z) < 1420; })) { use.push([i, j]); i0 = Math.min(i0, i); i1 = Math.max(i1, i + 1); j0 = Math.min(j0, j); j1 = Math.max(j1, j + 1); }
+      if (pts.some(([p, q]) => { const x = at(p, q, 0), y = at(p, q, 1), z = at(p, q, 2); return !inside(x, y, z, n) && Math.abs(x) < LX && Math.abs(z) < LZ; })) { use.push([i, j]); i0 = Math.min(i0, i); i1 = Math.max(i1, i + 1); j0 = Math.min(j0, j); j1 = Math.max(j1, j + 1); }
     }
     if (!use.length) return;
     // an edge is sharp when there is only air past it: no wall carrying on in the same plane, no floor or ceiling meeting it
@@ -196,7 +133,7 @@ export function buildGeometry(B, world) {
     charts.push({ a, u, v, n, i0, i1, j0, j1, nu, nv, w: size((i1 - i0) / nu * U), h: size((j1 - j0) / nv * V), first, last: pos.length / 3, x: 0, y: 0 });
   };
   for (const b of B) {
-    const { pts, y0, y1 } = b, S = MATS[b.side].s, TS = MATS[b.top].s;
+    if (b.fence || b.unseen) continue; const { pts, y0, y1 } = b, S = MATS[b.side].s, TS = MATS[b.top].s;
     if (b.ramp) {
       const [x0, , z0] = b.min, [x1, , z1] = b.max, up = b.ramp > 0, s = S || 128, xl = up ? x0 : x1, xh = up ? x1 : x0;
       quad(b, [x0, up ? y0 : y1, z1], [x1 - x0, (up ? 1 : -1) * (y1 - y0), 0], [0, 0, z0 - z1], b.n, b.top, (x, y, z) => [x / s, z / s]);

@@ -1,7 +1,7 @@
 // Where the flash of your own gun hangs, and the account of a fight you lost.
 import test from 'node:test'; import assert from 'node:assert/strict';
-globalThis.document ??= { hidden: false }; const { Game } = await import('../public/js/game.js'); const { World } = await import('../public/js/physics.js'); const { buildMap } = await import('../public/js/map.js'); const THREE = await import('../public/js/vendor/three.module.min.js');
-const world = new World(buildMap()), noop = new Proxy(() => {}, { get: () => noop, apply: () => undefined });
+globalThis.document ??= { hidden: false }; const { Game } = await import('../public/js/game.js'); const { World } = await import('../public/js/physics.js'); const town = await (await import('../public/js/maps/index.js')).loadMap('town'); const THREE = await import('../public/js/vendor/three.module.min.js');
+const world = new World(town.build(), town), noop = new Proxy(() => {}, { get: () => noop, apply: () => undefined });
 async function match() {
   const seen = { deaths: [], at: null }, ui = new Proxy({ settings: { fov: 90, crosshair: {} }, death: d => { if (d) seen.deaths.push(d); } }, { get: (t, k) => t[k] ?? (() => {}) });
   const view = new Proxy({ light: {}, muzzleWorld(c, v) { v.set(0, 0, -30).applyMatrix4(c.matrixWorld); } }, { get: (t, k) => t[k] ?? (() => {}) }), fx = new Proxy({ muzzle: (...a) => { seen.at = a; } }, { get: (t, k) => t[k] ?? noop });

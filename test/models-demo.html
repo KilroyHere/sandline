@@ -11,12 +11,12 @@
 <script type="module">
 // Models in the real renderer, standing in the real map.
 import { World } from '../public/js/physics.js';
-import { buildMap } from '../public/js/map.js';
+import { loadMap } from '../public/js/maps/index.js';
 import { createRenderer } from '../public/js/render.js';
 import { ViewModel, PlayerModel, prebuildPlayers } from '../public/js/models.js';
 import { WEAPONS, WEAPON_IDS } from '../public/js/weapons.js';
 
-const world = new World(buildMap()), R = await createRenderer(document.getElementById('c'), world, () => {});
+const town = await loadMap('town'); const world = new World(town.build(), town), R = await createRenderer(document.getElementById('c'), world, () => {});
 R.setQuality('high'); R.resize(); addEventListener('resize', () => R.resize());
 prebuildPlayers();
 const vm = new ViewModel(R.viewScene, R.actorMaterial), home = { x: -900, z: -60 };
