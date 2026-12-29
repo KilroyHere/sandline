@@ -21,7 +21,8 @@ for (let i = 0; i < 130; i++) { const s = i % 5, x = -3300 + i * 51 + (i * 41 % 
 for (const [x, z, w, h] of [[-5200, 9000, 3000, 1000], [-1200, 9800, 3600, 780], [3300, 9200, 3200, 1150], [7600, 7600, 2800, 900], [-8800, 6400, 2600, 850]]) trees.push(['ridge', x, -480, z, w, h]);
 
 function build() {
-  const { B, box, deco, crate, round, barrel, ramp, stairs, house, awning, gate, floor, fence, gable } = builders(), X = bounds.x, Z = bounds.z;
+  const { B, box, deco, crate, round, barrel, ramp, stairs, house, awning, gate, floor, unseen, fence, gable } = builders(), X = bounds.x, Z = bounds.z;
+  const trunk = (x, z, y) => { round(x, z, 9, y, y + 46, M.wood, 8); unseen(x - 10, z - 10, x + 10, z + 10, y + 46, y + 110, M.wood); }; // of a cypress: above the foot its wood would show between the leaves
   // A door for show in a wall. side: the wall's outward side, at: its middle along the wall, w: the wall's plane
   const door = (side, at, w, y, wide = 26, tall = 98) => {
     const put = (a, b, y0, y1, d, m) => side === 'n' ? deco(a, w - d, b, w + 1, y0, y1, m) : side === 's' ? deco(a, w - 1, b, w + d, y0, y1, m) : side === 'w' ? deco(w - d, a, w + 1, b, y0, y1, m) : deco(w - 1, a, w + d, b, y0, y1, m);
@@ -95,14 +96,14 @@ function build() {
   box(1210, -990, 1308, -892, 0, U + 330, M.cream, { top: M.trim }); deco(1204, -996, 1314, -886, U + 196, U + 208, M.trim); deco(1204, -996, 1314, -886, U + 318, U + 340, M.trim); deco(1206, -994, 1312, -888, U, U + 24, M.stone); gable(1210, -990, 1308, -892, U + 340, 44, 'x', M.cream, 8);
   for (const [a, b, c, d] of [[1236, -893, 1282, -890], [1307, -964, 1310, -918], [1208, -964, 1211, -918]]) deco(a, b, c, d, U + 232, U + 304, M.wood); // louvres of the bell loft
   home(1300, -Z, X, -800, U + 180, M.tan, { y: U, foot: U + 18, win: '', rise: 56 }); door('s', 1400, -800, U);
-  crate(626, -1114, 64, U, .06); crate(690, -1122, 48, U, -.1); crate(600, -720, 64, U, .15); crate(930, -740, 64, U, .1); crate(930, -740, 44, U + 64, -.3); parapet(1120, -790, 1136, -680, U); barrel(561, -1135, U);
-  for (const [x, z] of [[975, -1120], [975, -905], [1250, -610]]) round(x, z, 12, U, U + 110, M.wood, 8);
+  crate(626, -1114, 64, U, .06); crate(690, -1122, 48, U, -.1); crate(600, -720, 64, U, .15); crate(930, -740, 64, U, .1); crate(930, -740, 44, U + 64, -.3); parapet(1120, -790, 1136, -680, U);
+  for (const [x, z] of [[975, -1120], [975, -905], [1250, -610]]) trunk(x, z, U);
   crate(1460, -640, 64, U, .1); bed(-1300, -880, 34, U, 14); round(-1300, -880, 8, U + 14, U + 78, M.wood, 8); crate(-1440, -1040, 64, U, .2); crate(-1160, -560, 56, U, .1);
 
   // --- mill lane, west to east
   for (const [x, z] of [[-900, 860], [-800, 960]]) round(x, z, 8, 40, 100, M.wood, 8); box(-980, 770, -730, 1040, 0, 40, M.stone, { top: M.sand });
   home(-620, 900, -420, Z, 190, M.cream, { win: 'nw', rise: 50 }); door('e', 1000, -420, 0);
-  crate(-1040, 640, 64, 0, .1); crate(-700, 620, 64, 0, -.2); crate(-636, 610, 48, 0, .2); crate(-440, 800, 64, 0, .3); crate(-250, 900, 64, 0, .1); crate(-250, 900, 48, 64, -.2); barrel(-190, 790); barrel(-200, 1100); awning(-590, 560, -470, 640, 128);
+  crate(-1040, 640, 64, 0, .1); crate(-700, 598, 64, 0, -.2); crate(-636, 610, 48, 0, .2); crate(-440, 800, 64, 0, .3); crate(-250, 900, 64, 0, .1); crate(-250, 900, 48, 64, -.2); barrel(-190, 790); barrel(-200, 1100); awning(-590, 560, -470, 640, 128);
   gate(-160, -120, 536, 760, 590, 718, 132, 200, M.stone);
   // the mill: thick walls, three doors, two stones, windows over the valley
   const T = 196, wall = (x0, z0, x1, z1, y0 = 0, y1 = T) => box(x0, z0, x1, z1, y0, y1, M.stone);
@@ -123,11 +124,11 @@ function build() {
   for (const [a, b] of [[624, 730], [750, 856]]) { box(a, 1030, b, 1076, 0, 30, M.stone); deco(a - 3, 1027, b + 3, 1035, 24, 33, M.trim); deco(a - 3, 1071, b + 3, 1079, 24, 33, M.trim); deco(a - 3, 1035, a + 5, 1071, 24, 33, M.trim); deco(b - 5, 1035, b + 3, 1071, 24, 33, M.trim); }
   box(1064, 536, 1088, 690, 0, 150, M.stone, { top: M.trim }); deco(1060, 536, 1092, 694, 142, 156, M.trim);
   home(1088, 780, 1220, 980, 176, M.cream, { win: 'we', rise: 44 }); door('n', 1150, 780, 0); bed(1010, 1040, 34, 0, 14); round(1010, 1040, 8, 14, 78, M.wood, 8);
-  crate(1160, 620, 64, 0, .2); crate(1100, 1090, 64, 0, .1); bed(1380, 880, 34, 0, 14); round(1380, 880, 8, 14, 76, M.wood, 8); crate(1480, 640, 64, 0, .1); round(430, 1110, 12, 0, 110, M.wood, 8);
-  bed(-1400, 760, 34, 0, 14); round(-1400, 760, 8, 14, 80, M.wood, 8); crate(-1220, 760, 64, 0, .3); crate(-1502, 1040, 64, 0, .04); round(-1110, 590, 12, 0, 110, M.wood, 8);
+  crate(1160, 620, 64, 0, .2); crate(1100, 1090, 64, 0, .1); bed(1380, 880, 34, 0, 14); round(1380, 880, 8, 14, 76, M.wood, 8); crate(1480, 640, 64, 0, .1); trunk(430, 1110, 0);
+  bed(-1400, 760, 34, 0, 14); round(-1400, 760, 8, 14, 80, M.wood, 8); crate(-1220, 760, 64, 0, .3); crate(-1502, 1040, 64, 0, .04); trunk(-1110, 590, 0);
   home(-1240, 900, -1088, Z, 180, M.rose, { win: 'wn', rise: 44 }); door('e', 1040, -1088, 0);
   // --- the yards where the teams start
-  round(-1040, -320, 12, H, H + 110, M.wood, 8); round(1040, 205, 12, H, H + 110, M.wood, 8); round(-1500, 60, 12, H, H + 110, M.wood, 8); bed(1490, -300, 34, H, 14); round(1490, -300, 8, H + 14, H + 76, M.wood, 8);
+  trunk(-1040, -320, H); trunk(1040, 205, H); trunk(-1500, 60, H); bed(1490, -300, 34, H, 14); round(1490, -300, 8, H + 14, H + 76, M.wood, 8);
   crate(-1166, -316, 64, H, .06); crate(-1170, 230, 64, H, .1); crate(1180, 184, 64, H, -.1); crate(1160, 124, 48, H, .3); awning(-1530, -200, -1420, -60, H + 134); awning(1420, 40, 1530, 180, H + 134);
   for (const [x, y, z] of lamps) if (z > 800) deco(x - 1, z - 1, x + 1, z + 1, y + 12, T - 16, M.wood); else deco(x - 1, z - 1, x + 1, z + 1, y + 12, y + 24, M.wood);
   return B;
@@ -157,7 +158,7 @@ const poi = [
 const up = (y, o) => Object.fromEntries(Object.entries(o).map(([k, l]) => [k, l.map(p => [p[0], p[1], p[2] ?? NaN, p[3] ?? NaN, y])]));
 const plan = {
   sites: [
-    up(U, { rally: [[400, -940, 520, -946], [340, -760, 520, -700], [300, -900, 520, -940], [430, -600, 540, -700], [330, -1060, 520, -950]],
+    up(U, { rally: [[400, -940, 520, -946], [340, -760, 520, -700], [300, -900, 520, -940], [430, -600, 540, -700], [330, -980, 520, -950]],
       plant: [[690, -960], [880, -860], [720, -800]],
       hold: [[608, -1056, 522, -946], [672, -736, 522, -946], [928, -608, 922, -480], [736, -672, 522, -946], [1184, -864, 540, -946]],
       guard: [[620, -960, 1180, -780], [850, -960, 1200, -700], [900, -700, 1180, -760], [600, -800, 1000, -720], [450, -930, 900, -900]],
@@ -198,6 +199,6 @@ export default {
   spawns: [{ x0: -1536, z0: -420, x1: -1130, z1: 280, y: H }, { x0: 1130, z0: -350, x1: 1536, z1: 470, y: H }], // attackers, defenders
   indoor: [{ x0: -160, z0: 760, x1: 400, z1: 1152 }], // the mill echoes
   bunting: [[[-640, 262, -344], [-600, 236, 240], 40], [[300, 270, -344], [330, 226, 240], 36], [[544, 330, -960], [1010, 330, -960], 60], [[-852, 340, -760], [-330, 300, -880], 50], [[-420, 170, 960], [-160, 180, 860], 26]],
-  shots: [[-420, 270, 180, -120, 260, 120, 420, 200, -420], [560, 260, -700, 640, 250, -760, 1100, 230, -1000], [1040, 150, 1100, 900, 140, 1060, 300, 70, 760], [-1040, 180, 900, -840, 170, 700, 0, 90, 720]],
+  shots: [[-440, 270, 184, -290, 264, 150, 420, 200, -420], [560, 260, -700, 640, 250, -760, 1100, 230, -1000], [1040, 150, 1100, 900, 140, 1060, 300, 70, 760], [-1040, 180, 900, -840, 170, 700, 0, 90, 720]],
   open: [-900, 0, 680], // clear ground, where effects and falling bodies are rehearsed while loading
 };
