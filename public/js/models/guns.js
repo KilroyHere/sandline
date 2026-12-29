@@ -688,6 +688,7 @@ function galil(body, mag, bolt) {
   b.paint(HOLE, 0.05, 1); b.box(0.65, 3.52, -4.6, 0.06, 0.44, 4.2, 0); mirror(b, 0.685, x => b.box(x, 2.35, -4.6, 0.02, 0.08, 3.4, 0));
   b.paint(DARK, 0.5); b.tube([[0, 1.5, -2.8, 0.13], [0, 0.9, -2.95, 0.13], [0, 0.65, -2.65, 0.1]], 6);
   trigger(b, 0.95, 2.75, 1.78, 1.15);
+  b.paint(STEEL, 0.5); b.extrude([[6.9, 3.3], [8.4, 3.3], [8.4, 4.5], [7.9, 4.66], [6.9, 4.4]], -0.56, 0.56, 0.1); // front trunnion, where the gas tube goes in
   // Fat polymer fore-end with vents along the top edge, gas tube, carrying-handle stub.
   b.paint(POLY, 0.22, 1.5);
   b.hull([[8.2, 0.78, 0.8, 2.85], [8.6, 0.98, 0.98, 2.8], [10.0, 1.06, 1.06, 2.74], [13.6, 1.04, 1.04, 2.76], [15.0, 0.94, 0.94, 2.82], [15.4, 0.76, 0.78, 2.88]], 24, 0.7);

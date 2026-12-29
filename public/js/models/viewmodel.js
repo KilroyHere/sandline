@@ -43,7 +43,7 @@ export const ANCHORS = [
   { grip: anchor('can', [0, -0.4, 0], quat(0, 0, 0)), rest: null, pin: anchor('knob', [-1.5, 2.6, 0.1], quat(0, -0.9, 0.9)) },
 ];
 const PUMP = anchor('guard', [0, 2.12, -11.6], under(0.5, 0.45));
-ANCHORS[W.NOVA] = { grip: RIFLE_GRIP, rest: PUMP, mag: anchor('mag', [0, 0.7, -5.2], quat(0.2, -0.75, 0)), rack: PUMP };
+ANCHORS[W.NOVA] = { grip: RIFLE_GRIP, rest: PUMP, mag: anchor('knob', [0, 1.1, -5.05], under(0.5, 0.3)), rack: PUMP };
 ANCHORS[W.SCOUT] = { ...ANCHORS[2], mag: anchor('mag', [0, -1.2, -5.0], quat(0.05, -0.75, 0)) };
 ANCHORS[W.GLOCK] = { ...ANCHORS[5] };
 ANCHORS[W.GALIL] = { ...ANCHORS[0], rest: anchor('guard', [0, 2.75, -11.4], under(0.5, 0.45)), mag: anchor('mag', [0, -1.9, -5.0], quat(0.25, -0.75, 0)) };
@@ -122,11 +122,11 @@ const PUMP_PULL = {
 };
 /** n shells pushed into the port one by one, at the times Arsenal counts them; an empty gun is pumped at the end. */
 function shellReload(n, [first, each, last], empty) {
-  const sec = first + n * each + last, t = s => s / sec, end = first + n * each, OUT = [-1.5, -9.5, 3], hits = [], left = [[0, 'rest', 0, 0, 0]], mag = [[0, 0, 0, 0]];
+  const sec = first + n * each + last, t = s => s / sec, end = first + n * each, OUT = [-1.5, -9.5, 3], held = ([x, y, z]) => [x, y - 1.35, z], NEAR = [0, -1.2, 1.3], hits = [], left = [[0, 'rest', 0, 0, 0]], mag = [[0, 0, 0, 0]];
   for (let i = 0; i < n; i++) {
-    const s = first + i * each; // the shell stays in the gun until the hand is out of sight, then the next one starts from there
-    left.push([t(s + each * 0.1), 'mag', ...OUT], [t(s + each * 0.68), 'mag', 0, -1.5, 1.3], [t(s + each * 0.92), 'mag', 0, 0, 0], [t(s + each), 'mag', 0, 0, 0]);
-    mag.push([t(s + each * 0.09), 0, 0, 0], [t(s + each * 0.1), ...OUT], [t(s + each * 0.68), 0, -1.5, 1.3], [t(s + each * 0.92), 0, 0, 0]); hits.push([t(s + each * 0.92), 0.4]);
+    const s = first + i * each; // the thumb pushes the shell in and it stays there until the hand is out of sight, then the next one starts from there
+    left.push([t(s + each * 0.1), 'mag', ...OUT], [t(s + each * 0.68), 'mag', ...NEAR], [t(s + each * 0.92), 'mag', 0, 0, 0], [t(s + each), 'mag', 0, 0, 0]);
+    mag.push([t(s + each * 0.09), 0, 0, 0], [t(s + each * 0.1), ...held(OUT)], [t(s + each * 0.68), ...held(NEAR)], [t(s + each * 0.8), ...held([0, 0, 0.7])], [t(s + each * 0.92), 0, 0, 0]); hits.push([t(s + each * 0.92), 0.4]);
   }
   mag.push([1, 0, 0, 0]);
   const tail = empty ? [[0.18, 0], [0.3, 1], [0.34, 1], [0.44, 0]] : [];
