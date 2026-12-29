@@ -1,6 +1,7 @@
 // Match simulation. Each client owns its own player; the host client also owns the bots and the match clock.
 // Shooters decide hits on what they saw, victims apply the damage, so gunfire feels instant at any ping.
 import { stepLength } from './models/anim.js';
+import { reloadCues, BOLT_AT } from './audio.js';
 import { step, newBody, TICK, MOVE } from './physics.js';
 import { WEAPONS, Arsenal, W, isPrimary, isGun, isNade, slotOf, weaponId } from './weapons.js';
 import { bullet, pellets, shotAngle, melee, applyArmor, stepNade, blast, smokeBlocks, NADE } from './combat.js';
@@ -22,6 +23,7 @@ const BUY = T.freeze, FREEZE = 5, ROUND = 100, AFTER = 4, CORPSES = 8, LIE = 13,
 const RESPAWN = 2.5, PROTECT = 1.5, END_TIME = 9, MAX_PLAYERS = 16;
 const BOT_NAMES = ['Marlow', 'Okafor', 'Reyes', 'Ingrid', 'Tomasz', 'Yusra', 'Dmitri', 'Paloma', 'Hugo', 'Sable'];
 const dist = (x, y, z, c) => Math.hypot(x - c.x, y - c.y, z - c.z);
+const CUES = ['magout', 'magin', 'boltAt'];
 const SURF = ['impact_sand', 'impact_stone', 'impact_stone', 'impact_stone', 'impact_stone', 'impact_stone', 'impact_wood', 'impact_metal', 'impact_wood', 'impact_stone', 'impact_cloth', 'glass_break'];
 const v3 = new THREE.Vector3(), num = (v, d = 0) => (Number.isFinite(v) ? v : d), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const wrap = a => { a %= 6.283185307; return a > Math.PI ? a - 6.283185307 : a < -Math.PI ? a + 6.283185307 : a; };
@@ -268,8 +270,8 @@ export class Game {
         this.throwNade(e, o, kind); this.push([EV.nade, e.id, kind, ...o], 1);
       },
       dry: () => own('dry'), load: () => mine() ? A.play('shellin') : at('shellin', .7),
-      reload: (w, s, n) => { if (mine()) view.reload(s, n); if (n) { e.magdrop = e.magin = 0; e.boltAt = n === WEAPONS[w].mag ? this.time + s - .25 : 0; return; } own('magout'); e.magdrop = this.time + s * .28; e.magin = this.time + s * .6; e.boltAt = this.time + s * .86; },
-      draw: w => { e.weapon = w; e.magdrop = e.magin = e.boltAt = 0; if (mine()) { view.cancelReload(); view.equip(w); A.play('draw'); } else if (!isNade(w)) at('draw', .6); },
+      reload: (w, s, n) => { if (mine()) view.reload(s, n); if (n) { e.magdrop = e.magout = e.magin = 0; e.boltAt = n === WEAPONS[w].mag ? this.time + s - .3 : 0; e.boltName = 'pump'; return; } this.cue(e, w, s); e.magdrop = this.time + s * .28; },
+      draw: w => { e.weapon = w; e.magdrop = e.magout = e.magin = e.boltAt = 0; if (mine()) { view.cancelReload(); view.equip(w); A.draw(w); } else if (!isNade(w)) at('draw', .6); },
       scope: l => { e.scoped = l > 0; if (mine()) { if (l || !(this.glass > 0)) { this.glass = 0; this.R.setFov(this.fov()); } if (l) A.play('scope'); } else if (l) at('scope', .8); },
     };
   }
@@ -288,7 +290,7 @@ export class Game {
     A.shot(w, mx, my, mz, mine, mine ? 0 : this.occ(mx, my, mz) * .55); // gunfire carries through walls better than footsteps
     if (WEAPONS[w].pellets) this.scatter(e, w, yaw, pitch); else bullet(this.world, this.list, e, w, e.x, e.y + e.eye, e.z, dx, dy, dz, this.foe, this.path);
     if (w !== 5 && !(mine && e.scoped)) R.fx.muzzle(mx, my, mz, dx, dy, dz, FLARE[w] ?? 1);
-    if (PUMP[w]) e.casing = this.time + PUMP[w]; else this.shell(e, w, mx, my, mz, dx, dy, dz, mine);
+    if (PUMP[w]) { e.casing = this.time + PUMP[w]; e.boltHeard = this.time + (BOLT_AT[w] ?? PUMP[w]); } else this.shell(e, w, mx, my, mz, dx, dy, dz, mine);
     if (mine) { this.view.fire(); this.punch.shot(w); }
     this.noise(e, 1);
   }
@@ -324,8 +326,8 @@ export class Game {
   }
   // The camera still stands where it was in the last picture. In a quick turn that is degrees away, and the flash would hang beside the barrel.
   face(e) { const c = this.R.camera, g = e.gun, k = Math.PI / 180; c.position.set(this.cam.x, this.cam.y, this.cam.z); c.rotation.set(e.pitch + (g?.viewP || 0) * k, e.yaw - (g?.viewY || 0) * k, 0, 'YXZ'); c.updateMatrixWorld(); }
-  // A gun worked by hand opens: the sound of it, and the spent case.
-  pumpOut(e) { const mine = e === this.eyes, cp = Math.cos(e.pitch); this.A.play(WEAPONS[e.weapon].shells ? 'pump' : 'bolt', mine ? { gain: .8 } : { x: e.x, y: e.y + 50, z: e.z, gain: .6 }); if (!mine) e.model.muzzleWorld(v3); this.shell(e, e.weapon, v3.x, v3.y, v3.z, -Math.sin(e.yaw) * cp, Math.sin(e.pitch), -Math.cos(e.yaw) * cp, mine); }
+  // A gun worked by hand opens and throws out the spent case.
+  pumpOut(e) { const mine = e === this.eyes, cp = Math.cos(e.pitch); if (!mine) e.model.muzzleWorld(v3); this.shell(e, e.weapon, v3.x, v3.y, v3.z, -Math.sin(e.yaw) * cp, Math.sin(e.pitch), -Math.cos(e.yaw) * cp, mine); }
   // How muffled a sound is: open line of sight, or walls in between.
   occ(x, y, z) { const c = this.cam; return this.world.trace(c.x, c.y, c.z, x, y, z).f > .98 ? 0 : .75; }
   sees(a, b) { return this.world.clear(a.x, a.y + 60, a.z, b.x, b.y + 60, b.z) && !smokeBlocks(this.world, a.x, a.y + 60, a.z, b.x, b.y + 50, b.z); }
@@ -334,7 +336,7 @@ export class Game {
   dealt(src, t, dmg, part, w, dx = 0, dy = 0, dz = 0) {
     if (t.protect) return; dmg = Math.round(dmg * 10) / 10;
     if (src === this.eyes && this.isFoe(src, t)) { // the world tells you that you hit: blood, a flinch, the thud, the ring of a helmet. Markers are a setting
-      if (part === 0) this.A.play('headshot', { x: t.x, y: t.y + LIFT[0], z: t.z, near: true }); if (this.ui.settings.hitMarks) { this.ui.hitmarker(part === 0, false); if (part) this.A.play('hit'); }
+      if (part === 0) this.A.play(this.match.mode === 3 && !t.helmet ? 'skull' : 'headshot', { x: t.x, y: t.y + LIFT[0], z: t.z, near: true }); if (this.ui.settings.hitMarks) { this.ui.hitmarker(part === 0, false); if (part) this.A.play('hit'); }
     }
     if (src === this.me && t !== src && !t.protect) { const c = part !== 3 && !(this.match.mode === 3 && part === 0 && !t.helmet), v = this.guess ??= {}; v.hp = t.hp; v.armor = t.armor; this.tally(t, 0, Math.min(t.hp, applyArmor(v, dmg, w, c))); }
     if (t.owned) this.damage(t, src, dmg, part, w, dx, dy, dz); else this.push([EV.hit, src.id, t.id, dmg, part, w, t.life, Math.round(dx * 100), Math.round(dy * 100), Math.round(dz * 100)], 1.5);
@@ -447,7 +449,7 @@ export class Game {
     const b = e.buf.length >= 24 ? e.buf.shift() : new Float64Array(8), f = s[5], last = e.buf[e.buf.length - 1];
     b[0] = t; b[1] = clamp(s[0], -2000, 2000); b[2] = clamp(s[1], -50, 1000); b[3] = clamp(s[2], -2000, 2000); b[4] = s[3] / 1000; b[5] = clamp(s[4] / 1000, -1.6, 1.6); b[6] = f; b[7] = s[10];
     if (last && last[7] !== b[7]) { e.buf.length = 0; e.x = b[1]; e.y = b[2]; e.z = b[3]; this.leaveBody(e); e.dead = 0; } e.buf.push(b);
-    this.A.handling?.(e, weaponId(s[6]), !!(f & F.reload), !!(f & F.scoped)); e.weapon = weaponId(s[6]); e.hp = clamp(s[7], 0, 100); e.kills = s[8] | 0; e.deaths = s[9] | 0; if (e.life !== s[10] || !(f & F.alive)) e.alive = !!(f & F.alive); e.life = s[10]; e.team = clamp(s[11] | 0, 0, 2);
+    this.A.handling?.(e, weaponId(s[6]), !!(f & F.reload), !!(f & F.scoped)); const w = weaponId(s[6]); if (w !== e.weapon) e.magout = e.magin = e.boltAt = 0; else if (f & F.reload && !e.reloading && !WEAPONS[w].shells) this.cue(e, w, WEAPONS[w].reload); e.weapon = w; e.hp = clamp(s[7], 0, 100); e.kills = s[8] | 0; e.deaths = s[9] | 0; if (e.life !== s[10] || !(f & F.alive)) e.alive = !!(f & F.alive); e.life = s[10]; e.team = clamp(s[11] | 0, 0, 2);
     e.protect = !!(f & F.protect); e.reloading = !!(f & F.reload); e.scoped = !!(f & F.scoped); e.walk = !!(f & F.walk); e.use = !!(f & F.use); if (s.length > 12) { e.armor = clamp(s[12] & 127, 0, 100); e.left = s[12] >> 7 & 7; }
   }
   event(from, [, type, a, b, c, d, g, h, i, j], p) {
@@ -501,18 +503,28 @@ export class Game {
   after(e, c, dt) { // shared consequences of movement for owned bodies
     const b = e.body, own = e === this.eyes; e.vx = b.vx; e.vy = b.vy; e.vz = b.vz; e.ground = b.ground; e.duckAmt = b.duckAmt; e.walk = !!c.walk || b.duck; e.reloading = !!e.gun.reloading; e.weapon = e.gun.cur;
     if (e.protect && this.time > e.protectUntil) e.protect = false;
-    if (b.jumped) this.A.jump(e.x, e.y, e.z, own); if (b.landed > 60 && own) this.dip = Math.min(7, b.landed * .014); if (b.landed > 180) { this.A.land(e.x, e.y, e.z, own, b.landed); if (b.landed > 250) this.R.fx.dust(e.x, e.y + 1, e.z); this.noise(e, .4); }
+    if (b.jumped) this.A.jump(e.x, e.y, e.z, own); if (b.landed > 60 && own) this.dip = Math.min(7, b.landed * .014); if (b.landed > 180) { this.A.land(e.x, e.y, e.z, own, b.landed, undefined, this.floor(e)); if (b.landed > 250) this.R.fx.dust(e.x, e.y + 1, e.z); this.noise(e, .4); }
     if (b.landed > 580 && !(own && this.cheats.god)) { const q = (b.landed - 580) * .25; e.hp = Math.max(1, e.hp - Math.floor(q)); }
     if (e.magdrop && this.time > e.magdrop) { e.magdrop = 0; if (e.gun.reloading) this.sim?.dropMag(e.weapon, e.x - Math.sin(e.yaw) * 14, e.y + e.eye - 16, e.z - Math.cos(e.yaw) * 14, e.vx, -20, e.vz); }
-    if (e.magin && this.time > e.magin) { e.magin = 0; if (e.gun.reloading) this.A.play('magin', own ? undefined : { x: e.x, y: e.y + 50, z: e.z, gain: .7 }); }
-    if (e.boltAt && this.time > e.boltAt) { e.boltAt = 0; if (e.gun.reloading) this.A.play(e.gun.def.shells ? 'pump' : 'bolt', own ? undefined : { x: e.x, y: e.y + 50, z: e.z, gain: .7 }); }
-    this.steps(e, dt);
+    this.cues(e); this.steps(e, dt);
+  }
+  // The sounds of a reload with a magazine, at the moments of its animation: set here, played by cues() if the reload is still going on.
+  cue(e, w, sec) { const q = reloadCues(w, sec); e.magout = this.time + q.out; e.magin = this.time + q.in; e.boltAt = this.time + q.bolt; e.boltName = q.name; }
+  cues(e) {
+    for (const k of CUES) if (e[k] && this.time > e[k]) { e[k] = 0; if (e.reloading) this.A.play(k === 'boltAt' ? e.boltName : k, e === this.eyes ? undefined : { x: e.x, y: e.y + 50, z: e.z, gain: .7 }); }
   }
   /** How far the present step has come, 0..1, or -1 when it makes no sound: legs and view keep time with what is heard. */
   stepOf(e) { const v = Math.hypot(e.vx, e.vz); return e.ground && v >= 145 && !e.walk ? Math.min(1, e.stride / stepLength(v)) : -1; }
   steps(e, dt) {
-    const v = Math.hypot(e.vx, e.vz); if (!e.ground || v < 145 || e.walk) { if (v < 60) e.stride = 40; return; }
-    if ((e.stride += v * dt) > stepLength(v)) { e.stride = 0; const r = this.world.trace(e.x, e.y + 8, e.z, e.x, e.y - 12, e.z); this.A.step(r.brush ? r.brush.top : 0, e.x, e.y, e.z, e === this.eyes, 1, e === this.eyes ? 0 : this.occ(e.x, e.y + 20, e.z)); this.noise(e, .4); }
+    const v = Math.hypot(e.vx, e.vz); if (!e.ground || v < 60) { if (v < 60) e.stride = 40; return; } const run = v >= 145 && !e.walk;
+    if ((e.stride += v * dt) > stepLength(v)) { e.stride = 0; this.A.step(this.floor(e), e.x, e.y, e.z, e === this.eyes, run, e === this.eyes ? 0 : this.occ(e.x, e.y + 20, e.z)); if (run) this.noise(e, .4); }
+  }
+  floor(e) { const r = this.world.trace(e.x, e.y + 8, e.z, e.x, e.y - 12, e.z); return r.brush ? r.brush.top : 0; }
+  // Jumps and landings of players simulated elsewhere: only their path tells.
+  airs(e) {
+    if (e.airLife !== e.life) { e.airLife = e.life; e.stood = e.ground; e.fall = 0; }
+    if (e.ground) { if (e.stood === false && e.fall < -180) this.A.land(e.x, e.y, e.z, false, -e.fall, undefined, this.floor(e)); e.fall = 0; } else { if (e.stood && e.vy > 100) this.A.jump(e.x, e.y, e.z, false); e.fall = Math.min(e.fall || 0, e.vy); }
+    e.stood = e.ground;
   }
   clock() {
     const m = this.match; m.left = Math.max(0, m.end - this.time); if (m.mode === 3) this.bomb.tick(TICK); if (!this.host) return;
@@ -559,6 +571,7 @@ export class Game {
     this.frameAt = performance.now(); this.drawnAt = this.time;
     this.acc = Math.min(this.acc + dt, .12); while (this.acc >= TICK) { this.acc -= TICK; this.tick(this.n = (this.n | 0) + 1); if (!this.active) return; }
     const now = performance.now(), f = this.acc / TICK;
+    for (const e of this.list) if (e.boltHeard && this.time > e.boltHeard) { e.boltHeard = 0; if (e.alive && PUMP[e.weapon]) this.A.play(WEAPONS[e.weapon].shells ? 'pump' : 'boltpull', e === this.eyes ? undefined : { x: e.x, y: e.y + 50, z: e.z, gain: .7 }); }
     for (const e of this.list) if (e.casing && this.time > e.casing) { e.casing = 0; if (e.alive && PUMP[e.weapon]) this.pumpOut(e); }
     for (const e of this.list) { // somebody else loading shells: only his state says so
       const t = !e.owned && e.alive && e.reloading && WEAPONS[e.weapon].shells; if (!t) { e.shellAt = 0; continue; }
@@ -567,7 +580,7 @@ export class Game {
     for (const e of this.list) {
       if (e.kind === 'me') continue;
       if (e.kind === 'bot') { const g = e.frac = clamp((this.time - e.stamp + this.acc) / (TICK * 2), 0, 1), p = e.prev, b = e.body; if (e.alive) { e.rx = p.x + (b.x - p.x) * g; e.ry = p.y + (b.y + b.smooth - p.y) * g; e.rz = p.z + (b.z - p.z) * g; } }
-      else { this.interpolate(e, now, dt); e.rx = e.x; e.ry = e.y; e.rz = e.z; if (e.alive) this.steps(e, dt); }
+      else { this.interpolate(e, now, dt); e.rx = e.x; e.ry = e.y; e.rz = e.z; if (e.alive) { this.airs(e); this.steps(e, dt); this.cues(e); } }
     }
     const me = this.me, p = me.prev, b = me.body, c = this.cam;
     me.blind = Math.max(0, me.blind - dt); this.dip = (this.dip || 0) * Math.exp(-dt * 7); this.dipNow = (this.dipNow || 0) + (this.dip - (this.dipNow || 0)) * Math.min(1, dt * 22);
