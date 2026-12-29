@@ -1,0 +1,4 @@
+// The other tests never load the files that need a page (main.js, ui.js, render.js): at least make sure a browser could.
+import test from 'node:test'; import assert from 'node:assert/strict'; import { execFile } from 'node:child_process'; import { promisify } from 'node:util'; import { readdirSync } from 'node:fs'; import { fileURLToPath } from 'node:url';
+const dir = fileURLToPath(new URL('../public/js/', import.meta.url)), run = promisify(execFile), files = readdirSync(dir, { recursive: true }).filter(f => f.endsWith('.js') && !f.startsWith('vendor'));
+test('every script parses', async () => { const bad = []; for (let i = 0; i < files.length; i += 4) await Promise.all(files.slice(i, i + 4).map(f => run(process.execPath, ['--check', dir + f]).catch(e => bad.push(f + ': ' + e.stderr.split('\n').find(l => /Error/.test(l)))))); assert.ok(files.length > 20); assert.deepEqual(bad, []); });

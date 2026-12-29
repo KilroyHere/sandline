@@ -59,7 +59,7 @@ export class Drops {
     const g = this.g, me = g.me; if (g.host && g.match.mode < 2) for (let i = this.list.length - 1; i >= 0; i--) if (g.time - this.list[i].at > STAY) this.list.splice(i, 1);
     this.near = null; if (!me.alive || !this.list.length) return; const cp = Math.cos(me.pitch), lx = -Math.sin(me.yaw) * cp, ly = Math.sin(me.pitch), lz = -Math.cos(me.yaw) * cp; let score = 1e9;
     for (const d of this.list) {
-      const l = off(me, d); if (l > REACH || Math.abs(me.y - d.y) > REACH_Y) continue; const dx = d.x - me.x, dy = d.y - me.y - me.eye, dz = d.z - me.z, s = l - 60 * (dx * lx + dy * ly + dz * lz) / (Math.hypot(dx, dy, dz) || 1);
+      const l = off(me, d); if (l > REACH || Math.abs(me.y - d.y) > REACH_Y) continue; const dx = d.x - me.x, dy = d.y - me.y - me.eye, dz = d.z - me.z, s = l - 220 * (dx * lx + dy * ly + dz * lz) / (Math.hypot(dx, dy, dz) || 1);
       if (l < STEP_ON && d.w < 4 && me.gun.slots[0] < 0 && !(d.by === me.id && g.time - d.at < 1.2)) this.ask(me, d); if (s < score && g.world.clear(me.x, me.y + me.eye, me.z, d.x, d.y + 6, d.z)) { score = s; this.near = d; }
     }
   }

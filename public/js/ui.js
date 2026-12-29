@@ -275,7 +275,7 @@ export function createUI(handlers = {}) {
   const arm = $('#arm'), amT = $('.am .big'), rsT = $('.am span'), gun = weaponIcon(); $('#arm .wi').appendChild(gun);
   const [aBox, tBox, bBox] = $('#top').children, aT = aBox.children[1], aL = aBox.children[0], bT = bBox.children[0], bL = bBox.children[1], tT = tBox.children[0], lim = tBox.children[1], aN = aBox.children[2], bN = bBox.children[2];
   const blind = $('#blind'), frz = $('#frz'), frzT = $('#frz span'), frzN = $('#frz b'), spec = $('#spec'), specN = $('#spec b'), specD = $('#spec i');
-  const rel = $('#rel'), relT = $('#rel p'), relB = $('#rel i'), relBar = $('#rel .bar'), scope = $('#scope'), prot = $('#prot'), pick = $('#pick'), perf = $('#perf');
+  const rel = $('#rel'), relT = $('#rel p'), relB = $('#rel i'), relBar = $('#rel .bar'), scope = $('#scope'), prot = $('#prot'), pickEl = $('#pick'), perf = $('#perf');
   const slotBox = $('#slots'), slots = Array.from({ length: SLOTS }, (_, i) => {
     const el = doc.createElement('div'), k = doc.createElement('b'), n = doc.createElement('span'), ic = weaponIcon(); el.className = 'pl'; el.hidden = true; k.textContent = i + 1; el.append(k, ic, n); slotBox.appendChild(el); return { el, ic, n, w: -1, on: false, c: -1 };
   });
@@ -429,7 +429,7 @@ export function createUI(handlers = {}) {
       const sc = !!h.scoped && !!h.alive && w === 2; if (sc !== L.scope) { L.scope = sc; scope.hidden = !sc; }
       const x = !!h.alive && w !== 2; if (x !== L.xh) { L.xh = x; xh.el.style.display = x ? '' : 'none'; }
       if (x) xh.spread(h.spread || 0);
-      const pk = h.alive && h.pick >= 0 ? h.pick : -1; if (pk !== L.pick) { L.pick = pk; pick.hidden = pk < 0; if (pk >= 0) pick.innerHTML = `<kbd>E</kbd>${GUNS[pk]}`; }
+      const pk = h.alive && h.pick >= 0 ? h.pick : -1; if (pk !== L.pick) { L.pick = pk; pickEl.hidden = pk < 0; if (pk >= 0) pickEl.innerHTML = `<kbd>E</kbd>${pk < 4 && !(h.slots?.[0] >= 0) ? "Take" : "Swap for"} ${GUNS[pk]}`; }
       const pr = !!h.protect && !!h.alive; if (pr !== L.prot) { L.prot = pr; prot.hidden = !pr; }
       if (dead) { if (h.alive && now > dMin || !dDur && now > dMin + 4500) api.death(null); else if (dDur) tickDeath(now); }
       if (S.showFps && now - L.perfAt > 250) {
