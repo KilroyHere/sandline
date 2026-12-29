@@ -51,7 +51,7 @@ export class BombMode {
     }
     if (m.rs === 2) {
       if (m.left > 0) return; if (R.over(m.sa, m.sb, m.round)) { m.rs = 0; return g.endMatch(); }
-      this.carry(m); m.round++; m.rs = 0; m.end = g.time + T.freeze; m.left = T.freeze; g.balance(); g.newRound(); return;
+      this.carry(m); m.round++; m.rs = 0; m.end = g.time + T.freeze; m.left = T.freeze; g.balance(); g.even(true); g.newRound(); return;
     }
     if (b.state === B.none) this.assign(m);
     const was = b.state, L = this.people(), win = R.tick(TICK, L, m.left, this.rest, this.clear);
