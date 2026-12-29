@@ -8,6 +8,12 @@ export const MATS = [
   { s: 192, c: [.45, .34, .22], skin: 12, per: 5.5, ric: .17 }, { s: 192, c: [.45, .38, .29], skin: 14, per: 6, ric: .17 }, { s: 0, c: [.36, .22, .1], skin: 6, per: .35, ric: .05 }, { s: 128, c: [.06, .22, .24], skin: 14, per: .12, ric: .24 },
   { s: 96, c: [.22, .12, .06], skin: 2, per: 1.2, ric: .05 }, { s: 160, c: [.58, .47, .34], skin: 8, per: 2.8, ric: .13 }, { s: 96, c: [.55, .12, .07], skin: 1, per: .2, ric: 0 }, { s: 64, c: [.05, .08, .1], skin: 1, per: .5, ric: 0 },
 ];
+// Skins: a brush can look like something else than it is made of. Rules, sounds and sparks go by the material, only the picture and
+// the bounce light by the skin. The numbers are layers of textures.js. o.look dresses a whole brush, o.lookTop its top alone.
+// o.turn: the grain runs along x instead of upwards. o.coarse: fewer triangles, for long thin things whose light the light map carries anyway.
+export const LOOK = { iron: 14, track: 15 }, LOOKS = { 14: { s: 128, c: [.17, .065, .04] }, 15: { s: 128, c: [.33, .24, .16] } };
+/** Texture scale and average colour of the side of a brush, as drawn. */
+export const skin = b => LOOKS[b.look] ?? MATS[b.side];
 export const SUN = (() => { const v = [0.52, 0.72, 0.4], l = Math.hypot(...v); return v.map(x => x / l); })();
 
 const M = MAT; export const HAIR = .25; // decoration that shares a plane with a wall stands this proud of it, or the two flicker
@@ -22,7 +28,7 @@ function prism(pts, y0, y1, side, o = {}) { // pts counter-clockwise seen from a
     const nx = -dz / l, nz = dx / l; if (Math.abs(nx) > .999 || Math.abs(nz) > .999) return;
     planes.push(nx, 0, nz, nx * p[0] + nz * p[1]);
   });
-  return { pts, y0, y1, side, top: o.top ?? side, planes: new Float64Array(planes), min, max, solid: o.solid !== false, fit: MATS[side].s === 0, smooth: o.smooth, tint: o.tint ?? 1 };
+  return { pts, y0, y1, side, top: o.top ?? side, planes: new Float64Array(planes), min, max, solid: o.solid !== false, fit: !o.look && MATS[side].s === 0, smooth: o.smooth, tint: o.tint ?? 1, look: o.look, lookTop: o.lookTop ?? (o.top === undefined ? o.look : undefined), turn: !!o.turn, coarse: !!o.coarse };
 }
 // What a map is built with. Every call adds brushes to B: solid ones stop people and bullets, deco() only shows, fence() only stops people.
 export function builders() {
@@ -105,7 +111,7 @@ export function buildGeometry(B, world, bounds) {
   const inside = (x, y, z, n) => world.solidAt(x + n[0] * 2, y + n[1] * 2, z + n[2] * 2);
   // quad a,b,c,d (ccw from outside), n normal, projected uv
   const quad = (b, a, u, v, n, mat, uvf, nf) => {
-    const U = Math.hypot(...u), V = Math.hypot(...v), small = b.solid ? 1 : 3;
+    const U = Math.hypot(...u), V = Math.hypot(...v), small = b.solid && !b.coarse ? 1 : 3;
     const nu = Math.max(1, Math.min(48, Math.round(U / STEP / small))), nv = Math.max(1, Math.min(24, Math.round(V / STEP / small)));
     const at = (i, j, k) => a[k] + u[k] * i / nu + v[k] * j / nv;
     const id = new Map(), use = [], first = pos.length / 3; let i0 = nu, i1 = 0, j0 = nv, j1 = 0;
@@ -129,13 +135,13 @@ export function buildGeometry(B, world, bounds) {
     charts.push({ a, u, v, n, i0, i1, j0, j1, nu, nv, w: size((i1 - i0) / nu * U), h: size((j1 - j0) / nv * V), first, last: pos.length / 3, x: 0, y: 0 });
   };
   for (const b of B) {
-    if (b.fence) continue; const { pts, y0, y1 } = b, S = MATS[b.side].s, TS = MATS[b.top].s;
+    if (b.fence) continue; const { pts, y0, y1 } = b, side = b.look ?? b.side, top = b.lookTop ?? b.top, S = skin(b).s, TS = (LOOKS[top] ?? MATS[top]).s;
     if (b.ramp) {
       const [x0, , z0] = b.min, [x1, , z1] = b.max, up = b.ramp > 0, s = S || 128, xl = up ? x0 : x1, xh = up ? x1 : x0;
-      quad(b, [x0, up ? y0 : y1, z1], [x1 - x0, (up ? 1 : -1) * (y1 - y0), 0], [0, 0, z0 - z1], b.n, b.top, (x, y, z) => [x / s, z / s]);
+      quad(b, [x0, up ? y0 : y1, z1], [x1 - x0, (up ? 1 : -1) * (y1 - y0), 0], [0, 0, z0 - z1], b.n, top, (x, y, z) => [x / s, z / s]);
       for (const [z, sg] of [[z0, -1], [z1, 1]]) { // side triangles as thin wedges
         const n = [0, 0, sg], base = pos.length / 3, N = 6;
-        for (let i = 0; i <= N; i++) { const x = xl + (xh - xl) * i / N; for (const y of [y0, y0 + (y1 - y0) * i / N]) { pos.push(x, y, z); nor.push(...n); uv.push(x / s, y / s); lay.push(b.side, 1); edge.push(...NONE); } }
+        for (let i = 0; i <= N; i++) { const x = xl + (xh - xl) * i / N; for (const y of [y0, y0 + (y1 - y0) * i / N]) { pos.push(x, y, z); nor.push(...n); uv.push(x / s, y / s); lay.push(side, 1); edge.push(...NONE); } }
         for (let i = 0; i < N; i++) { const p = base + i * 2, f = (sg > 0) === up; f ? idx.push(p, p + 2, p + 3, p, p + 3, p + 1) : idx.push(p, p + 3, p + 2, p, p + 1, p + 3); }
       }
       continue;
@@ -146,17 +152,17 @@ export function buildGeometry(B, world, bounds) {
       const q = pts[(i + 1) % pts.length], dx = q[0] - p[0], dz = q[1] - p[1], l = Math.hypot(dx, dz), n = [-dz / l, 0, dx / l], r0 = run; run += l;
       const N = v => { const h = Math.hypot(v[0] - cx, v[1] - cz); return [(v[0] - cx) / h, 0, (v[1] - cz) / h]; };
       const na = b.smooth && N(p), nb = b.smooth && N(q), ax = Math.abs(n[0]) > .7;
-      quad(b, [p[0], y0, p[1]], [dx, 0, dz], [0, y1 - y0, 0], n, b.side,
-        b.fit ? (x, y, z, s, t) => [s, t] : b.smooth ? (x, y, z, s) => [(r0 + s * l) / S, y / S] : (x, y, z) => [(ax ? z : x) / S, y / S], b.smooth ? t => na.map((v, k) => v + (nb[k] - v) * t) : 0);
+      quad(b, [p[0], y0, p[1]], [dx, 0, dz], [0, y1 - y0, 0], n, side,
+        b.fit ? (x, y, z, s, t) => [s, t] : b.smooth ? (x, y, z, s) => [(r0 + s * l) / S, y / S] : b.turn && !ax ? (x, y) => [y / S, x / S] : (x, y, z) => [(ax ? z : x) / S, y / S], b.smooth ? t => na.map((v, k) => v + (nb[k] - v) * t) : 0);
     });
     if (pts.length === 4) {
       const [a, , c, d] = pts, e = pts[1]; // reversed order seen from above gives an upward face
-      const uvt = TS ? (x, y, z) => [x / TS, z / TS] : (x, y, z, s, t) => [s, t];
-      quad(b, [a[0], y1, a[1]], [e[0] - a[0], 0, e[1] - a[1]], [d[0] - a[0], 0, d[1] - a[1]], [0, 1, 0], b.top, uvt);
-      if (y0 > 0) quad(b, [d[0], y0, d[1]], [c[0] - d[0], 0, c[1] - d[1]], [a[0] - d[0], 0, a[1] - d[1]], [0, -1, 0], b.side, S ? (x, y, z) => [x / S, z / S] : uvt);
+      const uvt = b.turn ? (x, y, z) => [z / TS, x / TS] : TS ? (x, y, z) => [x / TS, z / TS] : (x, y, z, s, t) => [s, t];
+      quad(b, [a[0], y1, a[1]], [e[0] - a[0], 0, e[1] - a[1]], [d[0] - a[0], 0, d[1] - a[1]], [0, 1, 0], top, uvt);
+      if (y0 > 0) quad(b, [d[0], y0, d[1]], [c[0] - d[0], 0, c[1] - d[1]], [a[0] - d[0], 0, a[1] - d[1]], [0, -1, 0], side, S ? (x, y, z) => [x / S, z / S] : uvt);
     } else {
-      const base = pos.length / 3, s = TS || 64; pos.push(cx, y1, cz); nor.push(0, 1, 0); uv.push(cx / s, cz / s); lay.push(b.top, b.tint); edge.push(...NONE);
-      for (const p of pts) { pos.push(p[0], y1, p[1]); nor.push(0, 1, 0); uv.push(p[0] / s, p[1] / s); lay.push(b.top, b.tint); edge.push(...NONE); }
+      const base = pos.length / 3, s = TS || 64; pos.push(cx, y1, cz); nor.push(0, 1, 0); uv.push(cx / s, cz / s); lay.push(top, b.tint); edge.push(...NONE);
+      for (const p of pts) { pos.push(p[0], y1, p[1]); nor.push(0, 1, 0); uv.push(p[0] / s, p[1] / s); lay.push(top, b.tint); edge.push(...NONE); }
       pts.forEach((_, i) => idx.push(base, base + 1 + i, base + 1 + (i + 1) % pts.length));
     }
   }

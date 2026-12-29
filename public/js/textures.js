@@ -4,8 +4,8 @@
 //   normal RGBA8, tangent-space normal derived from the height; blue = grain, so the detail layer gives relief and speckle in one lookup
 import * as THREE from './vendor/three.module.min.js';
 
-export const LAYER = { sand: 0, tan: 1, cream: 2, rose: 3, stone: 4, pave: 5, crate: 6, metal: 7, wood: 8, trim: 9, cloth: 10, glass: 11, detail: 12, barrel: 13 };
-export const LAYERS = 14;
+export const LAYER = { sand: 0, tan: 1, cream: 2, rose: 3, stone: 4, pave: 5, crate: 6, metal: 7, wood: 8, trim: 9, cloth: 10, glass: 11, detail: 12, barrel: 13, iron: 14, track: 15 };
+export const LAYERS = 16;
 
 const N = 512, W = N - 1, PX = N * N;
 let color, H, base;                      // output bytes, height of the current layer, byte offset of the current layer
@@ -173,6 +173,33 @@ function barrel() { // steel drum, v runs once over its height
   }
 }
 
+function iron() { // riveted plate in oxide red, sun-bleached, rust weeping from the seams
+  for (let y = 0, i = 0; y < N; y++) {
+    const sy = Math.min(y & 255, 256 - (y & 255)), row = Math.min(Math.abs((y & 255) - 14), Math.abs((y & 255) - 242));
+    for (let x = 0; x < N; x++, i++) {
+      const a = A[i], c = C[i], d = D[i], st = at(V, x, y >> 1), sx = Math.min(x & 255, 256 - (x & 255)), seam = Math.min(sx, sy), lap = smooth(1.5, 4, seam);
+      const col = Math.min(Math.abs((x & 255) - 14), Math.abs((x & 255) - 242)), along = col < row ? y : x, off = Math.min(col, row), rv = smooth(5.5, 3.5, Math.hypot(off, ((along + 16) & 31) - 16));
+      const rust = smooth(.58, .74, at(B, x + 210, y + 90) * .62 + c * .22 + st * .2 + smooth(40, 0, seam) * .12), sun = smooth(.45, .75, at(A, x + 60, y + 330)) * .4;
+      const v = (.88 + (a - .5) * .2 + (d - .5) * .08 + (st - .5) * .1 + rv * .1) * (.55 + lap * .45), q = .7 + c * .45 + (d - .5) * .3;
+      put(i, mix(mix(130, 154, sun) * v, 104 * q, rust), mix(mix(76, 108, sun) * v, 68 * q, rust), mix(mix(58, 88, sun) * v, 47 * q, rust), .3 + lap * .18 + rv * .4 + rust * (d - .5) * .2 + (c - .5) * .05);
+    }
+  }
+}
+
+function track() { // ballast with sleepers in it; the bed runs along x, its middle a quarter of the way down, sand from both sides
+  const T = N / 5, rnd = rng(17), off = [...Array(5)].map(() => [Math.floor(rnd() * 400), rnd(), (rnd() - .5) * 8]);
+  for (let y = 0, i = 0; y < N; y++) for (let x = 0; x < N; x++, i++) {
+    const w = ((y - 128 + 768) & W) - 256, a = A[i], b = B[i], c = C[i], d = D[i], k = Math.min(4, Math.floor(x / T)), [o, t, sh] = off[k], fx = Math.abs(x - (k + .5) * T);
+    const c2 = at(C, x * 2 + 40, y * 2 + 9), c3 = at(C, x * 3 + 7, y * 3 + 300), st = Math.max(c2, c3 * .96), rock = smooth(.36, .66, st), hue = at(C, (x >> 3) * 8 + 31, (y >> 3) * 8 + 77) - .5; // broken stone
+    const u = (.70 + rock * .30 + hue * .34 + (d - .5) * .2) * (.92 + (a - .5) * .2); let r = 166 * u, g = 145 * u, l = 119 * u, h = .32 + rock * .26 + (d - .5) * .1;
+    const e = Math.min(21 - fx, 158 - Math.abs(w + sh)) + (c - .5) * 5, wood = smooth(0, 3, e); // old timber, half sunk
+    if (wood > 0) { const gr = (at(V, y + o, x) - .5) * .5 + (at(V, y * 2 + o * 3, x + o) - .5) * .3, v = .8 + t * .24 + gr + (d - .5) * .12; r = mix(r, 112 * v, wood); g = mix(g, 90 * v, wood); l = mix(l, 68 * v, wood); h = mix(h, .5 + gr * .3 + smooth(0, 10, e) * .06, wood); }
+    const oil = smooth(70, 20, Math.abs(w)) * smooth(.4, .7, b) * .3; r *= 1 - oil; g *= 1 - oil; l *= 1 - oil;
+    const sand = smooth(178, 246, Math.abs(w) + (b - .5) * 90 + (c - .5) * 60), v = 1 + (a - .5) * .16 + (d - .5) * .13 + (c - .5) * .08; // drifts over the shoulders
+    const some = Math.max(sand, smooth(.62, .8, at(B, x + 99, y + 180)) * .55); put(i, mix(r, 193 * v, some), mix(g, 162 * v, some), mix(l, 125 * v, some), mix(h, .45 + (b - .5) * .2 + (d - .5) * .1, some));
+  }
+}
+
 function trim() { // dressed limestone
   const { dist, tone } = courses(2, 200, 312, 43, 4);
   for (let y = 0, i = 0; y < N; y++) for (let x = 0; x < N; x++, i++) {
@@ -221,7 +248,7 @@ function finish(layer, normal, strength, cavity) {
 
 const RECIPES = [ // paint, normal strength, cavity
   [sand, 5, .16], [() => plaster(197, 168, 134, 0, 0, .74), 6, .16], [() => plaster(214, 199, 174, 210, 330, .75), 6, .15], [() => plaster(192, 140, 114, 350, 120, .76), 6, .16],
-  [stone, 5, .2], [pave, 6, .2], [crate, 9, .12], [metal, 9, .06], [wood, 7, .16], [trim, 6, .16], [cloth, 3, .05], [glass, 6, 0], [detail, 5, 0], [barrel, 9, .06],
+  [stone, 5, .2], [pave, 6, .2], [crate, 9, .12], [metal, 9, .06], [wood, 7, .16], [trim, 6, .16], [cloth, 3, .05], [glass, 6, 0], [detail, 5, 0], [barrel, 9, .06], [iron, 8, .1], [track, 7, .13],
 ];
 
 // Resolves without waiting for timers, so loading is not throttled in a background tab.

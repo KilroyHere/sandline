@@ -86,8 +86,8 @@ const WORLD_FS = COMMON + SHADOW + FLASH + /* glsl */`
 uniform sampler2DArray uTex, uNrm; uniform sampler2D uLightMap; uniform vec3 cameraPosition;
 in vec3 vP, vN, vL; in vec4 vE, vM; in vec2 vUv; flat in float vLayer; flat in float vTint;
 out vec4 frag;
-const float GLOSS[14] = float[14](0., .02, .03, .02, .06, .12, .04, .45, .05, .08, 0., .9, 0., .4);
-const float RELIEF[14] = float[14](.45, .28, .24, .28, .6, .42, .1, .06, .1, .4, .1, 0., 0., .1); // strength of the fine grain in the normal
+const float GLOSS[16] = float[16](0., .02, .03, .02, .06, .12, .04, .45, .05, .08, 0., .9, 0., .4, .22, 0.);
+const float RELIEF[16] = float[16](.45, .28, .24, .28, .6, .42, .1, .06, .1, .4, .1, 0., 0., .1, .1, .45); // strength of the fine grain in the normal
 // close fit to skyBase away from the sun, for faint mirrors: a fifth of the cost
 vec3 skyMirror(float y) { float k = 1. - clamp(y, 0., 1.); k *= k; return mix(vec3(.20, .50, .76), vec3(1.12, 1.03, .86), k * k); }
 float fresnel(float c) { float k = 1. - max(c, 0.), q = k * k; return q * q * k; }
@@ -110,15 +110,16 @@ void main() {
       vec3 dc = vec3(axis == 1 ? vP.xz : axis == 0 ? vP.zy : vP.xy, ${LAYER.detail}. * 46.) / 46.; vec2 g1 = (axis == 1 ? dp1.xz : axis == 0 ? dp1.zy : dp1.xy) / 46., g2 = (axis == 1 ? dp2.xz : axis == 0 ? dp2.zy : dp2.xy) / 46.;
       vec3 g = textureGrad(uNrm, dc, g1, g2).xyz; grain = g.z; fine = (g.xy * 2. - 1.004) * near * RELIEF[L];
     }
-    if (L < 10) alb *= 1. + (grain - .5) * .42 * near;
+    if (L < 10 || L > 13) alb *= 1. + (grain - .5) * .42 * near;
   #endif
-  if (L < 11) alb *= .84 + .32 * macro.x;
+  if (L < 11 || L > 13) alb *= .84 + .32 * macro.x;
   if (!flatFace && L != 11 && L != 6) { // splashed dust and grime at the foot of walls
     float d = smoothstep(58., 0., vP.y - macro.y * 46.);
     alb = mix(alb, alb * vec3(.76, .69, .60), d * .5);
     alb = mix(alb, vec3(.50, .355, .21), smoothstep(13., 1., vP.y - macro.x * 9.) * .34);
   }
   if (L == 5) alb = mix(alb, vec3(.52, .375, .225) * (.85 + .3 * t.a), smoothstep(.50, .74, macro.y) * .55); // blown sand on paving
+  if (L == 14) alb = mix(vec3(dot(alb, vec3(.6, .5, .3))) * vec3(1.02, .95, .86), alb, smoothstep(.55, .95, vTint)); // the darker the ironwork, the less red paint is left on it
   alb *= vTint;
 
   // cotangent frame from screen derivatives, no tangents stored
@@ -130,7 +131,7 @@ void main() {
     Nb += axis == 1 ? vec3(fine.x, 0., fine.y) : axis == 0 ? vec3(0., fine.y, fine.x) : vec3(fine, 0.);
     // Nothing built has a razor edge: round the last inch towards the neighbouring face, chip it a little and rub it lighter
     float e = min(min(vE.x, vE.y), min(vE.z, vE.w)), ex = dFdx(e), ey = dFdy(e), px = max(abs(ex), abs(ey));
-    if (e < 3. && px < 1.6 && L != 0 && L < 10) {
+    if (e < 3. && px < 1.6 && L != 0 && (L < 10 || L == 14)) {
       float k = smoothstep(1.5, .15, e - (grain - .4) * 1.3 - (macro.y - .5)) * smoothstep(1.6, .5, px); vec3 o = -(a * ex + b * ey);
       Nb += o * (k * .8 * inversesqrt(max(dot(o, o), 1e-12))); alb *= 1. + k * (L == 7 ? .1 : .34 * grain);
     }
@@ -360,7 +361,7 @@ async function staticWorld(brushes, world) {
   const each = (list, b, fn) => { for (const i of list) { const x = g.pos[i * 3], y = g.pos[i * 3 + 1], z = g.pos[i * 3 + 2]; if (x >= b.min[0] - .1 && x <= b.max[0] + .1 && y >= b.min[1] - .1 && y <= b.max[1] + .1 && z >= b.min[2] - .1 && z <= b.max[2] + .1) fn(i, x, y, z); } };
   for (const b of brushes) {
     if (b.side === MAT.glass) { const wide = b.max[0] - b.min[0] > b.max[2] - b.min[2]; each(glassV, b, (i, x, y, z) => { g.uv[i * 2] = wide ? (x - b.min[0]) / (b.max[0] - b.min[0]) : (z - b.min[2]) / (b.max[2] - b.min[2]); g.uv[i * 2 + 1] = (y - b.min[1]) / (b.max[1] - b.min[1]); }); }
-    else if (b.side === MAT.metal && b.smooth) each(metalV, b, (i, x, y, z) => { // drums get their own layer
+    else if (b.side === MAT.metal && b.smooth && !b.look) each(metalV, b, (i, x, y, z) => { // drums get their own layer
       nl[i * 4 + 3] = LAYER.barrel; const top = g.nor[i * 3 + 1] > .5;
       if (top) { g.uv[i * 2] = x / 120; g.uv[i * 2 + 1] = .12 + (z - b.min[2]) / 200; } else { g.uv[i * 2] *= 128 / 87.4 * 2; g.uv[i * 2 + 1] = (y - b.min[1]) / (b.max[1] - b.min[1]); }
     });
@@ -402,7 +403,7 @@ function lanterns(lamps) {
 // Close-by dressing: drum rims, palm bark. Everything here is out of reach or within a unit or two of the collision shape.
 function dressing(brushes, palms) {
   const m = new Builder();
-  for (const b of brushes) if (b.side === MAT.metal && b.smooth) {
+  for (const b of brushes) if (b.side === MAT.metal && b.smooth && !b.look) {
     const x = (b.min[0] + b.max[0]) / 2, z = (b.min[2] + b.max[2]) / 2, L = [.34, .36, .38];
     m.lathe(x, z, [[13.9, b.y1 - 1.5], [14.8, b.y1 - 1], [14.8, b.y1 + 1], [13.4, b.y1 + 1], [13.2, b.y1]], 14, LAYER.barrel, 60, L, .95);
     for (const y of [14, 28]) m.lathe(x, z, [[13.9, b.y0 + y - 1.3], [14.9, b.y0 + y - .5], [14.9, b.y0 + y + .5], [13.9, b.y0 + y + 1.3]], 14, LAYER.barrel, 60, L, .95);
@@ -524,7 +525,7 @@ export async function createRenderer(canvas, world, onProgress = () => {}, { deb
   // Everything that belongs to one map. What is shared (textures, shaders, soldiers, effects) stays when the map changes.
   async function shape() {
     const map = world.map, brushes = map.build(), stat = await staticWorld(brushes, world); await breathe();
-    const near = dressing(brushes, map.palms), far = new Builder(); skyline(far, map);
+    const near = dressing(brushes, map.palms); map.dress?.({ m: near, LAYER }); const far = new Builder(); skyline(far, map);
     return { map, stat, near: near.geometry(), far: far.geometry(), leaf: foliage(map), lamps: lanterns(map.lamps), sample: lightSampler(stat, world) };
   }
   onProgress(.02, `Laying out ${world.map.name.toLowerCase()}`); await breathe();
