@@ -87,7 +87,7 @@ function readInput(dt) {
 }
 
 const STILL = { viewP: 0, viewY: 0, scope: 0, cur: 0, mag: [1], reloading: 0 }; // the gun of someone on another computer, whose ammunition is not known here
-const vm = { speed: 0, forward: 0, side: 0, ground: true, vy: 0, lookDX: 0, lookDY: 0, duck: 0, reloading: false, scoped: false, recoilP: 0, recoilY: 0, ammo: 1 };
+const vm = { speed: 0, forward: 0, side: 0, ground: true, vy: 0, lookDX: 0, lookDY: 0, duck: 0, reloading: false, scoped: false, recoilP: 0, recoilY: 0, ammo: 1, hp: 100 };
 const hud = { hp: 0, armor: 0, ammo: 0, reserve: 0, weapon: 0, slots: null, nades: 0, time: 0, scoreA: 0, scoreB: 0, teamMode: false, limit: 0, fps: 0, ping: 0, spread: 0, scoped: false, alive: true, protect: false, reloadFrac: 0 };
 // menu camera: from, to, look at
 const SHOTS = [[-1040, 150, 130, -760, 130, 60, 200, 90, -90], [-600, 190, -640, -420, 150, -700, 120, 70, -1010], [1040, 170, -100, 800, 190, -60, 100, 60, 0], [-1350, 120, 900, -1180, 110, 760, -200, 150, 500]];
@@ -99,7 +99,7 @@ function loop(t) {
     readInput(dt); if (!(game.offline && state === 'paused')) game.frame(dt); if (!game.active) return;
     const me = game.eyes, g = me.gun || STILL, up = me.alive, c = game.cam, rad = Math.PI / 180; game.flinch = (game.flinch || 0) * Math.exp(-dt * 9); game.shake = (game.shake || 0) * Math.exp(-dt * 6);
     const sh = game.shake * .02; cam.position.set(c.x, c.y, c.z); cam.rotation.set(c.pitch + (up ? g.viewP + game.flinch : 0) * rad + (up ? game.punch.pitch : 0) + Math.sin(t * .0011) * .0009 * (up && g.scope ? 2 : 1) + Math.sin(t * .05) * sh, c.yaw - (up ? g.viewY + (game.flinchY || 0) * game.flinch : 0) * rad + Math.sin(t * .00073) * .0008 * (g.scope ? 2 : 1) + (up ? game.punch.yaw : 0), Math.sin(t * .041) * sh + (up ? game.punch.roll : 0), 'YXZ');
-    const sy = Math.sin(me.yaw), cy = Math.cos(me.yaw); vm.speed = Math.hypot(me.vx, me.vz); vm.forward = -me.vx * sy - me.vz * cy; vm.side = me.vx * cy - me.vz * sy; vm.ground = me.ground; vm.vy = me.vy; vm.duck = me.duckAmt; vm.reloading = !!g.reloading; vm.scoped = g === STILL ? me.scoped : g.scope > 0; vm.recoilP = g.viewP; vm.recoilY = g.viewY; vm.ammo = g.mag[g.cur]; if (me !== game.me) { vm.lookDX = game.lookDX; vm.lookDY = game.lookDY; } view.update(dt, vm);
+    const sy = Math.sin(me.yaw), cy = Math.cos(me.yaw); vm.speed = Math.hypot(me.vx, me.vz); vm.forward = -me.vx * sy - me.vz * cy; vm.side = me.vx * cy - me.vz * sy; vm.ground = me.ground; vm.vy = me.vy; vm.duck = me.duckAmt; vm.hp = me.hp; vm.reloading = !!g.reloading; vm.scoped = g === STILL ? me.scoped : g.scope > 0; vm.recoilP = g.viewP; vm.recoilY = g.viewY; vm.ammo = g.mag[g.cur]; if (me !== game.me) { vm.lookDX = game.lookDX; vm.lookDY = game.lookDY; } view.update(dt, vm);
     A.listener(c.x, c.y, c.z, c.yaw, c.pitch); const h = me.gun ? me : game.me; drawHud(t, h, h.gun);
   } else if (state !== 'loading') { // menu: slow glide over the town
     const k = (t / 14000) % SHOTS.length, a = SHOTS[k | 0], f = k % 1; // slow dolly shots through the streets

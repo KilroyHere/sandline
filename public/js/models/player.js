@@ -121,7 +121,7 @@ export class PlayerModel {
     this.legs = [-1, 1].map(side => ({ side, x: 0, y: 0, z: 0, yaw: 0, fromX: 0, fromY: 0, fromZ: 0, fromYaw: 0, floor: 0, down: true, t: 0, lift: 0, pitch: 0, foot: V(), hip: ID['thigh' + (side < 0 ? 'L' : 'R')], shin: ID['shin' + (side < 0 ? 'L' : 'R')], ankle: ID['foot' + (side < 0 ? 'L' : 'R')] }));
     this.groundAt = null; this.ragdoll = false;
     const S = (f, d) => { const s = new Spring(f, d); (this.springs ||= []).push(s); return s; };
-    this.kick = S(24, 0.5); this.rise = S(20, 0.5); this.land = S(12, 0.55); this.leanX = S(8, 0.75); this.leanZ = S(8, 0.75); this.drop = S(9, 0.9);
+    this.kick = S(24, 0.5); this.rise = S(20, 0.5); this.land = S(12, 0.55); this.leanX = S(8, 0.75); this.leanZ = S(8, 0.75); this.drop = S(9, 0.9); this.brake = S(15, 0.55);
     this.flinchX = S(20, 0.55); this.flinchZ = S(20, 0.55); this.flinchTwist = S(18, 0.55); this.nodX = S(24, 0.5); this.nodZ = S(24, 0.5); this.fold = S(17, 0.6); this.buckle = S(15, 0.65); this.push = S(16, 0.7); this.pushX = S(16, 0.7);
     this.fall = { active: false, time: 0, turn: 0, turned: 0, side: 1, rate: 1, head: false };
     this.team = -1; this.weapon = -1; this.lod = Math.floor(made++ / TEAMS) % LODS; // the warm-up frame deals teams out in turn, so this uploads every version of every team; the first update picks the right one
@@ -138,19 +138,21 @@ export class PlayerModel {
   }
 
   fire() {
-    this.kick.kick(KICK[this.weapon]);
+    this.kick.kick(KICK[this.weapon]); this.quiet = 0; this.effort = Math.min(1, this.effort + 0.02); // a fight takes it out of you too
     this.rise.kick(KICK[this.weapon] * 0.03);
     if (this.weapon >= 6) this.strike = 1;
   }
 
   /** Flinch of the struck region. part: 0 head, 1 chest, 2 stomach, 3 legs; dx, dz: world direction of the shot. */
   hit(part, dx, dz, power = 1) {
+    this.quiet = 0; this.effort = Math.min(1, this.effort + 0.12 * power);
     const l = Math.hypot(dx, dz) || 1, sin = Math.sin(this.root.rotation.y), cos = Math.cos(this.root.rotation.y), k = clamp(power, 0, 2.5);
     const x = (dx * cos - dz * sin) / l * k, z = (dx * sin + dz * cos) / l * k; // to the model's right, to its back
     if (part === 0) { this.nodX.kick(z * 0.42); this.nodZ.kick(x * -0.36); this.flinchX.kick(z * 0.07); }
     else if (part === 1) { this.flinchX.kick(z * 0.15); this.flinchZ.kick(x * -0.13); this.flinchTwist.kick((this.kickSide = -(this.kickSide || 1)) * 0.17 * k); this.nodX.kick(z * -0.12); this.push.kick(z * 1.1); this.pushX.kick(x * 1.1); }
     else if (part === 2) { this.fold.kick(0.2 * k); this.push.kick(z * 1.8); this.pushX.kick(x * 1.6); this.nodX.kick(-0.12 * k); }
-    else { this.buckle.kick(3.2 * k); this.flinchZ.kick(x * 0.09); this.pushX.kick(x * 1.4); this.flinchX.kick(-0.06 * k); }
+    else { this.limp = Math.min(1, this.limp + 0.45 + 0.4 * k); this.limpSide = x > 0 ? -1 : 1; this.buckle.kick(4.6 * k); this.fold.kick(0.1 * k); // the leg gives, and is favoured for a while
+       this.flinchZ.kick(x * 0.09); this.pushX.kick(x * 1.4); this.flinchX.kick(-0.06 * k); }
   }
 
   /** dirX, dirZ: world direction the killing shot was travelling. Used when there is no physics ragdoll. */
@@ -162,7 +164,7 @@ export class PlayerModel {
   }
 
   reset() {
-    this.fall.active = false; this.ragdoll = false; this.strike = 0; this.swap = 0; this.clock = Math.random() * 20; this.lungs = this.clock; this.effort = 0; this.breath = 0; this.kneel = 0;
+    this.fall.active = false; this.ragdoll = false; this.strike = 0; this.swap = 0; this.clock = Math.random() * 20; this.lungs = this.clock; this.effort = 0; this.breath = 0; this.kneel = 0; this.limp = 0; this.limpSide = 1; this.brace = 0; this.hurt = 0; this.rest = 0; this.quiet = 9; this.wx = 0; this.wz = 0;
     this.phase = 0; this.gait = 0; this.legYaw = 0; this.airborne = 0; this.duck = 0; this.reload = 0; this.reloadClock = 0; this.vx = 0; this.vz = 0; this.ax = 0; this.az = 0;
     this.moving = false; this.backwards = false; this.dirX = 0; this.dirZ = -1; this.wasGround = true; this.fallSpeed = 0; this.lastY = null; this.fresh = true; this.headYaw = 0; this.lastYaw = null;
     for (const s of this.springs) s.reset();
@@ -228,7 +230,10 @@ export class PlayerModel {
     const sin = Math.sin(s.yaw), cos = Math.cos(s.yaw), ground = !!s.ground, speed = Math.hypot(s.vx, s.vz);
     const lx = s.vx * cos - s.vz * sin, lz = s.vx * sin + s.vz * cos; // velocity in body space: right, back
     if (dt > 0) { // smoothed acceleration drives the lean
-      const k = approach(14, dt); this.ax += ((lx - this.vx) / dt - this.ax) * k; this.az += ((lz - this.vz) / dt - this.az) * k; this.vx = lx; this.vz = lz;
+      // Taken in the world and then turned: running a curve leans into it, and looking around while running does not.
+      const k = approach(14, dt), gx = (s.vx - this.wx) / dt, gz = (s.vz - this.wz) / dt; this.ax += (gx * cos - gz * sin - this.ax) * k; this.az += (gx * sin + gz * cos - this.az) * k; this.vx = lx; this.vz = lz; this.wx = s.vx; this.wz = s.vz;
+      this.limp = Math.max(0, this.limp - dt * 0.55); this.brace = Math.max(0, this.brace - dt * 2.6); this.quiet += dt;
+      this.hurt += (clamp((50 - (s.hp ?? 100)) / 50, 0, 0.9) - this.hurt) * approach(3, dt); this.rest += ((this.quiet > 1.6 ? 1 : 0) - this.rest) * approach(this.quiet > 1.6 ? 2.5 : 16, dt); // the gun is back up at the first shot
       if (this.lastY !== null) { if (!ground) this.fallSpeed = (s.y - this.lastY) / dt; else if (!this.wasGround) this.land.kick(clamp(-this.fallSpeed / 48, 0.6, 7)); }
       const turn = this.lastYaw === null ? 0 : angleDelta(s.yaw - this.lastYaw) / dt; this.lastYaw = s.yaw; this.headYaw += (clamp(turn * 0.045, -0.3, 0.3) - this.headYaw) * approach(9, dt);
     }
@@ -274,6 +279,7 @@ export class PlayerModel {
       const back = l => (l.x - s.x) * wx + (l.z - s.z) * wz;
       this.phase = back(legs[0]) < back(legs[1]) ? duty : (duty + 0.5) % 1;
     }
+    if (!moving && this.moving && ground && this.gait > 0.5) { this.brace = 1; this.braceX = wx; this.braceZ = wz; this.braceFoot = (legs[0].x - legs[1].x) * wx + (legs[0].z - legs[1].z) * wz > 0 ? -1 : 1; } // the front foot takes the weight
     this.moving = moving;
     if (moving) this.phase = (this.phase + speed * dt / stride) % 1;
     const narrow = 1 - run * 0.55, heading = yaw + (moving ? this.legYaw : 0);
@@ -282,6 +288,7 @@ export class PlayerModel {
       // Where this foot wants to stand when the body is at rest.
       const rx = side * (5.4 * narrow + duck * 1.2), rz = moving ? 0 : side > 0 ? 3.4 + duck * 9.5 : -2.6 - duck * 5.5, c = Math.cos(heading), n = Math.sin(heading);
       let tx = s.x + rx * c + rz * n, tz = s.z + rz * c - rx * n;
+      if (!moving && this.brace > 0.35 && side === this.braceFoot) { tx += this.braceX * 8; tz += this.braceZ * 8; }
       l.pitch = 0;
       if (still) { this.plant(l, tx, tz, heading + splay, s.y, ground); if (ground) continue; l.down = true; l.lift = 0; continue; }
       let u = this.phase + (side > 0 ? 0.5 : 0); if (u >= 1) u -= 1;
@@ -332,18 +339,21 @@ export class PlayerModel {
   /** Pelvis, spine, neck and head. */
   updateBody(dt, s, run, pitch) {
     const { p, q, legs, gait, duck, airborne: air, grip } = this, step = this.phase * 2 * PI, sway = Math.sin(step) * gait;
-    const leanX = this.leanX.step(dt, clamp(this.vz / 250, -1, 1) * 0.19 + clamp(this.az / 1800, -1, 1) * 0.13), leanZ = this.leanZ.step(dt, clamp(this.vx / 250, -1, 1) * -0.05 + clamp(this.ax / 1800, -1, 1) * -0.12);
-    const land = Math.max(-1.5, this.land.step(dt)), breathe = (Math.sin(this.lungs) + 0.18 * Math.sin(this.lungs * 2 + 1)) * (0.75 + this.effort * 1.1), shift = Math.sin(this.clock * 0.43) * (1 - gait) * (1 - duck);
+    const leanX = this.leanX.step(dt, clamp(this.vz / 250, -1, 1) * 0.19 + clamp(this.az / 1800, -1, 1) * 0.3), leanZ = this.leanZ.step(dt, clamp(this.vx / 250, -1, 1) * -0.05 + clamp(this.ax / 1800, -1, 1) * -0.24);
+    const land = Math.max(-1.5, this.land.step(dt)), breathe = (Math.sin(this.lungs) + 0.18 * Math.sin(this.lungs * 2 + 1)) * (0.75 + this.effort * 1.9 + this.hurt * 0.5), shift = Math.sin(this.clock * 0.43) * (1 - gait) * (1 - duck);
+    // Slowing down sinks the hips; a hurt leg dips under the weight and is hurried off.
+    const pace = Math.hypot(this.vx, this.vz), slow = pace > 40 ? clamp(-(this.ax * this.vx + this.az * this.vz) / pace / 1200, 0, 1) : this.brace * 0.5, sit = this.brake.step(dt, air > 0.5 ? 0 : slow * 5);
+    const favour = this.limp * gait * Math.max(0, Math.sin(step) * this.limpSide), hunch = this.hurt * 0.11 * (1 - duck * 0.6) + this.effort * 0.05 * (1 - gait);
     const fx = this.flinchX.step(dt), fz = this.flinchZ.step(dt), ft = this.flinchTwist.step(dt), fold = this.fold.step(dt), buckle = this.buckle.step(dt), nx = this.nodX.step(dt), nz = this.nodZ.step(dt), push = this.push.step(dt), pushX = this.pushX.step(dt);
     // The hips follow the lower foot over steps and slopes, sink with speed and absorb landings.
     const low = clamp(Math.min(legs[0].y, legs[1].y) - s.y, -15, 0), sink = this.drop.step(dt, air > 0.5 ? 0 : low);
     const bounce = Math.cos(step * 2 - 0.6) * (0.35 + run) * gait;
-    const hipY = HIP - DUCK_DROP * duck - run * 0.7 - land - Math.max(0, buckle) + bounce + sink + air * 0.8;
-    const lean = leanX + pitch * 0.22 - duck * 0.2 - 0.06 - air * 0.05 - fold * 0.9 + fx - Math.max(0, land) * 0.035;
+    const hipY = HIP - DUCK_DROP * duck - run * 0.7 - land - Math.max(0, buckle) - sit - favour * 3.2 - this.hurt * 0.8 + bounce + sink + air * 0.8;
+    const lean = leanX + pitch * 0.22 - duck * 0.2 - 0.06 - air * 0.05 - fold * 0.9 - hunch * 0.5 + fx - Math.max(0, land) * 0.035;
     p[PELVIS].set(sway * 0.9 * (1 - run * 0.4) + shift * 0.9 + pushX, hipY, duck * 1.6 - lean * 6 - run * 1.2 + push);
     euler(this.pelvisR, lean * 0.45 - duck * 0.12, this.legYaw * 0.75 + grip.blade * 0.25 * (1 - gait) + Math.cos(step) * (0.05 * gait + 0.13 * run), leanZ * 0.6 + Math.sin(step) * 0.07 * gait * (1 - run * 0.3) + shift * 0.03);
     q[PELVIS].copy(this.pelvisR).multiply(BIND_Q[PELVIS]);
-    euler(this.chestR, lean + breathe * 0.007, grip.blade + this.legYaw * 0.12 - Math.cos(step) * (0.025 * gait + 0.08 * run) + ft, leanZ - Math.sin(step) * 0.035 * gait - shift * 0.035 + fz);
+    euler(this.chestR, lean - hunch + breathe * 0.012, grip.blade + this.legYaw * 0.12 - Math.cos(step) * (0.025 * gait + 0.08 * run) + ft, leanZ - Math.sin(step) * 0.035 * gait - shift * 0.035 + fz - favour * 0.12 * this.limpSide);
     _q.slerpQuaternions(this.pelvisR, this.chestR, 0.5);
     this.fk(SPINE, _q); this.fk(CHEST, this.chestR);
     // The head holds its line on the target while the body moves underneath it.
@@ -397,8 +407,8 @@ export class PlayerModel {
     line.copy(SHOULDERS).applyQuaternion(this.chestR).add(p[CHEST]); // moves with the chest but aims on its own
     line.y += this.breath * 0.14;
     const nade = this.weapon >= FIRST_NADE;
-    euler(aimQ, pitch + rise + this.reload * 0.2 - dip * 0.5 + Math.cos(step * 2) * 0.012 * run + this.breath * 0.004, Math.sin(step) * 0.028 * run + Math.sin(this.clock * 0.9) * 0.004 + this.reload * 0.14 + this.flinchTwist.x * 0.5 + this.headYaw * -0.15, this.reload * -0.16 + this.leanZ.x * 0.5);
-    gunP.copy(grip.gun); gunP.z += back; gunP.y -= dip * 2 + this.reload * 1.2 + this.duck * 0.4;
+    euler(aimQ, pitch + rise + this.reload * 0.2 - dip * 0.5 + Math.cos(step * 2) * 0.012 * run + this.breath * (0.004 + this.effort * 0.004) - this.rest * (this.hurt * 0.2 + this.effort * 0.07) * (1 - this.reload), Math.sin(step) * 0.028 * run + Math.sin(this.clock * 0.9) * 0.004 + this.reload * 0.14 + this.flinchTwist.x * 0.5 + this.headYaw * -0.15, this.reload * -0.16 + this.leanZ.x * 0.5);
+    gunP.copy(grip.gun); gunP.z += back; gunP.y -= dip * 2 + this.rest * (this.hurt * 1.6 + this.effort * 0.5) + this.reload * 1.2 + this.duck * 0.4;
     if (hit) { if (nade) { gunP.y += hit * 9; gunP.z += Math.sin((1 - this.strike) * PI * 2) * 9; } else { gunP.x -= hit * 6; gunP.y += hit * 3; gunP.z -= hit * 7; } }
     gunP.applyQuaternion(aimQ).add(line); gunQ.copy(aimQ).multiply(grip.tilt);
     if (hit && !nade) gunQ.multiply(euler(_q, -hit * 0.4, hit * 0.8, 0));
@@ -424,7 +434,7 @@ export class PlayerModel {
   solveArm(n, goal) {
     const { p, q } = this, a = ARMS[n], chest = this.chestR;
     // The collar bone rolls towards the hand, more so when the arm is stretched.
-    p[a.clav].copy(LOCAL_P[a.clav]).applyQuaternion(q[CHEST]).add(p[CHEST]); p[a.clav].y += this.breath * 0.13; // shoulders rise with the breath
+    p[a.clav].copy(LOCAL_P[a.clav]).applyQuaternion(q[CHEST]).add(p[CHEST]); p[a.clav].y += this.breath * (0.13 + this.effort * 0.12); // shoulders rise with the breath
     _a.copy(LOCAL_P[a.upper]).applyQuaternion(_q.copy(chest).multiply(BIND_Q[a.clav])); _b.subVectors(goal.p, p[a.clav]);
     const far = clamp((_b.length() - 19) / 9, 0, 1); _r.setFromUnitVectors(_a.normalize(), _b.normalize()); _q.identity().slerp(_r, 0.1 + far * 0.3);
     q[a.clav].copy(_q).multiply(chest).multiply(BIND_Q[a.clav]);

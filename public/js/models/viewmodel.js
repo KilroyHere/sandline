@@ -270,6 +270,8 @@ export class ViewModel {
     if (this.set.cycle) this.queueCycle = 0.2; // let the recoil land before working the bolt
   }
 
+  /** Hit in the leg: the gun drops with the body and is brought back up. */
+  stumble(k) { this.land.kick(-0.9 * k); this.roll.kick(0.05 * k * (Math.random() < 0.5 ? -1 : 1)); }
   reload(seconds) { if (this.set.reload) { this.queueCycle = 0; this.start(this.set.reload, seconds); } }
   cancelReload() { if (this.action && this.action === this.set.reload) this.start(null, 1); }
   inspect() { if (!this.action) this.start(this.set.inspect, 3.2); }
@@ -350,7 +352,8 @@ export class ViewModel {
     const back = this.kickZ.step(dt), up = this.kickY.step(dt), rise = this.kickP.step(dt), twist = this.kickR.step(dt), jolt = this.jolt.step(dt);
     // Breathing: slow, slightly irregular, deeper just after running.
     this.effort = (this.effort || 0) + (clamp(speed / 250, 0, 1) - (this.effort || 0)) * approach(speed > 100 ? 0.5 : 0.25, dt);
-    const calm = 1 - this.stride, breathe = (Math.sin(this.clock * 1.45) + 0.35 * Math.sin(this.clock * 0.83 + 1)) * (0.045 + 0.05 * this.effort) * calm * (s.scoped ? 0.4 : 1), drift = Math.sin(this.clock * 0.61) * 0.03 * calm;
+    this.lungs = (this.lungs || 0) + dt * (1.45 + 1.5 * this.effort); const worn = clamp((40 - (s.hp ?? 100)) / 40, 0, 1);
+    const calm = 1 - this.stride, breathe = (Math.sin(this.lungs) + 0.35 * Math.sin(this.lungs * 0.57 + 1)) * (0.045 + 0.085 * this.effort + 0.04 * worn) * calm * (s.scoped ? 0.4 : 1), drift = Math.sin(this.clock * 0.61) * 0.03 * calm;
 
     const h = HOLD[this.weapon].hip, p = this.pose, gun = this.gun;
     gun.position.set(
