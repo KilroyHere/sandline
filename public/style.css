@@ -177,6 +177,7 @@ kbd { display: inline-block; min-width: 1.7em; padding: .1em .45em; border-radiu
 #hurt, #low { inset: 0; opacity: 0; pointer-events: none; }
 #hurt { background: radial-gradient(ellipse at center, transparent 52%, rgba(196, 38, 6, .62) 100%); will-change: opacity; }
 #low { background: radial-gradient(ellipse at center, transparent 58%, rgba(150, 26, 2, .6) 100%); transition: opacity .3s; } #low.on { opacity: 1; }
+#pick { left: 50%; top: 64%; transform: translateX(-50%); display: flex; align-items: center; gap: .55rem; font-weight: 700; text-shadow: 0 1px 4px var(--ink), 0 0 2px var(--ink); }
 #prot { left: 50%; bottom: 7.6rem; transform: translateX(-50%); display: flex; align-items: center; gap: .55rem; padding: .45rem .9rem; font-weight: 700; background: var(--paper); color: var(--ink); border-radius: 2px; } #prot .ic { height: 1.2rem; }
 
 #hud.out #slots, #hud.out:has(#spec:not([hidden])) :is(#vit, #arm) { visibility: hidden; }

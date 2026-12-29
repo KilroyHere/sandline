@@ -8,11 +8,12 @@ import { NAV } from './baked.js';
 import { PlayerModel, gunGeometry } from './models.js';
 import { Punch } from './punch.js';
 import { BombMode } from './bomb.js';
+import { Drops } from './drops.js';
 import { T } from './rounds.js';
 import * as THREE from './vendor/three.module.min.js';
 
 const F = { ground: 1, duck: 2, walk: 4, reload: 8, alive: 16, scoped: 32, protect: 64, use: 128 };
-const EV = { shot: 0, hit: 1, die: 2, nade: 3, chat: 4, buy: 5 };
+const EV = { shot: 0, hit: 1, die: 2, nade: 3, chat: 4, buy: 5, drop: 6, take: 7, got: 8 };
 const BUY = T.freeze, FREEZE = 5, ROUND = 100, AFTER = 4, CORPSES = 8, LIFT = [63, 50, 36, 16]; // height of each body part
 const RESPAWN = 2.5, PROTECT = 1.5, END_TIME = 9, MAX_PLAYERS = 16;
 const BOT_NAMES = ['Marlow', 'Okafor', 'Reyes', 'Ingrid', 'Tomasz', 'Yusra', 'Dmitri', 'Paloma', 'Hugo', 'Sable'];
@@ -45,7 +46,7 @@ export class Game {
     this.ground = (x, y, z) => { const r = world.trace(x, y + 20, z, x, y - 20, z); return r.f < 1 && !r.startSolid ? y + 20 - 40 * r.f : y; };
     this.path = { hit: null, impact: (x, y, z, nx, ny, nz, m, exit) => this.impact(x, y, z, nx, ny, nz, m, exit), leg: (...a) => this.leg(...a) }; this.names = Array.from({ length: 8 }, () => ({ name: '', x: 0, y: 0, hp: 0, visible: 0 }));
     this.nadeId = 0; this.enemies = []; this.allies = []; this.dots = []; this.foe = e => this.isFoe(this.shooter, e);
-    this.cam = { x: 0, y: 80, z: 0, yaw: 0, pitch: 0 }; this.punch = new Punch(); A.setOccluder?.((x, y, z) => this.occ(x, y, z)); this.bomb = new BombMode(this);
+    this.cam = { x: 0, y: 80, z: 0, yaw: 0, pitch: 0 }; this.punch = new Punch(); A.setOccluder?.((x, y, z) => this.occ(x, y, z)); this.bomb = new BombMode(this); this.drops = new Drops(this);
   }
   makeModel() { const m = new PlayerModel(this.R.actorMaterial); m.root.visible = false; m.groundAt = (x, y, z) => this.ground(x, y, z); this.R.scene.add(m.root); return m; }
 
@@ -79,7 +80,7 @@ export class Game {
   stop() {
     if (this.net) { this.net.onState = this.net.onLeave = () => {}; this.net.leave(); }
     for (const e of [...this.list]) this.remove(e);
-    for (const c of this.corpses) this.retire(c.model); this.corpses.length = 0; this.world.smokes = this.smokes = []; this.world.dyn = []; this.R.fx.smokeClear?.(); this.active = false; this.net = null; this.frameAt = undefined; this.me = this.spec = this.held = null; this.watching = false; this.peers.clear(); this.nades.length = 0; this.match = null; this.host = false; for (const m of this.nadeMeshes) m.visible = false; this.view.setVisible(false); this.bomb.stop();
+    for (const c of this.corpses) this.retire(c.model); this.corpses.length = 0; this.world.smokes = this.smokes = []; this.world.dyn = []; this.R.fx.smokeClear?.(); this.active = false; this.net = null; this.frameAt = undefined; this.me = this.spec = this.held = null; this.watching = false; this.peers.clear(); this.nades.length = 0; this.match = null; this.host = false; for (const m of this.nadeMeshes) m.visible = false; this.view.setVisible(false); this.bomb.stop(); this.drops.clear();
   }
   add(e) { this.ents.set(e.id, e); this.list.push(e); e.model = this.takeModel(); e.model.reset(); e.model.root.visible = false; e.modelTeam = -1; e.modelW = -1; return e; }
   remove(e) { this.ents.delete(e.id); const i = this.list.indexOf(e); if (i >= 0) this.list.splice(i, 1); this.retire(e.model); }
@@ -143,7 +144,7 @@ export class Game {
   }
   newMatch() {
     const o = this.opts; this.match = { id: (Math.random() * 1e9) | 0, mode: o.mode, limit: o.mode >= 2 ? 7 : o.mode ? 60 : 30, end: this.time + (o.mode === 3 ? BUY : o.mode === 2 ? FREEZE : 600), left: 600, phase: 0, bots: o.bots, diff: o.diff, round: 1, rs: 0, sa: 0, sb: 0 };
-    this.resetScores(); this.bomb.fresh();
+    this.resetScores(); this.bomb.fresh(); this.drops.clear();
   }
   resetScores() { for (const e of this.list) if (e.owned) { e.kills = e.deaths = 0; if (!this.match.mode) e.team = 0; else if (!e.team) e.team = e === this.me ? 1 : 2; } this.prev = null; this.sentWarn = false; }
   balance() {
@@ -272,7 +273,7 @@ export class Game {
   }
   die(t, src, w, part) {
     const l = t.last; this.push([EV.die, t.id, src?.id ?? t.id, w, part, t.life, Math.round(l.dx * 100), Math.round(l.dy * 100), Math.round(l.dz * 100)], 1.5); this.onDie(t, src || t, w, part === 0);
-    t.deaths++; t.respawn = this.match.mode >= 2 ? Infinity : this.time + RESPAWN + (t.kind === 'bot' ? Math.random() * 1.5 : 0); t.gun.cancel();
+    t.deaths++; t.respawn = this.match.mode >= 2 ? Infinity : this.time + RESPAWN + (t.kind === 'bot' ? Math.random() * 1.5 : 0); t.gun.cancel(); this.drops.leave(t);
     if (t.kind === 'me') { this.killer = src; this.view.setVisible(false); this.R.setFov(this.fov()); this.ui.death({ by: src && src !== t ? src.name : 'Yourself', weapon: w, hpLeft: src?.hp ?? 0, respawnIn: this.match.mode >= 2 ? undefined : RESPAWN }); }
   }
   onDie(t, src, w, head) {
@@ -288,7 +289,7 @@ export class Game {
     if (t.kind === 'me') { m.root.visible = true; this.poseModel(t, .016); } // my own body has not been drawn until now
     if (!sim) { m.die(dx, dz, head); return; }
     const taken = sim.ragdoll(m, { vx: t.vx, vy: t.vy, vz: t.vz, dx: L.dx || dx, dy: L.dy, dz: L.dz || dz, part: L.part, ...(this.time - L.at < .25 && !nade ? { x: x + L.x, y: y + L.y, z: z + L.z } : { x, y: y + LIFT[L.part] - 18 * t.duckAmt * .7, z }), power: nade ? 2.5 : [1, .95, 2.4, .6, 1.1, .6, .5][w] ?? 1, blast: nade }); m.taken = taken !== false; if (!m.taken) { m.die(dx, dz, head); return; }
-    m.setGunVisible?.(false); if (t.weapon < 7) sim.dropGun(t.weapon, x - Math.sin(t.yaw) * 14, y + 48 - 14 * t.duckAmt, z - Math.cos(t.yaw) * 14, t.yaw, t.pitch, t.vx * .8, 30, t.vz * .8);
+    m.setGunVisible?.(false); if (t.weapon === 6) sim.dropGun(t.weapon, x - Math.sin(t.yaw) * 14, y + 48 - 14 * t.duckAmt, z - Math.cos(t.yaw) * 14, t.yaw, t.pitch, t.vx * .8, 30, t.vz * .8);
   }
   throwNade(e, o, kind = 7) { if (this.nades.length >= 6) this.nades.shift(); this.nades.push({ kind, id: ++this.nadeId, age: 0, x: num(o[0]), y: num(o[1]), z: num(o[2]), vx: clamp(num(o[3]), -1500, 1500), vy: clamp(num(o[4]), -1500, 1500), vz: clamp(num(o[5]), -1500, 1500), fuse: NADE.fuse, by: e, team: e.team, spin: 0 }); }
   explode(n) {
@@ -312,6 +313,9 @@ export class Game {
 
   // ---------- network ----------
   push(ev, keep) { if (!this.net) return; this.events.push({ until: performance.now() + keep * 1000, d: [++this.seq, ...ev] }); if (this.events.length > 60) { const i = this.events.findIndex(e => e.d[1] === EV.shot); this.events.splice(Math.max(0, i), 1); } }
+  tellDrop(e, w, mag, res, p, yaw) { this.push([EV.drop, e.id, w, mag, res, ...p, yaw], 1.5); }
+  tellTake(e, id) { this.push([EV.take, e.id, id], .8); }
+  tellGot(e, d) { this.push([EV.got, e.id, d.w, d.mag, d.res], 1.5); }
   askBuy(item) { this.push([EV.buy, this.me.id, item], 1.5); }
   pack(e) {
     const f = (e.ground ? F.ground : 0) | (e.body.duck ? F.duck : 0) | (e.walk ? F.walk : 0) | (e.gun.reloading ? F.reload : 0) | (e.alive ? F.alive : 0) | (e.scoped ? F.scoped : 0) | (e.protect ? F.protect : 0) | (e.use && e.alive ? F.use : 0);
@@ -320,7 +324,7 @@ export class Game {
   sendState() {
     const me = this.me, now = performance.now(); let i = 0; while (i < this.events.length) this.events[i].until < now ? this.events.splice(i, 1) : i++;
     const o = { n: me.name, j: this.join, h: this.asleep() ? 1 : 0, u: now - this.idleAt < 1500 ? 1 : 0, t: Math.round(now), p: Math.round(this.net.ping || 0), s: this.pack(me), e: this.events.map(e => e.d) };
-    if (this.host && this.match) { const m = this.match; o.m = [m.id, m.mode, m.limit, Math.round(m.left * 10) / 10, m.phase, m.bots, m.diff, m.round, m.rs, m.sa, m.sb]; o.b = this.list.filter(e => e.kind === 'bot').map(e => [e.id, e.name, ...this.pack(e)]); if (m.mode === 3) { o.k = this.bomb.rules.pack(); o.q = this.bomb.rules.packPurses(this.list); } }
+    if (this.host && this.match) { const m = this.match; o.m = [m.id, m.mode, m.limit, Math.round(m.left * 10) / 10, m.phase, m.bots, m.diff, m.round, m.rs, m.sa, m.sb]; o.b = this.list.filter(e => e.kind === 'bot').map(e => [e.id, e.name, ...this.pack(e)]); o.d = this.drops.pack(); if (m.mode === 3) { o.k = this.bomb.rules.pack(); o.q = this.bomb.rules.packPurses(this.list); } }
     // stay inside the platform's 4 KiB limit by shedding the oldest cosmetic events first
     while (JSON.stringify(o).length > 3700) { const k = o.e.findIndex(e => e[1] === EV.shot); if (k < 0) { if (!o.e.length) break; o.e.shift(); } else o.e.splice(k, 1); }
     this.net.send(o);
@@ -340,7 +344,7 @@ export class Game {
     const first = !p.seen; p.seen = true; this.elect();
     if (id === this.hostId) {
       if (Array.isArray(o.m) && o.m[1] === 3 && !this.host) this.bomb.adopt(o);
-      if (Array.isArray(o.m)) this.adoptMatch(o.m);
+      if (Array.isArray(o.m)) this.adoptMatch(o.m); if (!this.host) this.drops.adopt(o.d);
       if (Array.isArray(o.b) && !this.host) {
         const live = new Set(); for (const b of o.b.slice(0, 10)) { if (!Array.isArray(b) || !/^b\d$/.test(b[0])) continue; live.add(b[0]); let q = this.ents.get(b[0]); if (!q) q = this.add(new Entity(b[0], text(b[1], 16), 'remotebot')); q.name = text(b[1], 16); q.kind = 'remotebot'; if (fresh) this.snapshot(q, b.slice(2), t, p); }
         for (const q of [...this.list]) if (q.kind === 'remotebot' && !live.has(q.id)) this.remove(q);
@@ -375,6 +379,9 @@ export class Game {
     else if (type === EV.die && speaks(a) && src && !src.owned) { const l = src.last; l.part = clamp(d | 0, 0, 3); l.dx = clamp(num(h) / 100, -1, 1); l.dy = clamp(num(i) / 100, -1, 1); l.dz = clamp(num(j) / 100, -1, 1); l.w = c | 0; this.onDie(src, this.ents.get(b) || src, clamp(c | 0, 0, 7), (d | 0) === 0); }
     else if (type === EV.nade && speaks(a) && src) this.throwNade(src, [c, d, g, h, i, j], clamp(b | 0, 7, 9));
     else if (type === EV.buy) { if (this.host && a === from && src) this.bomb.buy(src, b); }
+    else if (type === EV.drop) { if (this.host && speaks(a) && src && !src.owned) this.drops.put(src, b, num(c), num(d), num(g), num(h), num(i), num(j)); }
+    else if (type === EV.take) { if (this.host && a === from && src) this.drops.grant(src, b); }
+    else if (type === EV.got) { const w = b | 0; if (from === this.hostId && src?.owned && w >= 0 && w < 6) this.drops.got(src, w, clamp(num(c) | 0, 0, WEAPONS[w].mag), clamp(num(d) | 0, 0, WEAPONS[w].reserve)); }
     else if (type === EV.chat) { this.ui.chatLine(p.name, text(a, 120), this.ents.get(from)?.team || 0); this.A.play('chat'); }
   }
   chat(s) { s = text(s, 120).trim(); if (!s) return; this.ui.chatLine(this.me.name, s, this.me.team); this.push([EV.chat, s], 1.5); }
@@ -388,13 +395,13 @@ export class Game {
       step(W, b, c, dt, me); this.separate(me, dt); this.after(me, c, dt); me.gun.update(dt, c, b); c.reload = false;
       me.x = b.x; me.y = b.y; me.z = b.z; me.eye = b.eye;
     } else if (!this.match.phase && this.time > me.respawn) { this.spawn(me); this.view.setVisible(true); }
-    if (this.match.mode === 3 && this.host) this.bomb.think(live);
+    if (this.match.mode === 3 && this.host) this.bomb.think(live); this.drops.tick();
     for (let i = 0; i < this.list.length; i++) {
       const e = this.list[i]; if (e.kind !== 'bot' || (n + e.phase) & 1) continue;
       if (!e.alive) { if (!this.match.phase && this.time > e.respawn) this.spawn(e); continue; }
       const b = e.body, h = dt * 2, p = e.prev; p.x = b.x; p.y = b.y + b.smooth; p.z = b.z; p.eye = b.eye; p.yaw = e.yaw; p.pitch = e.pitch; e.stamp = this.time;
       this.enemies.length = 0; if (live) for (const o of this.list) if (o.alive && this.isFoe(e, o)) this.enemies.push(o); this.allies.length = 0; if (this.match.mode) for (const o of this.list) if (o !== e && o.alive && o.team === e.team) this.allies.push(o);
-      const s = e.see; s.yaw = e.yaw; s.pitch = e.pitch; s.weapon = e.gun.cur; s.ammo = e.gun.mag[e.gun.cur]; s.reloading = !!e.gun.reloading; s.hp = e.hp; s.blind = e.blind = Math.max(0, e.blind - h); s.mode = Math.min(2, this.match.mode); s.timeLeft = this.match.mode === 3 ? 99 : this.match.left; s.job = this.match.mode === 3 ? e.job?.on ? e.job : null : undefined; s.allies = this.allies; s.world = W; s.nades = e.nadeCount ??= { 7: 1, 8: 1, 9: 1 }; for (let k = 7; k < 10; k++) s.nades[k] = e.gun.mag[k]; s.primary = e.gun.slots[0]; s.secondary = e.gun.slots[1]; s.punchP = e.gun.pattern(1) * .0174533; s.punchY = -e.gun.pattern(0) * .0174533;
+      const s = e.see; s.yaw = e.yaw; s.pitch = e.pitch; s.weapon = e.gun.cur; s.ammo = e.gun.mag[e.gun.cur]; s.reloading = !!e.gun.reloading; s.hp = e.hp; s.blind = e.blind = Math.max(0, e.blind - h); s.mode = Math.min(2, this.match.mode); s.timeLeft = this.match.mode === 3 ? 99 : this.match.left; s.job = this.match.mode === 3 ? live && !(e.job?.on && e.job.urgent) && this.drops.fetch(e) || (e.job?.on ? e.job : null) : undefined; s.allies = this.allies; s.world = W; s.nades = e.nadeCount ??= { 7: 1, 8: 1, 9: 1 }; for (let k = 7; k < 10; k++) s.nades[k] = e.gun.mag[k]; s.primary = e.gun.slots[0]; s.secondary = e.gun.slots[1]; s.punchP = e.gun.pattern(1) * .0174533; s.punchY = -e.gun.pattern(0) * .0174533;
       const c = e.brain.think(s, this.enemies, h, this.time); e.yaw = c.yaw; e.pitch = clamp(c.pitch, -1.5, 1.5); c.max = e.gun.maxSpeed; if (!live) { c.f = c.s = 0; c.fire = false; } e.use = !!c.use && live;
       step(W, b, c, h, e); this.separate(e, h); e.x = b.x; e.y = b.y; e.z = b.z; e.eye = b.eye; this.after(e, c, h);
       if (c.weapon !== undefined && c.weapon !== e.gun.cur) e.gun.select(c.weapon);
@@ -439,7 +446,7 @@ export class Game {
     if (win === 1) m.sa++; else if (win) m.sb++; m.rs = 2; m.end = this.time + AFTER; m.win = win; this.roundCall(win);
   }
   newRound() {
-    for (const c of this.corpses) this.retire(c.model); this.corpses.length = 0; this.sim?.reset(); this.nades.length = 0; this.smokes.length = 0; this.R.fx.smokeClear?.();
+    for (const c of this.corpses) this.retire(c.model); this.corpses.length = 0; this.sim?.reset(); this.nades.length = 0; this.smokes.length = 0; this.R.fx.smokeClear?.(); this.drops.clear();
     for (const e of [...this.list]) if (e.owned) { this.spawn(e); e.protect = false; } this.view.setVisible(true); if (!this.watching) this.spec = null; if (this.match.mode === 3) this.bomb.begin();
   }
   roundCall() {
@@ -474,7 +481,7 @@ export class Game {
     if (me.alive) { this.spec = null; c.x = p.x + (b.x - p.x) * f; c.y = p.y + (b.y + b.smooth - p.y) * f + p.eye + (b.eye - p.eye) * f; c.z = p.z + (b.z - p.z) * f; c.y -= this.dipNow; c.yaw = me.yaw; c.pitch = me.pitch; me.rx = c.x; me.ry = b.y; me.rz = c.z; }
     else if ((this.watching || this.match.mode >= 2 && this.time - Math.max(me.dead, 0) > 2.2) && this.watch(dt)) { /* camera handled */ }
     else this.fallen(me, this.killer, dt);
-    this.punch.step(dt); this.models(dt, now); this.nadeDraw(dt); this.bomb.draw(); if (this.sim) { this.sim.players(this.list); this.sim.step(dt); }
+    this.punch.step(dt); this.models(dt, now); this.nadeDraw(dt); this.drops.draw(); this.bomb.draw(); if (this.sim) { this.sim.players(this.list); this.sim.step(dt); }
   }
   // The view of someone who has just died: sink to the ground and turn to the killer.
   fallen(e, k, dt) {

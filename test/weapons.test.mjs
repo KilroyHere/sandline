@@ -29,3 +29,8 @@ test('holding the trigger on an empty gun reloads and keeps firing; the pouch is
   const body = { ground: true, duck: false, vx: 0, vz: 0, stamina: 0 }, go = endless => { let shots = 0, dry = 0; const g = new Arsenal(new Proxy({}, { get: (t, k) => k === 'fire' ? () => shots++ : k === 'dry' ? () => dry++ : () => {} })); g.give(0, 5); g.endless = endless; for (let i = 0; i < 128 * 60; i++) g.update(1 / 128, { fire: true }, body); return { shots, g }; };
   const a = go(true); assert.ok(a.shots > 280, 'a minute of fire: ' + a.shots); assert.equal(a.g.res[0], 90); const b = go(false); assert.equal(b.shots, 120, 'all four magazines'); b.g.update(1 / 128, {}, body); b.g.update(1 / 128, { fire: true }, body); assert.equal(b.g.cur, 5, 'then the pistol comes out');
 });
+test('a gun leaves the hands with its ammunition and comes back with it', () => {
+  const [a] = rig(0); a.mag[0] = 7; a.res[0] = 20; assert.deepEqual(a.release(0, true), [7, 20]); assert.equal(a.slots[0], -1); assert.equal(a.cur, 5, 'the pistol comes up'); assert.ok(a.next > 0, 'and takes time to'); assert.notEqual(a.last, 0);
+  assert.deepEqual(a.release(0), [0, 0], 'nothing to drop twice'); a.take(1, 3, 4); assert.deepEqual([a.cur, a.mag[1], a.res[1], a.slots[0], a.last], [1, 3, 4, 1, 5]);
+  a.select(6); a.take(4, 2, 0); assert.deepEqual([a.cur, a.slots[1]], [6, 4], 'a pistol goes to the holster');
+});

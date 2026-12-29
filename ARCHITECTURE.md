@@ -139,6 +139,8 @@ Every bone's local -Y axis points toward its child joint in bind pose (pelvis/sp
 
 # Phase 3: tactics
 Weapon ids: 8 flashbang, 9 smoke grenade (`nade: true` like 7). Slots: [primary, secondary, 6, 7, 8, 9]; keys 4 HE, 5 flash, 6 smoke, G cycles grenades. One of each per life.
+
+Guns on the floor (`drops.js`): X throws the primary, the dead leave their best gun, walking over one with no primary takes it, E swaps. The owner of a player sends `drop` / `take`, the host keeps the list (state field `d`), checks reach and, in bomb defusal, ownership, and answers `got`. Resting places come from the map alone, never from `sim.js`.
 Match mode: 0 free for all, 1 team deathmatch, 2 elimination (teams, one life per round, 100 s rounds, first to 7 rounds, 5 s freeze between rounds, spectate teammates when dead). UI gameMode id: 'elim'.
 Match mode 3, bomb defusal (gameMode 'bomb'): `rounds.js` holds the rules alone (sides, money, shop, bomb, round end; no drawing, sound or network), `bomb.js` joins them to Game,
 `squad.js` plans for the bots, `bombview.js` and `bombui.js` draw. The host decides everything; clients send a "use" flag and buy requests. State messages carry `k` (bomb) and `q` (purses) so any client can take over as host.

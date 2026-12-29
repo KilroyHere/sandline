@@ -37,12 +37,20 @@ export class Arsenal {
   }
   get def() { return WEAPONS[this.cur]; }
   get maxSpeed() { return this.scope ? 110 : this.def.speed; }
+  // One gun leaves the hands: returns what is in it. `draw`: the next one comes up by itself.
+  release(w, draw = false) {
+    const i = this.slots.indexOf(w), had = [this.mag[w], this.res[w]]; if (i < 0 || i > 1) return [0, 0]; this.slots[i] = -1; this.mag[w] = this.res[w] = 0; if (this.last === w) this.last = 6;
+    if (this.cur === w) { this.cancel(); if (draw) { this.hold(i ? 6 : this.slots[1] >= 0 ? this.slots[1] : 6); this.last = 6; } } return had;
+  }
+  // Another gun comes in. A rifle goes straight into the hands; a pistol only when it replaces the one being held.
+  take(w, mag, res) { const i = w < 4 ? 0 : 1, up = !i || !this.slots.includes(this.cur); this.slots[i] = w; this.mag[w] = mag; this.res[w] = res; if (up && !this.throwing) { if (this.cur !== w && this.slots.includes(this.cur)) this.last = this.cur; this.hold(w); } }
+  hold(w) { this.cancel(); this.cur = w; this.idx = 0; this.bloom = 0; this.next = WEAPONS[w].draw; this.on.draw(w); }
   refill() { for (const w of [this.slots[0], this.slots[1]]) if (w >= 0) this.res[w] = WEAPONS[w].reserve; }
 
   select(w) {
     if (!(w >= 0) || w === this.cur || !this.slots.includes(w) || this.throwing) return;
     if (w > 6 && !this.mag[w]) return;
-    this.last = this.cur; this.cur = w; this.cancel(); this.idx = 0; this.bloom = 0; this.next = WEAPONS[w].draw; this.on.draw(w);
+    this.last = this.cur; this.hold(w);
   }
   cancel() { this.reloading = 0; this.rescope = 0; if (this.scope) { this.scope = 0; this.on.scope(0); } }
   startReload() {

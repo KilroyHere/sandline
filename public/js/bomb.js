@@ -83,6 +83,8 @@ export class BombMode {
   open() { const g = this.g; return this.on && !g.match.rs && !g.match.phase && !!g.me?.alive; }
   // My own purchase: at once when I am the host, otherwise asked for.
   request(item) { const g = this.g; if (!this.open()) return 'closed'; const no = this.rules.price(g.me.id, item, this.attacking(g.me)); if (typeof no === 'string') return no; if (g.host) return this.buy(g.me, item); g.askBuy(item); return ''; }
+  // Would E mean the bomb here, rather than a gun on the floor?
+  wantsHands(e) { if (!this.on || this.g.match.rs !== 1) return false; const R = this.rules, a = this.att(); return R.canPlant(e, a) || R.canDefuse(e, a); }
   // Holding E where it means something: hands are full, so no walking and no shooting.
   hands(me, c, live) {
     const R = this.rules, m = this.g.match, att = this.att(); me.use = !!c.use && live && m.rs === 1 && (R.canPlant(me, att) || R.canDefuse(me, att) && this.clear(me, R.bomb) && (!R.bomb.actor || R.bomb.actor === me.id));

@@ -100,7 +100,7 @@ const HTML = `
   <ul id="feed">${'<li class="pl"><span></span><svg></svg><span></span></li>'.repeat(6)}</ul>
   <div id="vit"><div class="hp pl">${iconHTML('health')}<span class="big"></span><div class="bar"><i></i></div></div><div class="ar pl">${iconHTML('armor')}<span class="big"></span><div class="bar"><i></i></div></div></div>
   <div id="slots"></div><div id="arm" class="pl"><div class="wi"></div><div class="am"><b class="big"></b><span></span></div></div>
-  <div id="prot" hidden>${iconHTML('armor')}Spawn protection</div>
+  <div id="pick" hidden></div><div id="prot" hidden>${iconHTML('armor')}Spawn protection</div>
   <div id="frz" hidden><span></span><b></b></div><div id="spec" hidden><span>Watching <b></b></span><i></i><span>Click for next, right click for previous</span></div>
   <div id="ban"><div class="in"><b></b><span></span></div></div>
   <div id="death" hidden><p></p><div class="who"><b></b><div class="wi"></div></div><div class="ft"><span></span><span></span></div><div class="bar"><i></i></div></div>
@@ -152,7 +152,7 @@ ${panel('settings', 'Settings', `
   ${slider('crosshair.size', 'Length', 0, 20, 1)}${slider('crosshair.gap', 'Gap', 0, 16, 1)}${slider('crosshair.thick', 'Thickness', 1, 6, 1)}
   ${toggle('crosshair.dot', 'Centre dot')}${toggle('crosshair.dynamic', 'Opens up when you move or fire')}
   <h3>Game</h3>${toggle('autoHop', 'Hold Space to keep hopping')}${toggle('hitMarks', 'Hit markers and kill messages')}${toggle('minimap', 'Show radar')}${toggle('showFps', 'Show frame rate and ping')}`)}
-${panel('controls', 'Controls', `<dl class="keys">${key('Move', 'W', 'A', 'S', 'D')}${key('Aim', 'Mouse')}${key('Fire', 'Left click')}${key('Scope or stab', 'Right click')}${key('Jump', 'Space')}${key('Crouch', 'C', 'Ctrl')}${key('Walk quietly', 'Shift')}${key('Reload', 'R')}${key('Weapons', '1-3', 'Wheel')}${key('Last weapon', 'Q')}${key('HE grenade', '4')}${key('Flashbang', '5')}${key('Smoke', '6')}${key('Next grenade', 'G')}${key('Inspect', 'F')}${key('Plant or defuse', 'E')}${key('Loadout or buy', 'B')}${key('Scores', 'Tab')}${key('Chat', 'T')}${key('Menu', 'Esc')}</dl>
+${panel('controls', 'Controls', `<dl class="keys">${key('Move', 'W', 'A', 'S', 'D')}${key('Aim', 'Mouse')}${key('Fire', 'Left click')}${key('Scope or stab', 'Right click')}${key('Jump', 'Space')}${key('Crouch', 'C', 'Ctrl')}${key('Walk quietly', 'Shift')}${key('Reload', 'R')}${key('Pick up or swap a gun', 'E')}${key('Drop your gun', 'X')}${key('Weapons', '1-3', 'Wheel')}${key('Last weapon', 'Q')}${key('HE grenade', '4')}${key('Flashbang', '5')}${key('Smoke', '6')}${key('Next grenade', 'G')}${key('Inspect', 'F')}${key('Plant or defuse', 'E')}${key('Loadout or buy', 'B')}${key('Scores', 'Tab')}${key('Chat', 'T')}${key('Menu', 'Esc')}</dl>
   <p class="tip">A mouse is best. On a trackpad, hold <kbd>V</kbd> to fire while you aim.</p>`)}
 <section id="load" role="dialog" aria-label="Loadout" hidden><header><h2>Loadout</h2><p>Press a number to pick, <kbd>B</kbd> to close</p></header><div class="grid">${[0, 1, 2, 3].map(w => gunCard(w, w + 1)).join('')}</div><div class="grid two">${[4, 5].map(w => gunCard(w, w + 1)).join('')}</div></section>
 <div id="stat" role="status" hidden></div>`;
@@ -275,7 +275,7 @@ export function createUI(handlers = {}) {
   const arm = $('#arm'), amT = $('.am .big'), rsT = $('.am span'), gun = weaponIcon(); $('#arm .wi').appendChild(gun);
   const [aBox, tBox, bBox] = $('#top').children, aT = aBox.children[1], aL = aBox.children[0], bT = bBox.children[0], bL = bBox.children[1], tT = tBox.children[0], lim = tBox.children[1], aN = aBox.children[2], bN = bBox.children[2];
   const blind = $('#blind'), frz = $('#frz'), frzT = $('#frz span'), frzN = $('#frz b'), spec = $('#spec'), specN = $('#spec b'), specD = $('#spec i');
-  const rel = $('#rel'), relT = $('#rel p'), relB = $('#rel i'), relBar = $('#rel .bar'), scope = $('#scope'), prot = $('#prot'), perf = $('#perf');
+  const rel = $('#rel'), relT = $('#rel p'), relB = $('#rel i'), relBar = $('#rel .bar'), scope = $('#scope'), prot = $('#prot'), pick = $('#pick'), perf = $('#perf');
   const slotBox = $('#slots'), slots = Array.from({ length: SLOTS }, (_, i) => {
     const el = doc.createElement('div'), k = doc.createElement('b'), n = doc.createElement('span'), ic = weaponIcon(); el.className = 'pl'; el.hidden = true; k.textContent = i + 1; el.append(k, ic, n); slotBox.appendChild(el); return { el, ic, n, w: -1, on: false, c: -1 };
   });
@@ -429,6 +429,7 @@ export function createUI(handlers = {}) {
       const sc = !!h.scoped && !!h.alive && w === 2; if (sc !== L.scope) { L.scope = sc; scope.hidden = !sc; }
       const x = !!h.alive && w !== 2; if (x !== L.xh) { L.xh = x; xh.el.style.display = x ? '' : 'none'; }
       if (x) xh.spread(h.spread || 0);
+      const pk = h.alive && h.pick >= 0 ? h.pick : -1; if (pk !== L.pick) { L.pick = pk; pick.hidden = pk < 0; if (pk >= 0) pick.innerHTML = `<kbd>E</kbd>${GUNS[pk]}`; }
       const pr = !!h.protect && !!h.alive; if (pr !== L.prot) { L.prot = pr; prot.hidden = !pr; }
       if (dead) { if (h.alive && now > dMin || !dDur && now > dMin + 4500) api.death(null); else if (dDur) tickDeath(now); }
       if (S.showFps && now - L.perfAt > 250) {
