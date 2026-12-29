@@ -1,5 +1,6 @@
 // Match simulation. Each client owns its own player; the host client also owns the bots and the match clock.
 // Shooters decide hits on what they saw, victims apply the damage, so gunfire feels instant at any ping.
+import { stepLength } from './models/anim.js';
 import { step, newBody, TICK, MOVE } from './physics.js';
 import { WEAPONS, Arsenal } from './weapons.js';
 import { bullet, melee, applyArmor, stepNade, blast, smokeBlocks, NADE } from './combat.js';
@@ -461,9 +462,11 @@ export class Game {
     if (e.boltAt && this.time > e.boltAt) { e.boltAt = 0; if (e.gun.reloading) this.A.play('bolt', own ? undefined : { x: e.x, y: e.y + 50, z: e.z, gain: .7 }); }
     this.steps(e, dt);
   }
+  /** How far the present step has come, 0..1, or -1 when it makes no sound: legs and view keep time with what is heard. */
+  stepOf(e) { const v = Math.hypot(e.vx, e.vz); return e.ground && v >= 145 && !e.walk ? Math.min(1, e.stride / stepLength(v)) : -1; }
   steps(e, dt) {
     const v = Math.hypot(e.vx, e.vz); if (!e.ground || v < 145 || e.walk) { if (v < 60) e.stride = 40; return; }
-    if ((e.stride += v * dt) > 88) { e.stride = 0; const r = this.world.trace(e.x, e.y + 8, e.z, e.x, e.y - 12, e.z); this.A.step(r.brush ? r.brush.top : 0, e.x, e.y, e.z, e === this.eyes, 1, e === this.eyes ? 0 : this.occ(e.x, e.y + 20, e.z)); this.noise(e, .4); }
+    if ((e.stride += v * dt) > stepLength(v)) { e.stride = 0; const r = this.world.trace(e.x, e.y + 8, e.z, e.x, e.y - 12, e.z); this.A.step(r.brush ? r.brush.top : 0, e.x, e.y, e.z, e === this.eyes, 1, e === this.eyes ? 0 : this.occ(e.x, e.y + 20, e.z)); this.noise(e, .4); }
   }
   clock() {
     const m = this.match; m.left = Math.max(0, m.end - this.time); if (m.mode === 3) this.bomb.tick(TICK); if (!this.host) return;
@@ -589,7 +592,7 @@ export class Game {
   }
   poseModel(e, dt) {
     const S = this.pose ??= { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, ground: true, duckAmt: 0, reloading: false, alive: true, protect: false };
-    S.x = e.rx ?? e.x; S.y = e.kind === 'me' ? e.y : e.ry ?? e.y; S.z = e.rz ?? e.z; S.yaw = e.yaw; S.pitch = e.pitch; S.vx = e.vx; S.vz = e.vz; S.ground = e.ground; S.duckAmt = e.duckAmt; S.reloading = e.reloading; S.alive = e.alive; S.hp = e.hp; S.protect = e.protect; e.model.update(dt, S); if (e.alive) e.hull = e.model.hull(e.hull);
+    S.x = e.rx ?? e.x; S.y = e.kind === 'me' ? e.y : e.ry ?? e.y; S.z = e.rz ?? e.z; S.yaw = e.yaw; S.pitch = e.pitch; S.vx = e.vx; S.vz = e.vz; S.ground = e.ground; S.duckAmt = e.duckAmt; S.reloading = e.reloading; S.alive = e.alive; S.hp = e.hp; S.protect = e.protect; S.stride = this.stepOf(e); e.model.update(dt, S); if (e.alive) e.hull = e.model.hull(e.hull);
   }
   floorY(e) { if (e.ground) return e.ry ?? e.y; const r = this.world.trace(e.x, e.y + 10, e.z, e.x, e.y - 200, e.z); return e.y + 10 - 210 * r.f; }
   nadeDraw(dt) { for (let i = 0; i < 6; i++) { const m = this.nadeMeshes[i], g = this.nades[i]; m.visible = !!g; if (!g) continue; m.geometry = this.nadeGeo[g.kind]; m.position.set(g.x, g.y, g.z); g.spin += dt * Math.min(14, Math.hypot(g.vx, g.vz) * .03); m.rotation.set(g.spin, g.spin * .7, 0); } }

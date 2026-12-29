@@ -20,3 +20,13 @@ test('a struck man reacts within three frames, harder to a heavier round', () =>
     const z = () => { m.root.updateMatrixWorld(true); return m.bones.head.getWorldPosition(v).z; }, z0 = z(); let far = 0, at = 0; m.hit(1, 0, -1, power); for (let i = 1; i < 60; i++) { m.update(1 / 240, s); const d = z0 - z(); if (d > far) { far = d; at = i / 240; } } return [far, at]; };
   const [a, ta] = go(.9), [b, tb] = go(2.1); assert.ok(ta <= .05 && tb <= .05, `${ta} ${tb}`); assert.ok(b > a * 1.7, `${a} ${b}`);
 });
+const { stepLength } = await import('../public/js/models/anim.js');
+test('a run looks like one: stride of a real runner, highest in the air, hips with the leg and shoulders against it, planted feet stay put', () => {
+  const v = 215, m = new PlayerModel(new THREE.MeshBasicMaterial()), s = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, vx: 0, vz: -v, ground: true, duckAmt: 0, alive: true, stride: 0 }, L = []; m.setWeapon(0); m.reset(); let was = null, slip = 0, path = 0, off = 0;
+  for (let i = 0; i < 720; i++) {
+    s.z -= v / 120; path += v / 120; s.stride = path / stepLength(v) % 1; m.update(1 / 120, s); if (i < 360) continue; const b = m.bones, z = n => s.z - b[n].position.z, l = m.legs.find(l => l.side < 0), r = m.legs.find(l => l.side > 0);
+    L.push({ y: b.pelvis.position.y, air: !l.down && !r.down, lead: z('footL') - z('footR'), hip: z('thighL') - z('thighR'), sh: z('upperArmL') - z('upperArmR') }); const f = b.footL.position; if (l.down && was) slip = Math.max(slip, Math.hypot(f.x - was[0], f.z - was[1]) * 120); was = l.down ? [f.x, f.z] : null; let e = s.stride - m.phase * 2 % 1; off = Math.max(off, Math.abs(e - Math.round(e)));
+  }
+  const mean = (k, q = L) => q.reduce((a, l) => a + l[k], 0) / q.length, dot = (a, b) => L.reduce((n, l) => n + (l[a] - mean(a)) * (l[b] - mean(b)), 0), air = L.filter(l => l.air), rate = v / stepLength(v) / 2;
+  assert.ok(rate > 1.4 && rate < 1.7, `${rate} strides a second`); assert.ok(air.length > L.length * .25, 'a flight phase'); assert.ok(mean('y', air) > mean('y', L.filter(l => !l.air)) + 1, 'highest in the air'); assert.ok(dot('lead', 'hip') > 0, 'hips'); assert.ok(dot('lead', 'sh') < 0, 'shoulders'); assert.ok(slip < 45, `slip ${slip}`); assert.ok(off < .06, `feet and footsteps ${off} apart`);
+});
