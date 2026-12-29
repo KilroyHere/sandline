@@ -1,8 +1,8 @@
 // The console against a real match, without a page.
 import test from 'node:test'; import assert from 'node:assert/strict';
 globalThis.document ??= { hidden: false }; const { Game } = await import('../public/js/game.js'); const { createCommands, parse } = await import('../public/js/console.js');
-const { World, MOVE } = await import('../public/js/physics.js'); const { buildMap } = await import('../public/js/map.js'); const THREE = await import('../public/js/vendor/three.module.min.js');
-const world = new World(buildMap()), noop = new Proxy(() => {}, { get: () => noop, apply: () => undefined });
+const { World, MOVE } = await import('../public/js/physics.js'); const { loadMap } = await import('../public/js/maps/index.js'); const THREE = await import('../public/js/vendor/three.module.min.js');
+const town = await loadMap('town'); const world = new World(town.build(), town), noop = new Proxy(() => {}, { get: () => noop, apply: () => undefined });
 const rig = async (gameMode = 'ffa', o = {}) => {
   const settings = { fov: 90, sens: 2, showFps: false, quality: 'auto', crosshair: { size: 6, color: '#ffffff' } }, put = [], ui = new Proxy({ settings, set(k, v) { put.push([k, v]); const [a, b] = k.split('.'); if (b) settings[a][b] = v; else settings[a] = v; } }, { get: (t, k) => t[k] ?? (() => {}) });
   const view = Object.assign(Object.create(noop), { light: { sun: 1, r: 0, g: 0, b: 0 }, setVisible() {}, equip() {}, muzzleWorld(c, v) { v.set(0, 0, 0); }, ejectWorld() {}, setTeam() {}, fire() {}, reload() {}, cancelReload() {}, melee() {}, throwNade() {} });

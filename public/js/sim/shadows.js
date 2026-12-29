@@ -27,6 +27,7 @@ export class Shadows {
     const material = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: VS, fragmentShader: FS, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
     this.mesh = new THREE.Mesh(g, material); this.mesh.frustumCulled = false; this.mesh.renderOrder = 19; this.mesh.matrixAutoUpdate = false; scene.add(this.mesh);
   }
+  dispose() { this.mesh.removeFromParent(); this.g.dispose(); this.mesh.material.dispose(); }
   take() { return this.free.length ? this.free.pop() : this.top < this.cap ? (this.g.instanceCount = ++this.top, this.top - 1) : -1; }
   give(i) { if (i >= 0) { this.set(i, 0, 0, 0, 0, 0, 0, 0, 0); this.free.push(i); } }
   set(i, x0, y, z0, x1, z1, r, dark, sun) { if (i < 0) return; const a = this.a.array, b = this.b.array, o = i * 4; a[o] = x0; a[o + 1] = y; a[o + 2] = z0; a[o + 3] = r; b[o] = x1; b[o + 1] = z1; b[o + 2] = dark; b[o + 3] = sun; this.a.needsUpdate = this.b.needsUpdate = true; }

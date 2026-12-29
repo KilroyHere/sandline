@@ -1,8 +1,8 @@
 // What comes back from a hit must come back at once: the lens, the sound and the body. Looks and sound only.
 import test from 'node:test'; import assert from 'node:assert/strict';
-globalThis.document ??= { hidden: false }; const { Game } = await import('../public/js/game.js'); const { World } = await import('../public/js/physics.js'); const { buildMap } = await import('../public/js/map.js'); const THREE = await import('../public/js/vendor/three.module.min.js');
+globalThis.document ??= { hidden: false }; const { Game } = await import('../public/js/game.js'); const { World } = await import('../public/js/physics.js'); const town = await (await import('../public/js/maps/index.js')).loadMap('town'); const THREE = await import('../public/js/vendor/three.module.min.js');
 const { PlayerModel } = await import('../public/js/models.js');
-const world = new World(buildMap()), noop = new Proxy(() => {}, { get: () => noop, apply: () => undefined });
+const world = new World(town.build(), town), noop = new Proxy(() => {}, { get: () => noop, apply: () => undefined });
 test('the eye stays at the lens long enough to see the hit, while the rules drop the scope at once', async () => {
   const fov = [], heard = [], ui = new Proxy({ settings: { fov: 90, crosshair: {} } }, { get: (t, k) => t[k] ?? (() => {}) }), A = new Proxy({ play: (n, o) => heard.push([n, o]) }, { get: (t, k) => t[k] ?? (() => {}) });
   const view = new Proxy({ light: {}, muzzleWorld(c, v) { v.set(0, 0, 0); } }, { get: (t, k) => t[k] ?? (() => {}) });

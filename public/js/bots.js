@@ -12,8 +12,9 @@ const wrap = a => { a = (a + PI) % TAU; return a < 0 ? a + PI : a - PI; };
 
 export class Nav {
   // NAV: [x, y, z, ...neighbour indices] per node, on a regular 64 unit grid with one floor per column.
-  constructor(NAV) {
-    const n = this.count = NAV.length;
+  // poi: the map's places worth being, [x, y, z, weight, 1 = long view]
+  constructor(NAV, poi = []) {
+    this.poi = poi; this.pull = poi.reduce((s, p) => s + p[3], 0); const n = this.count = NAV.length;
     this.x = new Float32Array(n); this.y = new Float32Array(n); this.z = new Float32Array(n);
     this.first = new Int32Array(n + 1);
     let links = 0, x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
@@ -160,13 +161,6 @@ for (const [w, speed, mag, auto, rate, kick, accurate] of [[W.NOVA, 220, 8, 0, .
 const SNIPER = []; SNIPER[W.AWP] = SNIPER[W.SCOUT] = true;
 const NEAR = []; NEAR[W.SMG] = 380; NEAR[W.NOVA] = 240; // guns for close by: walk up to this
 
-// Places worth being: x, y, z, weight, long view.
-const POI = [
-  [152, 0, -32, 3, 0], [600, 96, -208, 3, 1], [-150, 0, -40, 3, 1], [640, 0, 0, 2, 1], [1000, 0, 0, 2, 1], [-1000, 0, -100, 2, 1],
-  [20, 64, -1000, 3, 1], [-696, 0, -840, 2, 1], [648, 0, -870, 2, 1], [-1100, 0, -960, 1, 1], [1200, 0, -900, 1, 1], [16, 0, -700, 2, 0],
-  [60, 0, 760, 3, 0], [-464, 0, 670, 2, 1], [592, 0, 670, 2, 1], [-464, 0, 990, 1, 0], [592, 0, 990, 1, 0], [1000, 0, 800, 1, 1],
-  [-1000, 0, 800, 1, 1], [-190, 0, -420, 2, 0], [120, 0, 350, 2, 0], [-1160, 0, 0, 1, 1], [1160, 0, 60, 1, 1], [-1420, 0, 400, 1, 1], [1420, 0, 420, 1, 1],
-];
 const ROAM = 'roam', HOLD = 'hold', HUNT = 'hunt', FIGHT = 'fight';
 const SLOTS = 16, NOBODY = [];
 // A thrown grenade as the caller launches it: speed along the view plus a fixed pitch offset and lift.
@@ -469,8 +463,8 @@ export class BotBrain {
         const a = this.rnd() * TAU, q = this.range(150, 400); pick = nav.nearest(mate.x + Math.cos(a) * q, mate.y, mate.z + Math.sin(a) * q);
         if (Math.hypot(nav.x[pick] - b.x, nav.z[pick] - b.z) > 250) break; else continue;
       }
-      if (this.rnd() < (this.late ? 0.95 : 0.6)) {
-        let w = this.rnd() * 44, i = 0; for (; i < POI.length - 1; i++) if ((w -= POI[i][3]) < 0) break;
+      if (nav.pull && this.rnd() < (this.late ? 0.95 : 0.6)) {
+        const POI = nav.poi; let w = this.rnd() * nav.pull, i = 0; for (; i < POI.length - 1; i++) if ((w -= POI[i][3]) < 0) break;
         const p = POI[i]; n = nav.nearest(p[0] + this.gauss() * 50, p[1], p[2] + this.gauss() * 50); long = p[4] === 1;
       } else n = Math.min(nav.count - 1, Math.floor(this.rnd() * nav.count));
       pick = n;

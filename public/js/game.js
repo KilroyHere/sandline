@@ -5,7 +5,7 @@ import { step, newBody, TICK, MOVE } from './physics.js';
 import { WEAPONS, Arsenal, W, isPrimary, isGun, isNade, slotOf, weaponId } from './weapons.js';
 import { bullet, pellets, shotAngle, melee, applyArmor, stepNade, blast, smokeBlocks, NADE } from './combat.js';
 import { Nav, BotBrain } from './bots.js';
-import { NAV } from './baked.js';
+import { isMap, loadMap } from './maps/index.js';
 import { PlayerModel, gunGeometry } from './models.js';
 import { Punch } from './punch.js';
 import { BombMode } from './bomb.js';
@@ -47,7 +47,7 @@ class Entity {
 
 export class Game {
   constructor({ R, A, ui, world, view }) {
-    Object.assign(this, { R, A, ui, world, view }); this.sim = null; world.smokes = this.smokes = []; this.corpses = []; this.nav = new Nav(NAV);
+    Object.assign(this, { R, A, ui, world, view }); this.sim = null; world.smokes = this.smokes = []; this.corpses = [];
     this.ents = new Map(); this.list = []; this.me = null; this.active = false; this.free = []; this.peers = new Map();
     this.nades = []; this.nadeMeshes = []; this.nadeGeo = { 7: gunGeometry(7).body, 8: (gunGeometry(8) || gunGeometry(7)).body, 9: (gunGeometry(9) || gunGeometry(7)).body };
     for (let i = 0; i < 6; i++) { const m = new THREE.Mesh(gunGeometry(7).body, R.actorMaterial); m.userData.light = { sun: 1, r: .4, g: .4, b: .4 }; m.visible = false; m.frustumCulled = false; R.scene.add(m); this.nadeMeshes.push(m); }
@@ -55,8 +55,13 @@ export class Game {
     this.ground = (x, y, z) => { const r = world.trace(x, y + 20, z, x, y - 20, z); return r.f < 1 && !r.startSolid ? y + 20 - 40 * r.f : y; };
     this.path = { hit: null, impact: (x, y, z, nx, ny, nz, m, exit) => this.impact(x, y, z, nx, ny, nz, m, exit), leg: (...a) => this.leg(...a) }; this.names = Array.from({ length: 8 }, () => ({ name: '', x: 0, y: 0, hp: 0, visible: 0 }));
     this.nadeId = 0; this.enemies = []; this.allies = []; this.dots = []; this.foe = e => this.isFoe(this.shooter, e);
-    this.cam = { x: 0, y: 80, z: 0, yaw: 0, pitch: 0 }; this.punch = new Punch(); A.setOccluder?.((x, y, z) => this.occ(x, y, z)); this.bomb = new BombMode(this); this.drops = new Drops(this);
+    this.cam = { x: 0, y: 80, z: 0, yaw: 0, pitch: 0 }; this.punch = new Punch(); A.setOccluder?.((x, y, z) => this.occ(x, y, z)); this.drops = new Drops(this); this.settle();
+    // Both may be replaced by whoever has a picture to change as well. openMap(id): swap the level, false when it cannot be had. follow(id): the host is on another map
+    this.openMap = async id => { const m = await loadMap(id); if (!m) return false; world.load(m.build(), m); this.settle(); return true; };
+    this.follow = id => this.start({ ...this.asked, map: id });
   }
+  // The world has a (new) map: everything worked out from the old one goes. Only between matches.
+  settle() { const m = this.world.map; this.nav = new Nav(m.baked.NAV, m.poi); this.bomb?.dispose(); this.bomb = new BombMode(this); this.R.fx.clear?.(); }
   makeModel() { const m = new PlayerModel(this.R.actorMaterial); m.root.visible = false; m.groundAt = (x, y, z) => this.ground(x, y, z); this.R.scene.add(m.root); return m; }
 
   // ---------- console ----------
@@ -85,8 +90,8 @@ export class Game {
   }
 
   // ---------- session ----------
-  async start({ net, code, name, gameMode, bots, difficulty, loadout, watch = false }) {
-    this.stop(); this.active = true; this.watching = watch; this.net = net; this.idleAt = 0; this.offline = !net; this.time = this.evenAt = this.unevenAt = this.loneAt = 0; this.acc = 0; this.seq = 0; this.events = [];
+  async start(asked) {
+    const { net, code, name, gameMode, bots, difficulty, loadout, watch = false, map } = asked; this.stop(); this.asked = asked; this.wants = ''; this.strange = false; this.active = true; this.watching = watch; this.net = net; this.idleAt = 0; this.offline = !net; this.time = this.evenAt = this.unevenAt = this.loneAt = 0; this.acc = 0; this.seq = 0; this.events = [];
     this.opts = { mode: gameMode === 'bomb' ? 3 : gameMode === 'elim' ? 2 : gameMode === 'tdm' ? 1 : 0, bots: clamp(bots | 0, 0, 9), diff: clamp(difficulty | 0, 0, 3) };
     const me = this.me = this.add(new Entity(net ? '' : 'me', text(name, 16) || 'Player', 'me'));
     me.body = newBody(); me.prev = { x: 0, y: 0, z: 0, eye: 64 }; me.loadout = loadout;
@@ -99,10 +104,16 @@ export class Game {
       this.rekey();
       // Listen before speaking, so an existing match keeps its host.
       const t0 = performance.now(), wait = net.kind === 'room' ? 2200 : 900;
-      while (performance.now() - t0 < wait && !(this.match && performance.now() - t0 > 350)) { await new Promise(r => setTimeout(r, 60)); if (this.me !== me) return false; }
+      while (performance.now() - t0 < wait && !((this.match || this.wants) && performance.now() - t0 > 350)) { await new Promise(r => setTimeout(r, 60)); if (this.me !== me) return false; }
       this.rekey();
       let top = 0; for (const p of this.peers.values()) top = Math.max(top, p.join); this.join = Math.max(Date.now(), top + 1);
-      if (this.peers.size >= MAX_PLAYERS) { this.stop(); return 'full'; }
+      if (this.peers.size >= MAX_PLAYERS) { this.stop(); return 'full'; } if (!this.match && !this.wants && this.strange) { this.stop(); return 'map'; }
+    }
+    // The match decides the map, and only a new match takes the one asked for. Nobody spawns before the ground is there.
+    for (let i = 0; i < 4; i++) {
+      const id = this.wants || (this.match || !isMap(map) ? '' : map); this.wants = ''; if (!id || id === this.world.map.id) break;
+      const ok = await this.openMap(id); if (this.me !== me) return false; if (!ok) { this.stop(); return 'error'; }
+      for (const t0 = performance.now(); net && this.peers.size && !this.match && !this.wants && performance.now() - t0 < 1500;) { await new Promise(r => setTimeout(r, 60)); if (this.me !== me) return false; } // the host speaks again
     }
     this.elect(); if (!this.match) this.newMatch();
     if (this.match.mode) { let b = 0, o = 0; for (const e of this.list) if (e !== me && e.kind !== 'remotebot') e.team === 1 ? b++ : e.team === 2 && o++; me.team = b < o || b === o && this.match.mode !== 3 ? 1 : 2; } // the first one in bomb defusal attacks
@@ -170,7 +181,7 @@ export class Game {
     // The oldest player who is looking hosts. With nobody looking, the oldest of all; and whoever is still on the way in never outranks a match that exists.
     const now = performance.now(), pick = any => {
       let best = this.peers.size && (!this.me.life || !any && this.asleep()) ? null : { j: this.join, id: this.me.id };
-      for (const [id, p] of this.peers) if ((any || !p.hidden) && !p.stalled && now - p.at < 3500 && (!best || p.join < best.j || (p.join === best.j && id < best.id))) best = { j: p.join, id };
+      for (const [id, p] of this.peers) if ((any || !p.hidden) && !p.stalled && (p.hosts || !p.map || p.map === this.world.map.id) && now - p.at < 3500 && (!best || p.join < best.j || (p.join === best.j && id < best.id))) best = { j: p.join, id };
       return best;
     }, best = pick(false) || pick(true);
     this.hostId = best ? best.id : this.me.id; const was = this.host; this.host = this.hostId === this.me.id;
@@ -223,16 +234,17 @@ export class Game {
 
   // ---------- life cycle ----------
   pickSpawn(e) {
-    let best = null, score = -1e9; const elim = this.match.mode >= 2, side = this.match.mode === 3 ? this.bomb.attacking(e) ? -1 : 1 : (e.team === 1) === !!(this.match.round & 1) ? -1 : 1; // sides swap every round, in bomb defusal the people do at half time
+    const NAV = this.world.map.baked.NAV, spawns = this.world.map.spawns; let best = null, score = -1e9; const elim = this.match.mode >= 2, side = this.match.mode === 3 ? this.bomb.attacking(e) ? -1 : 1 : (e.team === 1) === !!(this.match.round & 1) ? -1 : 1; // sides swap every round, in bomb defusal the people do at half time
+    const area = spawns[side < 0 ? 0 : 1], out = n => n[0] < area.x0 || n[0] > area.x1 || n[2] < area.z0 || n[2] > area.z1 || Math.abs(n[1] - (area.y || 0)) > 20;
     for (let i = 0; i < (elim ? 160 : 28); i++) {
-      const n = NAV[(Math.random() * NAV.length) | 0]; if (n[1] > 100 || n.length < 9 || elim && (n[0] * side < 1180 || n[1] > 20 || Math.abs(n[2]) > 620)) continue; let near = 1600, s = Math.random() * 150;
+      const n = NAV[(Math.random() * NAV.length) | 0]; if (n[1] > 100 || n.length < 9 || elim && out(n)) continue; let near = 1600, s = Math.random() * 150;
       for (const o of this.list) if (o !== e && o.alive) {
         const d = Math.hypot(o.x - n[0], o.z - n[2]); if (!this.isFoe(e, o)) { if (d < 60) s -= 900; else if (d < 700) s += 80; continue; }
         near = Math.min(near, d); if (d < 2200 && this.world.clear(o.x, o.y + 60, o.z, n[0], n[1] + 60, n[2])) s -= 700;
       }
       s += Math.min(near, 1100); if (s > score) { score = s; best = n; }
     }
-    return best || NAV[0];
+    return best || elim && NAV.find(n => !out(n)) || NAV[0];
   }
   spawn(e, primary = -1, secondary = -1) {
     const n = this.pickSpawn(e); Object.assign(e.body, newBody(n[0], n[1] + .5, n[2])); e.prev.x = e.x = e.rx = n[0]; e.prev.y = e.y = e.ry = n[1]; e.prev.z = e.z = e.rz = n[2]; e.prev.eye = e.eye = 64; e.prev.yaw = undefined;
@@ -397,7 +409,7 @@ export class Game {
   }
   sendState() {
     const me = this.me, now = performance.now(); let i = 0; while (i < this.events.length) this.events[i].until < now ? this.events.splice(i, 1) : i++;
-    const o = { n: me.name, j: this.join, h: this.asleep() ? 1 : 0, u: now - this.idleAt < 1500 ? 1 : 0, t: Math.round(now), p: Math.round(this.net.ping || 0), s: this.pack(me), e: this.events.map(e => e.d) };
+    const o = { n: me.name, j: this.join, h: this.asleep() ? 1 : 0, w: this.world.map.id, u: now - this.idleAt < 1500 ? 1 : 0, t: Math.round(now), p: Math.round(this.net.ping || 0), s: this.pack(me), e: this.events.map(e => e.d) };
     if (this.host && this.match) { const m = this.match; o.m = [m.id, m.mode, m.limit, Math.round(m.left * 10) / 10, m.phase, m.bots, m.diff, m.round, m.rs, m.sa, m.sb]; o.b = this.list.filter(e => e.kind === 'bot').map(e => [e.id, e.name, ...this.pack(e)]); o.d = this.drops.pack(); if (m.mode === 3) { o.k = this.bomb.rules.pack(); o.q = this.bomb.rules.packPurses(this.list); } }
     // stay inside the platform's 4 KiB limit by shedding the oldest cosmetic events first
     while (JSON.stringify(o).length > 3700) { const k = o.e.findIndex(e => e[1] === EV.shot); if (k < 0) { if (!o.e.length) break; o.e.shift(); } else o.e.splice(k, 1); }
@@ -405,6 +417,8 @@ export class Game {
   }
   receive(id, o, at) {
     if (id === this.me?.id || !Array.isArray(o.s)) return; let p = this.peers.get(id);
+    const map = o.w === undefined ? 'town' : isMap(o.w) ? o.w : ''; // before there were others, nobody said which
+    if (!map) { if (Array.isArray(o.m)) this.strange = true; if (p) this.dropPeer(id); return; } // a newer version of the game, or nonsense
     if (!p) { if (this.peers.size > MAX_PLAYERS) return; this.peers.set(id, p = { seq: -1, off: null, jit: 20, seen: false }); }
     p.at = performance.now(); p.join = num(o.j, Infinity); p.hidden = !!o.h; p.name = text(o.n, 16) || 'Player'; const t = num(o.t); if (p.t !== undefined && t < p.t && p.t - t < 5000) return; // stale
     // A copy whose match clock stands still is paused, whatever it says about itself: it cannot run bots, take hits or respawn.
@@ -412,6 +426,11 @@ export class Game {
     if ((!p.hidden || o.u) && !p.stalled) p.awake = nowMs; p.away = nowMs - (p.awake ??= nowMs) > 1500;
     const fresh = t !== p.t; p.t = t; const off = at - t;
     if (p.off === null || Math.abs(off - p.off) > 1000) p.off = off; else { p.jit += ((off - p.off) - p.jit) * .05; p.off = off < p.off ? off : p.off + Math.min(.4, (off - p.off) * .01); }
+    p.map = map; p.hosts = Array.isArray(o.m);
+    if (map !== this.world.map.id) { // Whoever hosts decides where we play. Until one of us has moved, nothing the other says means anything here
+      const e = this.ents.get(id); if (e) this.remove(e); this.elect(); if (id !== this.hostId || !p.hosts || this.wants === map || this.me.life && nowMs < (this.followAt || 0)) return;
+      this.wants = map; if (this.me.life) { this.followAt = nowMs + 10000; this.ui.chatLine('', 'This match is on another map', 0); this.follow(map); } return;
+    }
     if (p.away) { p.seen = true; const gone = this.ents.get(id); if (gone) this.remove(gone); this.elect(); if (Array.isArray(o.e)) for (const ev of o.e) if (Array.isArray(ev) && ev[0] > p.seq) p.seq = ev[0]; return; }
     let e = this.ents.get(id); if (!e) { e = this.add(new Entity(id, p.name, 'remote')); if (p.seen === false && this.match && this.me.life) this.ui.chatLine('', `${p.name} joined`, 0); }
     e.name = p.name; e.ping = clamp(num(o.p), 0, 999); if (fresh) this.snapshot(e, o.s, t, p);
@@ -564,12 +583,13 @@ export class Game {
     }
     const me = this.me, p = me.prev, b = me.body, c = this.cam;
     me.blind = Math.max(0, me.blind - dt); this.dip = (this.dip || 0) * Math.exp(-dt * 7); this.dipNow = (this.dipNow || 0) + (this.dip - (this.dipNow || 0)) * Math.min(1, dt * 22);
-    this.A.setSpace?.(c.x > -448 && c.x < 576 && c.z > 512 ? 1 : 0);
+    this.A.setSpace?.(this.inside(c.x, c.z));
     if (me.alive) { this.spec = null; c.x = p.x + (b.x - p.x) * f; c.y = p.y + (b.y + b.smooth - p.y) * f + p.eye + (b.eye - p.eye) * f; c.z = p.z + (b.z - p.z) * f; c.y -= this.dipNow; c.yaw = me.yaw; c.pitch = me.pitch; me.rx = c.x; me.ry = b.y; me.rz = c.z; }
     else if ((this.watching || this.match.mode >= 2 && this.time - Math.max(me.dead, 0) > 2.2) && this.watch(dt)) { /* camera handled */ }
     else this.fallen(me, this.killer, dt);
     this.punch.step(dt); this.unscope(dt); this.models(dt, now); this.nadeDraw(dt); this.drops.draw(); this.bomb.draw(); if (this.sim) { this.sim.players(this.list); this.sim.step(dt); }
   }
+  inside(x, z) { const L = this.world.map.indoor; for (let i = 0; i < L.length; i++) { const a = L[i]; if (x > a.x0 && x < a.x1 && z > a.z0 && z < a.z1) return 1; } return 0; }
   // The view of someone who has just died: sink to the ground and turn to the killer.
   fallen(e, k, dt) {
     const c = this.cam; c.y += ((e.ry ?? e.y) + 26 - c.y) * Math.min(1, dt * 5); if (!k || k === e) return;

@@ -3,8 +3,7 @@
 // three's own colour management is switched off, nothing here uses its built-in materials.
 import * as THREE from './vendor/three.module.min.js';
 import { Pacer } from './pace.js';
-import { MAT, SUN, BOUNDS, lamps, palms, ATLAS, buildMap, buildGeometry } from './map.js';
-import { LIGHT, LIGHTMAP, LAYOUT } from './baked.js';
+import { MAT, SUN, ATLAS, buildGeometry } from './map.js';
 import { LAYER, buildTextures, breathe } from './textures.js';
 import { createEffects } from './effects.js';
 import { detailTexture, DETAIL_GLSL } from './models/detail.js';
@@ -187,6 +186,23 @@ void main() {
   frag = vec4(finish(c), 1.);
 }`;
 
+// ------------------------------------------------------------------ open water, for maps by the sea
+const WATER_VS = HEAD + /* glsl */`
+uniform mat4 viewMatrix, projectionMatrix; in vec3 position; out vec3 vP;
+void main() { vP = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`;
+const WATER_FS = COMMON + /* glsl */`
+uniform sampler2DArray uTex; uniform vec3 uEye; uniform vec4 uShore; in vec3 vP; out vec4 frag; // uShore: the harbour's edges, x0 z0 x1 z1
+float swell(vec2 p) { return texture(uTex, vec3(p * .0011 + uTime * vec2(.0052, .0031), ${LAYER.detail}.)).g * 3.2 + texture(uTex, vec3(p.yx * .0043 - uTime * vec2(.0075, .0101), ${LAYER.detail}.)).b + texture(uTex, vec3(p * .0137 + uTime * vec2(-.021, .017), ${LAYER.detail}.)).g * .45; }
+void main() {
+  vec3 v = vP - uEye; float dist = length(v), e = 5. + dist * .012; v /= dist; vec2 p = vP.xz;
+  float h = swell(p), calm = 1. / (1. + dist * .00055); vec3 N = normalize(vec3((h - swell(p + vec2(e, 0.))) * 1.15 * calm, 1., (h - swell(p + vec2(0., e))) * 1.15 * calm));
+  float nv = max(-dot(v, N), 0.), fr = .02 + .98 * pow(1. - nv, 5.); vec3 r = reflect(v, N); r.y = abs(r.y);
+  float shallow = exp(-max(p.y - uShore.y, 0.) * .004); vec3 body = mix(vec3(.012, .085, .105), vec3(.045, .20, .19), shallow * .7 + (h - 2.3) * .12) * 1.25;
+  vec3 c = mix(body, skyBase(normalize(r)), min(fr, .72)); float s = max(dot(r, SUN), 0.); c += SUNC * (pow(s, 520.) * 1.5 + pow(s, 60.) * .07);
+  float quay = p.y - uShore.y; c = mix(c, vec3(.62, .68, .64), smoothstep(9. + h * 4., 2., quay) * .4); c *= mix(.55, 1., smoothstep(0., 70., quay)); // lapping at the wall, in its reflection
+  frag = vec4(finish(haze(c, v, dist)), 1.);
+}`;
+
 // ------------------------------------------------------------------ palms and bunting: vertex colours, wind, two-sided light
 const LEAF_VS = HEAD + /* glsl */`
 uniform mat4 viewMatrix, projectionMatrix;
@@ -331,12 +347,12 @@ function worldGeometry(pos, nl, uv, light, idx, lm = new Uint16Array(pos.length 
   return g;
 }
 
-function decodeLight(verts) { // bytes per vertex rgb, or null when the bake does not match the map
+function decodeLight(LIGHT, verts) { // bytes per vertex rgb, or null when the bake does not match the map
   try { const s = atob(LIGHT); if (s.length !== verts * 3) return null; const b = new Uint8Array(s.length); for (let i = 0; i < b.length; i++) b[i] = s.charCodeAt(i); return b; } catch { return null; }
 }
 
 // The light map comes packed (see tools/bake.mjs). Null when it cannot be read or belongs to another map: vertex light then does the work alone.
-async function unpackLight(height, layout) {
+async function unpackLight({ LIGHTMAP, LAYOUT }, height, layout) {
   if (layout !== LAYOUT) return null;
   try {
     const s = atob(LIGHTMAP), b = new Uint8Array(s.length); for (let i = 0; i < b.length; i++) b[i] = s.charCodeAt(i);
@@ -352,8 +368,8 @@ function lightTexture(data, height) {
 
 // Turns map geometry into GPU attributes and fixes up texture coordinates the map cannot know about.
 async function staticWorld(brushes, world) {
-  const g = buildGeometry(brushes, world), map = await unpackLight(g.height, g.layout), lm = new Uint16Array(g.lm.length), n = g.pos.length / 3, baked = decodeLight(n), nl = new Int8Array(n * 4), light = new Uint8Array(n * 4), glassV = [], metalV = [];
-  if (!baked || !map) console.warn('baked.js does not match the map, light is simplified. Run: npm run bake');
+  const { bounds: BOUNDS, baked: bake, id } = world.map, g = buildGeometry(brushes, world, BOUNDS), map = await unpackLight(bake, g.height, g.layout), lm = new Uint16Array(g.lm.length), n = g.pos.length / 3, baked = decodeLight(bake.LIGHT, n), nl = new Int8Array(n * 4), light = new Uint8Array(n * 4), glassV = [], metalV = [];
+  if (!baked || !map) console.warn(`${id}.baked.js does not match the map, light is simplified. Run: npm run bake ${id}`);
   for (let i = 0; i < n; i++) {
     const m = g.lay[i * 2]; for (let k = 0; k < 3; k++) { nl[i * 4 + k] = Math.round(g.nor[i * 3 + k] * 127); light[i * 4 + k] = baked ? baked[i * 3 + k] : [128, 135, 145][k] + g.nor[i * 3 + 1] * 25; }
     nl[i * 4 + 3] = m; light[i * 4 + 3] = Math.min(240, g.lay[i * 2 + 1] * 127.5); if (m === MAT.glass) glassV.push(i); else if (m === MAT.metal) metalV.push(i);
@@ -388,7 +404,7 @@ async function staticWorld(brushes, world) {
 function rng(s) { return () => { s = Math.imul(s ^ (s >>> 15), 2246822519) + 0x9E3779B9 | 0; let t = Math.imul(s ^ (s >>> 13), 3266489917); return ((t ^ (t >>> 16)) >>> 0) / 4294967296; }; }
 
 // Hanging lanterns, on their own because the rigid-body world takes them over and lets them swing.
-function lanterns() {
+function lanterns(lamps) {
   const m = new Builder(), warm = [.55, .46, .36];
   for (const [x, y, z] of lamps) {
     m.lathe(x, z, [[1, y + 10], [1, y + 22]], 6, LAYER.trim, 64, [.05, .04, .03], .3); // rod
@@ -401,7 +417,7 @@ function lanterns() {
 }
 
 // Close-by dressing: drum rims, palm bark. Everything here is out of reach or within a unit or two of the collision shape.
-function dressing(brushes) {
+function dressing(brushes, palms) {
   const m = new Builder();
   for (const b of brushes) if (b.side === MAT.metal && b.smooth) {
     const x = (b.min[0] + b.max[0]) / 2, z = (b.min[2] + b.max[2]) / 2, L = [.34, .36, .38];
@@ -414,9 +430,9 @@ function dressing(brushes) {
   return m;
 }
 
-// Decorative town beyond the walls: stepped houses, domes, minarets. Far enough that haze does most of the work.
-function skyline(m) {
-  const r = rng(77), L = [.40, .47, .56], mats = [LAYER.tan, LAYER.cream, LAYER.rose, LAYER.cream, LAYER.tan];
+// Decorative land beyond the walls. Far enough that haze does most of the work. The map says what stands there, out of these parts.
+function skyline(m, map) {
+  const L = [.40, .47, .56], mats = [LAYER.tan, LAYER.cream, LAYER.rose, LAYER.cream, LAYER.tan];
   const dome = (x, z, y, rad, mat, tint = 1) => { const p = []; for (let i = 0; i <= 9; i++) { const a = i / 9 * Math.PI / 2; p.push([Math.cos(a) ** .9 * rad * (1 + .06 * Math.sin(a * 2)), y + Math.sin(a) * rad * 1.12]); } m.lathe(x, z, [[rad * 1.05, y - rad * .5], [rad * 1.05, y], ...p], 20, mat, 256, L, tint); m.lathe(x, z, [[rad * .03, y + rad * 1.1], [rad * .07, y + rad * 1.2], [0, y + rad * 1.5]], 6, LAYER.trim, 256, L); };
   const minaret = (x, z, h, w, mat) => {
     m.box(x - w, z - w, x + w, z + w, 0, h * .55, mat, 256, L); m.box(x - w * 1.15, z - w * 1.15, x + w * 1.15, z + w * 1.15, h * .55, h * .57, LAYER.trim, 160, L);
@@ -424,22 +440,22 @@ function skyline(m) {
     dome(x, z, h * .955, w * .56, LAYER.metal);
     for (const y of [.2, .32, .44]) for (const s of [-1, 1]) { m.box(x - 14, z + s * w - 3, x + 14, z + s * w + 3, h * y, h * y + 70, LAYER.glass, 0, L, .8); m.box(x + s * w - 3, z - 14, x + s * w + 3, z + 14, h * y, h * y + 70, LAYER.glass, 0, L, .8); }
   };
-  for (let i = 0; i < 74; i++) {
-    const a = (i + r() * .7) / 74 * Math.PI * 2, d = 1 + r() * .55, x = Math.cos(a) * (2350 * d), z = Math.sin(a) * (1950 * d), w = 130 + r() * 190, q = 120 + r() * 170, h = 330 + r() * 330 * d, mat = mats[Math.floor(r() * 5)], tint = .85 + r() * .2;
+  // stepped houses all around. free(x, z): leave this one out, the view is open there. far: how much further out than round the town
+  const ring = ({ free, far = 1, seed = 77 } = {}) => { const r = rng(seed); for (let i = 0; i < 74; i++) {
+    const a = (i + r() * .7) / 74 * Math.PI * 2, d = 1 + r() * .55, x = Math.cos(a) * (2350 * far * d), z = Math.sin(a) * (1950 * far * d), w = 130 + r() * 190, q = 120 + r() * 170, h = 330 + r() * 330 * d, mat = mats[Math.floor(r() * 5)], tint = .85 + r() * .2;
+    if (free?.(x, z)) continue;
     m.box(x - w, z - q, x + w, z + q, 0, h, mat, 256, L, tint); m.box(x - w - 6, z - q - 6, x + w + 6, z + q + 6, h - 14, h + 12, LAYER.trim, 160, L, tint);
     if (r() < .55) { const s = .35 + r() * .3, ox = (r() - .5) * w * .7, oz = (r() - .5) * q * .7; m.box(x + ox - w * s, z + oz - q * s, x + ox + w * s, z + oz + q * s, h, h + 90 + r() * 130, mats[Math.floor(r() * 5)], 256, L, tint); }
     else if (r() < .35) dome(x, z, h + 40, Math.min(w, q) * .6, r() < .5 ? LAYER.cream : LAYER.metal, tint);
     const out = Math.abs(x) > Math.abs(z) * 1.2; // windows on the side that faces the player
     for (let k = -1; k <= 1; k++) for (const wy of [h - 110, h - 230]) { if (out) { const f = x - Math.sign(x) * w; m.box(f - 3, z + k * q * .55 - 20, f + 3, z + k * q * .55 + 20, wy, wy + 62, LAYER.glass, 0, L, .8); } else { const f = z - Math.sign(z) * q; m.box(x + k * w * .55 - 20, f - 3, x + k * w * .55 + 20, f + 3, wy, wy + 62, LAYER.glass, 0, L, .8); } }
-  }
-  minaret(2950, -900, 1220, 62, LAYER.cream); minaret(3300, 700, 1050, 56, LAYER.tan); minaret(-2900, 420, 1120, 60, LAYER.cream); minaret(-1700, -2700, 1260, 64, LAYER.tan); minaret(900, -2550, 1150, 58, LAYER.cream); minaret(-600, 2750, 1080, 58, LAYER.rose);
-  m.box(2500, -520, 3000, 60, 0, 560, LAYER.cream, 256, L); dome(2750, -230, 640, 235, LAYER.metal, 1.05); dome(2570, 120, 520, 95, LAYER.metal); dome(2570, -580, 520, 95, LAYER.metal);
-  m.box(-500, -2900, 60, -2450, 0, 600, LAYER.tan, 256, L); dome(-220, -2675, 670, 200, LAYER.cream, 1.05);
-  const F = 9000; for (const [a, b, c, d] of [[-F, -F, F, -1340], [-F, 1340, F, F], [-F, -1340, -1720, 1340], [1720, -1340, F, 1340]]) m.box(a, b, c, d, -40, -6, LAYER.sand, 256, L);
+  } };
+  const plain = (list, layer = LAYER.sand) => { for (const [x0, z0, x1, z1] of list) m.box(x0, z0, x1, z1, -40, -6, layer, 256, L); }; // the land they stand on
+  map.skyline?.({ m, L, LAYER, ring, dome, minaret, plain });
 }
 
 // Palm crowns and strings of pennants, all in one mesh that sways in the vertex shader.
-function foliage() {
+function foliage({ palms, bunting = [] }) {
   const pos = [], nor = [], col = [], r = rng(9);
   const tri = (a, b, c, ca, cb, cc) => {
     const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...n) || 1; if (n[1] < 0) for (let k = 0; k < 3; k++) n[k] = -n[k];
@@ -465,9 +481,9 @@ function foliage() {
     for (let i = 0; i < 8; i++) frond(x, y - 2, z, turn + .35 + i / 8 * 6.283 + r() * .3, .30 + r() * .1, 96 + r() * 12, .72, .75 + r() * .25, false);
     for (let i = 0; i < 6; i++) frond(x, y - 6, z, turn + .2 + i / 6 * 6.283 + r() * .5, -.12, 58 + r() * 14, .75, .8 + r() * .3, true);
   }
-  // bunting: [from, to], hung well above head height
+  // bunting: [from, to, sag], hung well above head height
   const reds = [.50, .085, .05], creams = [.66, .56, .42], teals = [.05, .24, .25], gold = [.60, .33, .07];
-  for (const [a, b, sag] of [[[-700, 232, -256], [-560, 226, 192], 46], [[-330, 238, -256], [-420, 226, 192], 46], [[560, 246, -256], [470, 262, 192], 50], [[-420, 250, -1152], [-360, 240, -576], 60], [[420, 250, -1152], [500, 240, -576], 60], [[-1330, 180, 150], [-1536, 210, 260], 26]]) {
+  for (const [a, b, sag] of bunting) {
     const len = Math.hypot(b[0] - a[0], b[2] - a[2]), n = Math.round(len / 26), dx = (b[0] - a[0]) / len, dz = (b[2] - a[2]) / len, at = t => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - sag * 4 * t * (1 - t), a[2] + (b[2] - a[2]) * t], sway = t => .75 * Math.sqrt(Math.max(0, Math.sin(Math.PI * t)));
     for (let i = 0; i < n; i++) {
       const p = at(i / n), q = at((i + 1) / n), w0 = sway(i / n), w1 = sway((i + 1) / n), k = [.05, .04, .03], P = [p[0], p[1] + .9, p[2]];
@@ -482,7 +498,7 @@ function foliage() {
 
 // ------------------------------------------------------------------ baked light lookup
 function lightSampler(stat, world) {
-  const CELL = 64, OX = 28, OZ = 22, NX = OX * 2, NZ = OZ * 2, { pos, nor, light } = stat, n = pos.length / 3, cell = new Int32Array(n), start = new Int32Array(NX * NZ + 1);
+  const CELL = 64, OX = Math.ceil(world.map.bounds.x / CELL) + 4, OZ = Math.ceil(world.map.bounds.z / CELL) + 4, NX = OX * 2, NZ = OZ * 2, { pos, nor, light } = stat, n = pos.length / 3, cell = new Int32Array(n), start = new Int32Array(NX * NZ + 1);
   for (let i = 0; i < n; i++) { const x = Math.floor(pos[i * 3] / CELL) + OX, z = Math.floor(pos[i * 3 + 2] / CELL) + OZ; cell[i] = x < 0 || z < 0 || x >= NX || z >= NZ || light[i * 4] + light[i * 4 + 1] === 0 ? -1 : z * NX + x; if (cell[i] >= 0) start[cell[i] + 1]++; }
   for (let i = 0; i < NX * NZ; i++) start[i + 1] += start[i];
   const list = new Int32Array(start[NX * NZ]), fill = start.slice(); for (let i = 0; i < n; i++) if (cell[i] >= 0) list[fill[cell[i]]++] = i;
@@ -522,25 +538,40 @@ export async function createRenderer(canvas, world, onProgress = () => {}, { deb
   const add = (geometry, mat, order = 0, to = scene) => { const m = new THREE.Mesh(geometry, mat); m.matrixAutoUpdate = false; m.renderOrder = order; to.add(m); return m; };
 
   // --- textures and geometry
-  onProgress(.02, 'Laying out the town'); await breathe();
-  const brushes = buildMap(), stat = await staticWorld(brushes, world); await breathe();
-  const near = dressing(brushes), far = new Builder(); skyline(far); const nearG = near.geometry(), farG = far.geometry(), leafG = foliage(), t1 = performance.now(); await breathe();
+  // Everything that belongs to one map. What is shared (textures, shaders, soldiers, effects) stays when the map changes.
+  async function shape() {
+    const map = world.map, brushes = map.build(), stat = await staticWorld(brushes, world); await breathe();
+    const near = dressing(brushes, map.palms), far = new Builder(); skyline(far, map);
+    return { map, stat, near: near.geometry(), far: far.geometry(), leaf: foliage(map), lamps: lanterns(map.lamps), sample: lightSampler(stat, world) };
+  }
+  onProgress(.02, `Laying out ${world.map.name.toLowerCase()}`); await breathe();
+  let level = await shape(); const t1 = performance.now(); await breathe();
   const tex = await buildTextures(Math.min(8, gl.capabilities.getMaxAnisotropy()), f => onProgress(.1 + f * .6, 'Painting surfaces')), t2 = performance.now();
   U.uTex.value = tex.color; U.uNrm.value = tex.normal;
   for (const t of [tex.color, tex.normal]) { gl.initTexture(t); await breathe(); }
 
-  const lit = { uTex: U.uTex, uNrm: U.uNrm, uLightMap: { value: stat.map }, uShadow: U.uShadow, uShadowM: U.uShadowM, uShadowG: U.uShadowG, uShadowP: U.uShadowP, uFlash: U.uFlash, uFlashC: U.uFlashC };
+  const lit = { uTex: U.uTex, uNrm: U.uNrm, uLightMap: { value: null }, uShadow: U.uShadow, uShadowM: U.uShadowM, uShadowG: U.uShadowG, uShadowP: U.uShadowP, uFlash: U.uFlash, uFlashC: U.uFlashC };
   const worldMat = material(WORLD_VS, WORLD_FS, lit), leafMat = material(LEAF_VS, LEAF_FS, {}, { side: THREE.DoubleSide });
-  for (const c of stat.chunks) add(c, worldMat);
-  add(nearG, worldMat, 1).frustumCulled = false; const lampMesh = add(lanterns(), worldMat, 1); lampMesh.frustumCulled = false; add(farG, worldMat, 3).frustumCulled = false; add(leafG, leafMat, 2).frustumCulled = false;
+  const lanternsNow = { mesh: null, glow: null }; let parts = [], waterMat = null; // meshes of this map, in both scenes
+  function furnish() {
+    const L = level, put = (g, mat, order, to = scene) => { const m = add(g, mat, order, to); m.frustumCulled = false; parts.push(m); return m; }; lit.uLightMap.value = L.stat.map;
+    for (const c of L.stat.chunks) put(c, worldMat, 0).frustumCulled = true;
+    put(L.near, worldMat, 1); lanternsNow.mesh = put(L.lamps, worldMat, 1); put(L.far, worldMat, 3); put(L.leaf, leafMat, 2);
+    if (L.map.water) { // a flat sheet, finer near the shore only as far as the shader goes
+      const { x0, z0, x1, z1, y } = L.map.water, g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([x0, y, z0, x0, y, z1, x1, y, z1, x1, y, z0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
+      waterMat ??= material(WATER_VS, WATER_FS, { uTex: U.uTex, uEye: U.uEye, uShore: { value: new THREE.Vector4() } }); waterMat.uniforms.uShore.value.set(x0, z0, x1, z1); put(g, waterMat, 4);
+    }
+    for (const g of [L.stat.all, L.near, L.leaf]) put(g, depthMat, 0, shadowScene);
+  }
+  function clearOut() { for (const m of parts) { m.removeFromParent(); m.geometry.dispose(); } parts = []; level?.stat.map.dispose(); level = lit.uLightMap.value = null; }
   const tri = new THREE.BufferGeometry(); tri.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
   add(tri, material(SKY_VS, SKY_FS, { uTex: U.uTex, uInvVP: U.uInvVP, uEye: U.uEye }, { depthWrite: false }), 10).frustumCulled = false;
 
   // --- sun shadow map: tight orthographic box around the playable space, drawn once
-  const depthMat = material(DEPTH_VS, DEPTH_FS, {}, { side: THREE.DoubleSide }); add(stat.all, depthMat, 0, shadowScene).frustumCulled = false; add(nearG, depthMat, 0, shadowScene).frustumCulled = false; add(leafG, depthMat, 0, shadowScene).frustumCulled = false;
+  const depthMat = material(DEPTH_VS, DEPTH_FS, {}, { side: THREE.DoubleSide }); furnish();
   let shadowRT = null;
   function drawShadow(size) {
-    size = Math.min(size, gl.capabilities.maxTextureSize); shadowRT?.depthTexture.dispose(); shadowRT?.dispose();
+    const BOUNDS = world.map.bounds; size = Math.min(size, gl.capabilities.maxTextureSize); shadowRT?.depthTexture.dispose(); shadowRT?.dispose();
     const depth = new THREE.DepthTexture(size, size, THREE.UnsignedIntType); depth.compareFunction = THREE.LessEqualCompare; depth.minFilter = depth.magFilter = THREE.LinearFilter;
     shadowRT = new THREE.WebGLRenderTarget(size, size, { depthTexture: depth, format: THREE.RedFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false });
     const cam = new THREE.OrthographicCamera(), dir = new THREE.Vector3(...SUN), v = new THREE.Vector3(); let best = null;
@@ -582,9 +613,13 @@ export async function createRenderer(canvas, world, onProgress = () => {}, { deb
     },
   };
   const premultiplied = { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor };
-  const glowG = instanced(lamps.length); glowG.setAttribute('iPos', new THREE.InstancedBufferAttribute(new Float32Array(lamps.flat()), 3)); const glow = add(glowG, material(GLOW_VS, GLOW_FS, {}, premultiplied), 21); glow.frustumCulled = false;
+  const glowMat = material(GLOW_VS, GLOW_FS, {}, premultiplied);
+  function glows() { // the last things to belong to a map: drawn after the blob shadows
+    const { lamps } = level.map, g = instanced(lamps.length); g.setAttribute('iPos', new THREE.InstancedBufferAttribute(new Float32Array(lamps.flat()), 3)); const m = lanternsNow.glow = add(g, glowMat, 21); m.frustumCulled = false; m.visible = lamps.length > 0; parts.push(m);
+  }
+  glows();
 
-  const sampleLight = lightSampler(stat, world), fx = createEffects({ scene, camera, world, sampleLight, U, material, COMMON, HEAD, premultiplied });
+  const sampleLight = (x, y, z, out) => (level ? level.sample(x, y, z, out) : out), fx = createEffects({ scene, camera, world, sampleLight, U, material, COMMON, HEAD, premultiplied });
 
   // --- size and dynamic resolution
   let width = 0, height = 0, ratio = 1;
@@ -606,6 +641,13 @@ export async function createRenderer(canvas, world, onProgress = () => {}, { deb
     width = 0; resize();
   }
   const setFov = deg => { if (Math.abs(camera.fov - deg) > 1e-4) { camera.fov = deg; actorMaterial.userData.zoom = .767 / Math.tan(deg * Math.PI / 360); camera.updateProjectionMatrix(); } }; // vertical degrees
+
+  // After world.load(): out with the old map, in with the new one. The old goes first, so the two never lie in memory together. Do not draw meanwhile.
+  async function setMap(progress = () => {}) {
+    const t = performance.now(); clearOut(); fx.clear(); progress(.1); await breathe(); level = await shape(); progress(.7); await breathe();
+    furnish(); glows(); drawShadow(quality.shadow); for (const m of parts) m.frustumCulled = false; await gl.compileAsync(scene, camera); render(0); // uploads all of it
+    for (const c of level.stat.chunks) parts.find(m => m.geometry === c).frustumCulled = true; stats.mapLoad = Math.round(performance.now() - t); pace.hold(1.5); progress(1);
+  }
 
   const m4 = new THREE.Matrix4(); let lastFrame = 0;
   // calm: nobody is fighting on this screen, so a resize would not be noticed
@@ -638,5 +680,5 @@ export async function createRenderer(canvas, world, onProgress = () => {}, { deb
   canvas.addEventListener('webglcontextrestored', () => drawShadow(quality.shadow));
   stats.load = { geometry: Math.round(t1 - t0), textures: Math.round(t2 - t1), compile: Math.round(t3 - t2), firstFrame: Math.round(performance.now() - t3), total: Math.round(performance.now() - t0) };
   onProgress(1, 'Ready');
-  return { pace, lanterns: { mesh: lampMesh, glow }, scene, camera, viewScene, viewCamera, actorMaterial, sampleLight, setFov, setQuality, resize, render, stats, blobs, fx, gl };
+  return { pace, lanterns: lanternsNow, setMap, scene, camera, viewScene, viewCamera, actorMaterial, sampleLight, setFov, setQuality, resize, render, stats, blobs, fx, gl };
 }

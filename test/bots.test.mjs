@@ -1,11 +1,10 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { World, newBody, step, TICK } from '../public/js/physics.js';
-import { buildMap } from '../public/js/map.js';
-import { NAV } from '../public/js/baked.js';
+import { loadMap } from '../public/js/maps/index.js';
 import { Nav, BotBrain, lob } from '../public/js/bots.js';
 import { stepNade } from '../public/js/combat.js';
 
-const world = new World(buildMap()), nav = new Nav(NAV), DT = TICK * 2;
+const town = await loadMap('town'), { NAV } = town.baked; const world = new World(town.build(), town), nav = new Nav(NAV, town.poi), DT = TICK * 2;
 const rng = s => () => (s = s * 16807 % 2147483647) / 2147483647;
 const angle = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 const actor = (id, x, y, z, yaw, level, seed, weapon = 0) => ({ id, body: newBody(x, y + 0.5, z), yaw, pitch: 0, weapon, ammo: 30, reloading: false, hp: 100, alive: true, brain: new BotBrain(nav, world, level, seed), reload: 0, next: 0, shots: 0, last: -9 });
