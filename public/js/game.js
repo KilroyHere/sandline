@@ -16,7 +16,7 @@ import * as THREE from './vendor/three.module.min.js';
 const POWER = [1, .95, 2.4, .6, 1.1, .6, .5]; // what a round of each weapon does to a body and its blood, for the eye only
 const HOLD = .08, EASE = .08;                  // s the lens stays up after a scoped shot, and s the zoom takes to let go
 const F = { ground: 1, duck: 2, walk: 4, reload: 8, alive: 16, scoped: 32, protect: 64, use: 128 };
-const EV = { shot: 0, hit: 1, die: 2, nade: 3, chat: 4, buy: 5, drop: 6, take: 7, got: 8 };
+const EV = { shot: 0, hit: 1, die: 2, nade: 3, chat: 4, buy: 5, drop: 6, take: 7, got: 8, team: 9 };
 const BUY = T.freeze, FREEZE = 5, ROUND = 100, AFTER = 4, CORPSES = 8, LIE = 13, GONE = 14.5, /* seconds after death: a body starts to fade, and is gone */ LIFT = [63, 50, 36, 16]; // height of each body part
 const RESPAWN = 2.5, PROTECT = 1.5, END_TIME = 9, MAX_PLAYERS = 16;
 const BOT_NAMES = ['Marlow', 'Okafor', 'Reyes', 'Ingrid', 'Tomasz', 'Yusra', 'Dmitri', 'Paloma', 'Hugo', 'Sable'];
@@ -126,7 +126,7 @@ export class Game {
   upkeep() {
     if (!this.active || !this.net || !this.match) return; this.rekey(); const now = performance.now();
     for (const [id, p] of [...this.peers]) if (now - p.at > 15000) this.dropPeer(id);
-    this.elect(); if (this.host) this.balance();
+    this.elect(); if (this.host) { this.balance(); this.even(); }
   }
   dropPeer(id) {
     const p = this.peers.get(id); this.peers.delete(id); const e = this.ents.get(id); if (e && e.kind === 'remote') this.remove(e);
@@ -189,6 +189,25 @@ export class Game {
       if (m.mode) { let a = 0, b = 0; for (const q of this.list) q.team === 1 ? a++ : q.team === 2 && b++; e.team = a <= b ? 1 : 2; }
       this.makeBot(e); this.spawn(e); if (m.mode === 3 && m.rs) this.sitOut(e);
     }
+  }
+  // People come and go, so sides drift apart. An empty side is filled at once, otherwise only between rounds (or, in deathmatch, with
+  // someone who is dead anyway). Bots move before people, and the last to arrive before the others.
+  even(pause = false) {
+    const m = this.match; if (!this.host || !m?.mode || m.phase || this.time < (this.evenAt || 0)) return;
+    for (let k = 0; k < 9; k++) {
+      let a = 0, b = 0; for (const e of this.list) e.team === 1 ? a++ : b++; if (Math.abs(a - b) < 2) return;
+      const big = a > b ? 1 : 2, now = pause || !a || !b; let best = null, score = -1;
+      for (const e of this.list) {
+        if (e.team !== big || !now && (m.mode > 1 || e.alive)) continue; const age = e === this.me ? this.join : this.peers.get(e.id)?.join || 0;
+        const s = (e.kind === 'bot' ? 4 : 0) + (e.alive ? 0 : 1) + (this.bomb.rules.bomb.carrier === e.id ? 0 : 2) + age / 1e14; if (s > score) { score = s; best = e; }
+      }
+      if (!best) return; if (!best.owned) { this.evenAt = this.time + 2; this.push([EV.team, best.id, 3 - big], 1.5); return; } this.reteam(best, 3 - big, pause);
+    }
+  }
+  reteam(e, team, pause) {
+    const b = this.bomb.rules.bomb; e.team = team; if (this.host && this.match.mode === 3 && b.carrier === e.id) { b.state = 0; b.carrier = ''; } // someone else gets it
+    if (e.kind === 'me') this.ui.chatLine('', `Teams evened out: you are ${this.match.mode === 3 ? (team === 1 ? 'a defender, in blue' : 'an attacker, in orange') : team === 1 ? 'on the blue side' : 'on the orange side'} now`, 0);
+    if (!pause) { this.spawn(e); if (e.kind === 'me') this.view.setVisible(true); }
   }
   makeBot(e) {
     e.kind = 'bot'; e.buf = null; const n = +e.id.slice(1) || 0, body = newBody(e.x, e.y + .1, e.z); body.duck = false; e.body = body; e.prev = { x: e.x, y: e.y, z: e.z, eye: 64 };
@@ -418,6 +437,7 @@ export class Game {
     else if (type === EV.drop) { if (this.host && speaks(a) && src && !src.owned) this.drops.put(src, b, num(c), num(d), num(g), num(h), num(i), num(j)); }
     else if (type === EV.take) { if (this.host && a === from && src) this.drops.grant(src, b); }
     else if (type === EV.got) { const w = b | 0; if (from === this.hostId && src?.owned && w >= 0 && w < 6) this.drops.got(src, w, clamp(num(c) | 0, 0, WEAPONS[w].mag), clamp(num(d) | 0, 0, WEAPONS[w].reserve)); }
+    else if (type === EV.team) { if (from === this.hostId && src === this.me && this.match?.mode && this.me.life && (b === 1 || b === 2) && b !== src.team) this.reteam(src, b); }
     else if (type === EV.chat) { this.ui.chatLine(p.name, text(a, 120), this.ents.get(from)?.team || 0); this.A.play('chat'); }
   }
   chat(s) { s = text(s, 120).trim(); if (!s) return; this.ui.chatLine(this.me.name, s, this.me.team); this.push([EV.chat, s], 1.5); }
@@ -478,7 +498,7 @@ export class Game {
   // Elimination, run by the host: freeze, fight, short pause, next round.
   rounds(m) {
     if (m.rs === 0) { if (m.left <= 0) { m.rs = 1; m.end = this.time + ROUND; this.roundCall(); } return; }
-    if (m.rs === 2) { if (m.left <= 0) { if (m.sa >= m.limit || m.sb >= m.limit) { m.rs = 0; return this.endMatch(); } m.round++; m.rs = 0; m.end = this.time + FREEZE; m.left = FREEZE; this.balance(); this.newRound(); } return; }
+    if (m.rs === 2) { if (m.left <= 0) { if (m.sa >= m.limit || m.sb >= m.limit) { m.rs = 0; return this.endMatch(); } m.round++; m.rs = 0; m.end = this.time + FREEZE; m.left = FREEZE; this.balance(); this.even(true); this.newRound(); } return; }
     let n1 = 0, n2 = 0, a = 0, b = 0, h1 = 0, h2 = 0; for (const e of this.list) if (e.team === 1) { n1++; if (e.alive) { a++; h1 += e.hp; } } else { n2++; if (e.alive) { b++; h2 += e.hp; } }
     if (!n1 || !n2) { m.end = this.time + ROUND; return; } // nobody to fight yet
     if (a && b && m.left > 0) return; const win = a === b ? (h1 === h2 ? 0 : h1 > h2 ? 1 : 2) : a > b ? 1 : 2;
