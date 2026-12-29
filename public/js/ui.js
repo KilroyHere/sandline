@@ -104,7 +104,7 @@ const HTML = `
   <div id="pick" hidden></div><div id="prot" hidden>${iconHTML('armor')}Spawn protection</div>
   <div id="frz" hidden><span></span><b></b></div><div id="spec" hidden><span>Watching <b></b></span><i></i><span>Click for next, right click for previous</span></div>
   <div id="ban"><div class="in"><b></b><span></span></div></div>
-  <div id="death" hidden><p></p><div class="who"><b></b><div class="wi"></div></div><div class="ft"><span></span><span></span></div><div class="bar"><i></i></div></div>
+  <div id="death" hidden><p></p><div class="who"><b></b><div class="wi"></div></div><ul></ul><div class="ft"><span></span><span></span></div><div class="bar"><i></i></div></div>
 </div>
 <div id="score" class="ffa" hidden><header><h2></h2><span></span></header><div class="cols">${[1, 2].map(g => `<div class="g${g}"><div class="h"><b></b><span>Kills</span><span>Deaths</span><span>Ping</span></div></div>`).join('')}</div></div>
 <div id="chat"><ul aria-live="polite"></ul><form><input class="txt" maxlength="120" autocomplete="off" placeholder="Message everyone. Enter sends, Esc closes" aria-label="Chat message"></form></div>
@@ -469,6 +469,8 @@ export function createUI(handlers = {}) {
       dEnd = now + ms; if (fresh) { dDur = ms; dBar.parentNode.hidden = dT.hidden = !ms; dMin = now + 300; dLast = dQ = -1; dead = true; dEl.hidden = false; }
       text(dP, d.by ? 'Eliminated by' : 'You took yourself out'); text(dB, d.by || 'No one to blame'); setWeaponIcon(dGun, d.weapon ?? -1);
       text(dHp, d.by && d.hpLeft > 0 ? `They had ${Math.ceil(d.hpLeft)} health left` : dDur ? 'Press B to change loadout' : 'You are back next round'); if (dDur) tickDeath(now);
+      const ul = dEl.querySelector('ul'), n = (hp, k) => `${Math.round(hp)} in ${k}`; ul.textContent = ''; // who hurt whom: the one who got you first, then those you hurt most
+      for (const [who, given, hits, taken, got] of (d.fight || []).sort((a, b) => (b[0] === d.by) - (a[0] === d.by) || b[1] + b[3] - a[1] - a[3]).slice(0, 3)) { const li = doc.createElement('li'); for (const t of [who, given ? `You hit ${n(given, hits)}` : 'You missed', taken ? `Hit you ${n(taken, got)}` : '']) li.appendChild(doc.createElement('span')).textContent = t; ul.appendChild(li); }
     },
     banner(title, sub = '', ms = 2500) {
       text(banT, title); text(banS, sub || ''); banS.hidden = !sub; banA?.cancel(); clearTimeout(banTimer);

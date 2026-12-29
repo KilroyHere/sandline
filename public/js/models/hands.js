@@ -186,14 +186,15 @@ export class HandMorph {
 }
 
 // First-person shirts, deeper than the soldier's so a sleeve in the sun does not melt into the sand.
-const SHIRT = [0x7c7156, 0x465a73, 0x8c5e36], SKIN = 0xa67d62;
+const SHIRT = [0x7c7156, 0x47566b, 0x85603c], SKIN = 0xa67d62;
 const sleeveCache = new Map();
 /** Height of the cloth above the arm in inches: soft rolls with tight valleys between them, bunched at the cuff and the elbow. */
 function folds(a, z) {
   const warp = Math.sin(a * 2 + z * 0.7) * 0.35 + Math.sin(a + 1.3 - z * 0.45) * 0.5 + Math.sin(a * 3 - z * 1.1 + 2) * 0.16;
   const roll = t => Math.sqrt(Math.sin(t * Math.PI) ** 2 + 0.02); // creases are narrow, the cloth between them is full
   const cuff = Math.exp(-((z - 3.6) ** 2) / 2.2), mid = Math.exp(-((z - 7.2) ** 2) / 9), around = 0.55 + 0.45 * Math.sin(a * 2 + z * 0.9 + 0.6);
-  return roll(z * 0.95 + warp) * 0.2 * cuff + roll(z * 0.42 + warp * 0.9 + a * 0.32) * 0.32 * mid * around + roll(z * 0.3 - a * 0.6 + warp * 0.5) * 0.13;
+  return roll(z * 0.95 + warp) * 0.2 * cuff + roll(z * 0.42 + warp * 0.9 + a * 0.32) * 0.32 * mid * around + roll(z * 0.3 - a * 0.6 + warp * 0.5) * 0.13
+    + roll(z * 1.35 + a * 0.8 + warp * 2.2) * 0.05 * (0.4 + 0.6 * around); // small wrinkles across the big rolls
 }
 /** Cached first-person forearm: wrist at the origin, elbow towards +Z, back of the arm towards +Y. */
 export function sleeveGeometry(team, left) {

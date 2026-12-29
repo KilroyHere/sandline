@@ -246,6 +246,10 @@ void main() {
     float grain = 1. - smoothstep(.02, .10, length(fwidth(vB))), soft = mat == 1 || mat == 2 ? .55 : 0.; // weave fades with distance, creases stay
     N = bump(N, vP, h.x * amp.x * grain + abs(h.y - .5) * soft);
     alb *= 1. + (h.x - .5) * amp.y + (h.y - .5) * 2. * amp.w; g = clamp(g * (1. + (h.x - .5) * 2. * amp.z), 0., 1.);
+    if (uFirst > .5 && mat == 5) { // a gun that has been carried: hairline scratches along the barrel, bright where the finish is worn through, and duller where hands have been
+      float hair = texture(uDetail, vec2(vB.z * .05 + vB.y * .06, (vB.y * .8 + vB.x * .6) * 1.1)).b, worn = smoothstep(.74, .92, hair) * smoothstep(.48, .68, h.y);
+      alb = mix(alb, vec3(.40, .385, .36), worn * .22); g = clamp(g * mix(.72, 1.18, smoothstep(.3, .7, h.y)) + worn * .05, 0., 1.);
+    }
     #ifdef USE_SKINNING // dust climbs boots and trouser legs
       alb = mix(alb, vec3(.34, .25, .15), smoothstep(17., 0., vB.y) * smoothstep(.36, .72, h.y) * .55);
     #endif
@@ -254,7 +258,7 @@ void main() {
   float raw = dot(N, SUN), nv = max(dot(N, V), 0.), nl = skin ? max(raw * .8 + .2, 0.) : max(raw, 0.), up = N.y * .5 + .5;
   // baked ambient arrives as one colour; split it into cooler light from above and warmer light from the ground
   vec3 amb = uLight.rgb * mix(vec3(.74, .62, .48), vec3(1.10, 1.14, 1.20), up) + .025;
-  vec3 fl = uFirst > .5 ? uFlashC * .16 * (.4 + .6 * max(-dot(N, V) + 1., 0.)) : flashAt(vW, N);
+  vec3 fl = uFirst > .5 ? uFlashC * .3 * (.4 + .6 * max(-dot(N, V) + 1., 0.)) : flashAt(vW, N);
   vec3 lum = amb + SUNC * (sun * nl) + fl, col = alb * (1. - g * .35) * lum;
   if (skin) col += alb * vec3(.55, .10, .04) * SUNC * sun * (nl - max(raw, 0.)); // light bleeding round the terminator
   float edge = 1. - nv, fr = edge * edge; fr *= fr * edge;
