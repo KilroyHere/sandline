@@ -122,7 +122,7 @@ export class PlayerModel {
     this.groundAt = null; this.ragdoll = false;
     const S = (f, d) => { const s = new Spring(f, d); (this.springs ||= []).push(s); return s; };
     this.kick = S(24, 0.5); this.rise = S(20, 0.5); this.land = S(12, 0.55); this.leanX = S(8, 0.75); this.leanZ = S(8, 0.75); this.drop = S(9, 0.9); this.brake = S(15, 0.55);
-    this.flinchX = S(20, 0.55); this.flinchZ = S(20, 0.55); this.flinchTwist = S(18, 0.55); this.nodX = S(24, 0.5); this.nodZ = S(24, 0.5); this.fold = S(17, 0.6); this.buckle = S(15, 0.65); this.push = S(16, 0.7); this.pushX = S(16, 0.7);
+    this.flinchX = S(29, 0.6); this.flinchZ = S(29, 0.6); this.flinchTwist = S(26, 0.6); this.nodX = S(34, 0.55); this.nodZ = S(34, 0.55); this.fold = S(17, 0.6); this.buckle = S(15, 0.65); this.push = S(24, 0.7); this.pushX = S(24, 0.7);
     this.fall = { active: false, time: 0, turn: 0, turned: 0, side: 1, rate: 1, head: false };
     this.team = -1; this.weapon = -1; this.lod = Math.floor(made++ / TEAMS) % LODS; // the warm-up frame deals teams out in turn, so this uploads every version of every team; the first update picks the right one
     this.setTeam(0); this.setWeapon(0);

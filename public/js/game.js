@@ -12,6 +12,8 @@ import { Drops } from './drops.js';
 import { T, packGear } from './rounds.js';
 import * as THREE from './vendor/three.module.min.js';
 
+const POWER = [1, .95, 2.4, .6, 1.1, .6, .5]; // what a round of each weapon does to a body and its blood, for the eye only
+const HOLD = .08, EASE = .08;                  // s the lens stays up after a scoped shot, and s the zoom takes to let go
 const F = { ground: 1, duck: 2, walk: 4, reload: 8, alive: 16, scoped: 32, protect: 64, use: 128 };
 const EV = { shot: 0, hit: 1, die: 2, nade: 3, chat: 4, buy: 5, drop: 6, take: 7, got: 8 };
 const BUY = T.freeze, FREEZE = 5, ROUND = 100, AFTER = 4, CORPSES = 8, LIE = 13, GONE = 14.5, /* seconds after death: a body starts to fade, and is gone */ LIFT = [63, 50, 36, 16]; // height of each body part
@@ -241,7 +243,7 @@ export class Game {
       },
       dry: () => own('dry'), reload: (w, s) => { if (mine()) view.reload(s); own('magout'); e.magdrop = this.time + s * .28; e.magin = this.time + s * .6; e.boltAt = this.time + s * .86; },
       draw: w => { e.weapon = w; e.magdrop = e.magin = e.boltAt = 0; if (mine()) { view.cancelReload(); view.equip(w); A.play('draw'); } else if (w < 7) at('draw', .6); },
-      scope: l => { e.scoped = l > 0; if (mine()) { this.R.setFov(this.fov()); if (l) A.play('scope'); } else if (l) at('scope', .8); },
+      scope: l => { e.scoped = l > 0; if (mine()) { if (l || !(this.glass > 0)) { this.glass = 0; this.R.setFov(this.fov()); } if (l) A.play('scope'); } else if (l) at('scope', .8); },
     };
   }
   fire(e, w, yaw, pitch) {
@@ -252,6 +254,7 @@ export class Game {
   // Rules first, looks second: damage, score and the sound of the shot never wait for an effect, and a broken effect stays an effect.
   cast(e, w, yaw, pitch, real) {
     const cp = Math.cos(pitch), dx = -Math.sin(yaw) * cp, dy = Math.sin(pitch), dz = -Math.cos(yaw) * cp, mine = e === this.eyes, { R, A } = this; this.shooter = e;
+    if (mine && e.scoped) { this.glass = HOLD + EASE; this.glassFov = this.fov(); this.glassLevel = e.gun?.scope || 1; }
     if (!mine) e.model.fire(); if (mine) this.view.muzzleWorld(R.camera, v3); else e.model.muzzleWorld(v3);
     const mx = v3.x, my = v3.y, mz = v3.z; this.shot = { e, w, real, mx, my, mz, mine }; this.path.hit = this.onBullet ??= (...a) => this.struck(...a);
     A.shot(w, mx, my, mz, mine, mine ? 0 : this.occ(mx, my, mz) * .55); // gunfire carries through walls better than footsteps
@@ -262,11 +265,11 @@ export class Game {
     this.noise(e, 1);
   }
   struck(t, dmg, part, x, y, z, dx, dy, dz) {
-    const s = this.shot, l = t.last; l.x = x - (t.rx ?? t.x); l.y = y - (t.ry ?? t.y); l.z = z - (t.rz ?? t.z); l.at = this.time; if (s.real) this.dealt(s.e, t, dmg, part, s.w, dx, dy, dz); this.R.fx.blood(x, y, z, dx, dy, dz, part === 0); if (t.kind !== 'me') this.A.play('flesh', { x, y, z, gain: .8 });
+    const s = this.shot, l = t.last; l.x = x - (t.rx ?? t.x); l.y = y - (t.ry ?? t.y); l.z = z - (t.rz ?? t.z); l.at = this.time; if (s.real) this.dealt(s.e, t, dmg, part, s.w, dx, dy, dz); const own = s.e === this.eyes; this.R.fx.blood(x, y, z, dx, dy, dz, part === 0, POWER[s.w] ?? 1); if (t.kind !== 'me') this.A.play(own && part ? 'thwack' : 'flesh', { x, y, z, near: own, gain: own ? clamp(.75 + dmg / 200, .8, 1.3) : .8 });
     const r = this.world.trace(x, y, z, x + dx * 90, y + dy * 90, z + dz * 90); if (r.f < 1 && !r.startSolid) this.R.fx.splat?.(x + dx * 90 * r.f, y + dy * 90 * r.f, z + dz * 90 * r.f, r.nx, r.ny, r.nz);
     if (t.alive) { this.flinchBody(t, part, dx, dy, dz, s.w, dmg); if (t.kind !== 'me' && !t.protect) this.A.pain?.(t.id, dmg, t.x, t.y + 62, t.z); }
   }
-  flinchBody(t, part, dx, dy, dz, w, dmg) { const l = t.last; l.part = part; l.dx = dx; l.dy = dy; l.dz = dz; l.w = w; if (t.kind !== 'me') t.model.hit?.(part, dx, dz, clamp(dmg / 40, .3, 1.6)); }
+  flinchBody(t, part, dx, dy, dz, w, dmg) { const l = t.last; l.part = part; l.dx = dx; l.dy = dy; l.dz = dz; l.w = w; if (t.kind !== 'me') t.model.hit?.(part, dx, dz, clamp(dmg / 40, .3, 2.1)); }
   impact(x, y, z, nx, ny, nz, m, exit) { this.R.fx.impact(x, y, z, nx, ny, nz, m, exit); if (!exit && dist(x, y, z, this.cam) < 1500) this.A.play(SURF[m], { x, y, z }); }
   leg(x0, y0, z0, x1, y1, z1, dx, dy, dz, n) {
     const s = this.shot, L = Math.hypot(x1 - x0, y1 - y0, z1 - z0); this.sim?.bullet(x0, y0, z0, dx, dy, dz, L, [1, .95, 2.4, .5, .9, .4][s.w] ?? .5);
@@ -289,7 +292,7 @@ export class Game {
   dealt(src, t, dmg, part, w, dx = 0, dy = 0, dz = 0) {
     if (t.protect) return; dmg = Math.round(dmg * 10) / 10;
     if (src === this.eyes && this.isFoe(src, t)) { // the world tells you that you hit: blood, a flinch, the thud, the ring of a helmet. Markers are a setting
-      if (part === 0) this.A.play('headshot', { x: t.x, y: t.y + LIFT[0], z: t.z }); if (this.ui.settings.hitMarks) { this.ui.hitmarker(part === 0, false); if (part) this.A.play('hit'); }
+      if (part === 0) this.A.play('headshot', { x: t.x, y: t.y + LIFT[0], z: t.z, near: true }); if (this.ui.settings.hitMarks) { this.ui.hitmarker(part === 0, false); if (part) this.A.play('hit'); }
     }
     if (t.owned) this.damage(t, src, dmg, part, w, dx, dy, dz); else this.push([EV.hit, src.id, t.id, dmg, part, w, t.life, Math.round(dx * 100), Math.round(dy * 100), Math.round(dz * 100)], 1.5);
   }
@@ -312,7 +315,7 @@ export class Game {
     t.alive = false; t.hp = 0; t.dead = this.time; t.slayer = src; if (src !== t && src.owned) { src.kills++; if (this.match.mode !== 3) src.gun.refill(); }
     if (this.host && this.match.mode === 3) this.bomb.rules.kill(t.id, this.isFoe(src, t) ? src.id : '', w, this.match.round);
     const mine = src === this.eyes && src !== t;
-    if (mine && this.ui.settings.hitMarks) { this.ui.hitmarker(!!head, true); this.A.play('kill'); } this.A.die?.(t.id, !!head, t.x, t.y + 50, t.z);
+    if (mine && this.ui.settings.hitMarks) { this.ui.hitmarker(!!head, true); this.A.play('kill'); } this.A.die?.(t.id, !!head, t.x, t.y + 50, t.z, undefined, mine);
     this.ui.kill({ killer: src === t ? '' : src.name, victim: t.name, weapon: w, head: !!head, mine, teamK: src.team, teamV: t.team });
     const dx = t.x - src.x, dz = t.z - src.z, l = Math.hypot(dx, dz) || 1; this.collapse(t, w, dx / l, dz / l, !!head);
   }
@@ -320,7 +323,7 @@ export class Game {
     this.syncModel(t); const m = t.model, L = t.last, x = t.rx ?? t.x, y = t.ry ?? t.y, z = t.rz ?? t.z, sim = this.sim, nade = w > 6;
     if (t.kind === 'me') { m.root.visible = true; this.poseModel(t, .016); } // my own body has not been drawn until now
     if (!sim) { m.die(dx, dz, head); return; }
-    const taken = sim.ragdoll(m, { vx: t.vx, vy: t.vy, vz: t.vz, dx: L.dx || dx, dy: L.dy, dz: L.dz || dz, part: L.part, ...(this.time - L.at < .25 && !nade ? { x: x + L.x, y: y + L.y, z: z + L.z } : { x, y: y + LIFT[L.part] - 18 * t.duckAmt * .7, z }), power: nade ? 2.5 : [1, .95, 2.4, .6, 1.1, .6, .5][w] ?? 1, blast: nade }); m.taken = taken !== false; if (!m.taken) { m.die(dx, dz, head); return; }
+    const taken = sim.ragdoll(m, { vx: t.vx, vy: t.vy, vz: t.vz, dx: L.dx || dx, dy: L.dy, dz: L.dz || dz, part: L.part, ...(this.time - L.at < .25 && !nade ? { x: x + L.x, y: y + L.y, z: z + L.z } : { x, y: y + LIFT[L.part] - 18 * t.duckAmt * .7, z }), power: nade ? 2.5 : POWER[w] ?? 1, blast: nade }); m.taken = taken !== false; if (!m.taken) { m.die(dx, dz, head); return; }
     m.setGunVisible?.(false); if (t.weapon === 6) sim.dropGun(t.weapon, x - Math.sin(t.yaw) * 14, y + 48 - 14 * t.duckAmt, z - Math.cos(t.yaw) * 14, t.yaw, t.pitch, t.vx * .8, 30, t.vz * .8);
   }
   throwNade(e, o, kind = 7) { if (this.nades.length >= 6) this.nades.shift(); this.nades.push({ kind, id: ++this.nadeId, age: 0, x: num(o[0]), y: num(o[1]), z: num(o[2]), vx: clamp(num(o[3]), -1500, 1500), vy: clamp(num(o[4]), -1500, 1500), vz: clamp(num(o[5]), -1500, 1500), fuse: NADE.fuse, by: e, team: e.team, spin: 0 }); }
@@ -518,7 +521,7 @@ export class Game {
     if (me.alive) { this.spec = null; c.x = p.x + (b.x - p.x) * f; c.y = p.y + (b.y + b.smooth - p.y) * f + p.eye + (b.eye - p.eye) * f; c.z = p.z + (b.z - p.z) * f; c.y -= this.dipNow; c.yaw = me.yaw; c.pitch = me.pitch; me.rx = c.x; me.ry = b.y; me.rz = c.z; }
     else if ((this.watching || this.match.mode >= 2 && this.time - Math.max(me.dead, 0) > 2.2) && this.watch(dt)) { /* camera handled */ }
     else this.fallen(me, this.killer, dt);
-    this.punch.step(dt); this.models(dt, now); this.nadeDraw(dt); this.drops.draw(); this.bomb.draw(); if (this.sim) { this.sim.players(this.list); this.sim.step(dt); }
+    this.punch.step(dt); this.unscope(dt); this.models(dt, now); this.nadeDraw(dt); this.drops.draw(); this.bomb.draw(); if (this.sim) { this.sim.players(this.list); this.sim.step(dt); }
   }
   // The view of someone who has just died: sink to the ground and turn to the killer.
   fallen(e, k, dt) {
@@ -590,6 +593,12 @@ export class Game {
   }
   floorY(e) { if (e.ground) return e.ry ?? e.y; const r = this.world.trace(e.x, e.y + 10, e.z, e.x, e.y - 200, e.z); return e.y + 10 - 210 * r.f; }
   nadeDraw(dt) { for (let i = 0; i < 6; i++) { const m = this.nadeMeshes[i], g = this.nades[i]; m.visible = !!g; if (!g) continue; m.geometry = this.nadeGeo[g.kind]; m.position.set(g.x, g.y, g.z); g.spin += dt * Math.min(14, Math.hypot(g.vx, g.vz) * .03); m.rotation.set(g.spin, g.spin * .7, 0); } }
+  // The eye stays at the lens for an instant after the shot, or you would never see what it did. Looks only: the gun is out of its scope at once.
+  get lens() { return this.glass > EASE; }
+  unscope(dt) {
+    if (!(this.glass > 0)) return; this.glass = this.eyes?.alive ? Math.max(0, this.glass - dt) : 0; if (this.lens) return;
+    const u = 1 - this.glass / EASE, to = this.fov(); this.R.setFov(this.glassFov + (to - this.glassFov) * u * u * (3 - 2 * u));
+  }
   fov() { // settings use the familiar 4:3 horizontal number
     const e = this.me && this.eyes, l = !e?.alive ? 0 : e.gun ? e.gun.scope : e.scoped ? 1 : 0, h = l ? WEAPONS[2].zoom[l - 1] : this.ui.settings.fov; return 2 * Math.atan(Math.tan(h * Math.PI / 360) * .75) * 180 / Math.PI;
   }
