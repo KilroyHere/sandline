@@ -6,10 +6,11 @@
 // inspect, melee, throw) are keyframe tracks; bob, sway, kick and landing are springs added on top.
 import * as THREE from '../vendor/three.module.min.js';
 import { gunGeometry, FIRST_NADE } from './guns.js';
-import { handGeometry, sleeveGeometry } from './hands.js';
+import { handGeometry, sleeveGeometry, HandMorph } from './hands.js';
 import { Spring, Track, approach, clamp } from './anim.js';
 
 const RAD = Math.PI / 180;
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3(), _m = new THREE.Matrix4();
 const quat = (x, y, z) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z));
 const basis = (x, y, z) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(...x), new THREE.Vector3(...y), new THREE.Vector3(...z)));
 
@@ -29,12 +30,12 @@ const PISTOL_MAG = anchor('mag', [0, -4.3, 1.1], quat(-0.2, -0.5, 0));
 
 /** Grip anchors per weapon, shared with the third-person model. */
 export const ANCHORS = [
-  { grip: RIFLE_GRIP, rest: anchor('guard', [0, 2.75, -11.2], under(0.5, 0.45)), mag: anchor('mag', [0, -1.6, -5.0], quat(0.32, -0.75, 0)), rack: anchor('over', [0.35, 3.75, -5.9], over(0.25, -0.5)) },
+  { grip: RIFLE_GRIP, rest: anchor('guard', [0, 2.75, -11.2], under(0.5, 0.45)), mag: anchor('mag', [0, -1.6, -5.0], quat(0.32, -0.75, 0)), rack: anchor('over', [0.2, 3.7, -5.9], over(0.75, -0.3)) },
   { grip: RIFLE_GRIP, rest: anchor('guard', [0, 3.25, -10.4], under(0.5, 0.45)), mag: anchor('mag', [0, -2.4, -4.7], quat(0.2, -0.75, 0)), rack: anchor('flat', [1.0, 2.2, -2.8], quat(0.35, -0.12, 0)) },
   { grip: RIFLE_GRIP, rest: anchor('guard', [0, 2.3, -10.4], under(0.5, 0.45)), mag: anchor('mag', [0, -0.7, -5.4], quat(0.05, -0.75, 0)), knob: anchor('knob', [2.0, 2.35, 1.5], quat(0, 0.25, -0.35).multiply(KNOB)) },
-  { grip: RIFLE_GRIP, rest: anchor('fore', [0, 0.35, -6.2], quat(0.05, -0.6, 0)), mag: anchor('mag', [0, -5.8, 0.2], quat(0, -0.6, 0)), rack: anchor('over', [0, 3.5, -4.7], over(0.2, -0.45)) },
-  { grip: PISTOL_GRIP, rest: SUPPORT, mag: PISTOL_MAG, rack: anchor('over', [0, 3.05, 1.0], over(0.2, -0.45)) },
-  { grip: PISTOL_GRIP, rest: SUPPORT, mag: PISTOL_MAG, rack: anchor('over', [0, 2.75, 0.9], over(0.2, -0.45)) },
+  { grip: RIFLE_GRIP, rest: anchor('fore', [0, 0.35, -6.2], quat(0.05, -0.6, 0)), mag: anchor('mag', [0, -5.8, 0.2], quat(0, -0.6, 0)), rack: anchor('over', [0, 3.45, -4.7], over(0.7, -0.3)) },
+  { grip: PISTOL_GRIP, rest: SUPPORT, mag: PISTOL_MAG, rack: anchor('over', [0, 3.0, 1.0], over(0.7, -0.3)) },
+  { grip: PISTOL_GRIP, rest: SUPPORT, mag: PISTOL_MAG, rack: anchor('over', [0, 2.7, 0.9], over(0.7, -0.3)) },
   { grip: anchor('fist', [0, 0, 0], HILT.clone().multiply(quat(0.5, 0, 0))), rest: null },
   { grip: anchor('ball', [0, 0, 0], quat(0, 0, 0)), rest: null, pin: anchor('knob', [-1.5, 2.1, 0.1], quat(0, -0.9, 0.9)) },
   { grip: anchor('tube', [0, -0.1, 0], quat(0, 0, 0)), rest: null, pin: anchor('knob', [-1.5, 2.35, 0.1], quat(0, -0.9, 0.9)) },
@@ -63,7 +64,7 @@ export const HOLD = [
 // shut: when a bolt that locked open on the last round goes home.
 const RIFLE_RELOAD = {
   gun: [[0, 0, 0, 0, 0, 0, 0], [0.11, -0.8, 1.7, 0.6, 0.3, 0.12, -0.42], [0.3, -1.0, 1.4, 0.8, 0.25, 0.14, -0.48], [0.52, -1.0, 1.7, 0.7, 0.3, 0.16, -0.5], [0.64, -0.9, 1.6, 0.8, 0.24, 0.14, -0.42], [0.74, -0.8, 1.2, 0.4, 0.12, 0.2, 0.16], [0.83, -0.7, 0.9, 1.0, 0.16, 0.16, 0.12], [1, 0, 0, 0, 0, 0, 0]],
-  left: [[0, 'rest', 0, 0, 0], [0.13, 'mag', 0, 0, 0], [0.17, 'mag', 0, 0, 0], [0.25, 'mag', 0, -6, 1.5], [0.34, 'mag', -3, -17, 4], [0.42, 'mag', -3, -17, 4], [0.54, 'mag', 0, -2.4, -0.5], [0.59, 'mag', 0, 0, 0], [0.64, 'mag', 0, 0, 0], [0.73, 'rack', 0, 0, 0], [0.77, 'rack', 0, 0, 0], [0.82, 'rack', 0, 0, 1], [0.86, 'rack', -0.6, 1.2, 1], [1, 'rest', 0, 0, 0]],
+  left: [[0, 'rest', 0, 0, 0], [0.15, 'mag', 0, 0, 0], [0.175, 'mag', 0, 0, 0], [0.25, 'mag', 0, -6, 1.5], [0.34, 'mag', -3, -17, 4], [0.42, 'mag', -3, -17, 4], [0.54, 'mag', 0, -2.4, -0.5], [0.59, 'mag', 0, 0, 0], [0.615, 'mag', 0, 0, 0], [0.69, 'rack', -2.6, -0.6, 0], [0.75, 'rack', 0, 0, 0], [0.775, 'rack', 0, 0, 0], [0.825, 'rack', 0, 0, 1], [0.87, 'rack', -1.8, 0, 0.9], [1, 'rest', 0, 0, 0]],
   bolt: [[0, 0, 0], [0.77, 0, 0], [0.82, 1, 0], [0.835, 1, 0], [0.855, 0, 0], [1, 0, 0]],
   tilt: [[0, 0], [0.16, 0], [0.2, 0.34], [0.34, 0.3], [0.42, 0.3], [0.54, 0.36], [0.595, 0], [1, 0]], // the magazine rocks out and in on its front lip
   hits: [[0.17, 0.25], [0.59, 0.7], [0.855, -0.6]],
@@ -78,7 +79,7 @@ const CARBINE_RELOAD = {
 };
 const PISTOL_RELOAD = {
   gun: [[0, 0, 0, 0, 0, 0, 0], [0.12, -0.8, 1.8, 1.0, 0.32, 0.2, -0.38], [0.5, -0.9, 2.0, 1.0, 0.3, 0.24, -0.42], [0.64, -0.8, 1.7, 1.0, 0.22, 0.2, -0.32], [0.74, -0.9, 1.2, 0.8, 0.06, 0.24, -0.1], [0.83, -0.8, 1.1, 1.3, 0.12, 0.2, -0.1], [1, 0, 0, 0, 0, 0, 0]],
-  left: [[0, 'rest', 0, 0, 0], [0.12, 'mag', -2, -4, 1], [0.24, 'mag', -3, -10, 2], [0.38, 'mag', -2, -10, 2], [0.52, 'mag', 0, -2.6, 0.5], [0.58, 'mag', 0, 0, 0], [0.64, 'mag', 0, 0, 0], [0.73, 'rack', 0, 0, 0], [0.77, 'rack', 0, 0, 0], [0.82, 'rack', 0, 0, 1], [0.86, 'rack', -0.6, 1.0, 1], [1, 'rest', 0, 0, 0]],
+  left: [[0, 'rest', 0, 0, 0], [0.12, 'mag', -2, -4, 1], [0.24, 'mag', -3, -10, 2], [0.38, 'mag', -2, -10, 2], [0.52, 'mag', 0, -2.6, 0.5], [0.58, 'mag', 0, 0, 0], [0.6, 'mag', 0, 0, 0], [0.69, 'rack', -2.6, -0.6, 0], [0.75, 'rack', 0, 0, 0], [0.775, 'rack', 0, 0, 0], [0.825, 'rack', 0, 0, 1], [0.87, 'rack', -1.8, 0, 0.9], [1, 'rest', 0, 0, 0]],
   bolt: RIFLE_RELOAD.bolt, shut: 0.835,
   mag: [[0, 0, 0, 0], [0.1, 0, 0, 0], [0.17, 0, -3.5, 0.7], [0.24, 0, -16, 3], [0.3, -2, -16, 2], [0.38, -2, -10, 2], [0.52, 0, -2.6, 0.5], [0.58, 0, 0, 0], [1, 0, 0, 0]],
   hits: [[0.1, -0.2], [0.58, 0.8], [0.855, -0.6]],
@@ -125,13 +126,13 @@ export const THROW_TIME = 0.8, THROW_RELEASE = THROW_TIME * THROW.release;
 
 const RELOADS = [RIFLE_RELOAD, CARBINE_RELOAD, SNIPER_RELOAD, SMG_RELOAD, PISTOL_RELOAD, PISTOL_RELOAD];
 
-/** Hand track: anchors resolved to position + quaternion, switching hand geometry halfway between poses. */
+/** Hand track: anchors resolved to where the wrist is and how the hand is turned, with the grip it leaves and the one it takes. */
 class HandTrack {
   constructor(rows, anchors, left, travel) {
     this.times = new Float32Array(rows.map(r => r[0]));
-    this.pos = rows.map(r => { const a = anchors[r[1]]; return new THREE.Vector3(a.pos[0] + r[2], a.pos[1] + r[3], a.pos[2] + r[4] * (r[1] === 'rack' || r[1] === 'knob' ? travel : 1)); });
-    this.rot = rows.map(r => anchors[r[1]].rotation);
     this.hand = rows.map(r => handGeometry(anchors[r[1]].pose, left));
+    this.rot = rows.map((r, i) => anchors[r[1]].rotation.clone().multiply(this.hand[i].rot));
+    this.pos = rows.map((r, i) => { const a = anchors[r[1]]; return this.hand[i].pos.clone().applyQuaternion(a.rotation).add(_a.set(a.pos[0] + r[2], a.pos[1] + r[3], a.pos[2] + r[4] * (r[1] === 'rack' || r[1] === 'knob' ? travel : 1))); });
   }
   sample(t, pose) {
     const times = this.times, n = times.length;
@@ -141,7 +142,7 @@ class HandTrack {
     u = u * u * (3 - 2 * u);
     pose.pos.lerpVectors(this.pos[i], this.pos[i + 1], u);
     pose.rot.slerpQuaternions(this.rot[i], this.rot[i + 1], u);
-    pose.hand = u < 0.5 ? this.hand[i] : this.hand[i + 1];
+    pose.hand = this.hand[i]; pose.next = this.hand[i + 1]; pose.turn = u;
   }
 }
 
@@ -163,12 +164,13 @@ const compile = (def, w) => {
   return out;
 };
 
-const newPose = () => ({ pos: new THREE.Vector3(), rot: new THREE.Quaternion(), hand: null });
+const newPose = () => ({ pos: new THREE.Vector3(), rot: new THREE.Quaternion(), hand: null, next: null, turn: 0 });
+const nearer = pose => (pose.turn < 0.5 ? pose.hand : pose.next) || pose.hand;
 const LIFT = 0.9; // radians the bolt handle turns before it can slide back
 // Arms in view space: shoulders sit below and beside the eye, elbows drop down and out.
-const SHOULDER_L = new THREE.Vector3(-7, -10, 1), SHOULDER_R = new THREE.Vector3(8, -10, 3), POLE_L = new THREE.Vector3(-0.3, -1, 0.1), POLE_R = new THREE.Vector3(0.5, -1, 0.1), UPPER = 11.5, FORE = 10.5;
-const LIP_Y = 1.9, LIP_Z = -5.7, X_AXIS = new THREE.Vector3(1, 0, 0), _q = new THREE.Quaternion();
-const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _m = new THREE.Matrix4();
+const SHOULDER_L = new THREE.Vector3(-8, -11, 8), SHOULDER_R = new THREE.Vector3(9, -12, 16), POLE_L = new THREE.Vector3(-0.3, -1, 0.1), POLE_R = new THREE.Vector3(0.5, -1, 0.1), UPPER = 11.5, FORE = 10.5;
+const LIP_Y = 1.9, LIP_Z = -5.7, X_AXIS = new THREE.Vector3(1, 0, 0), _q = new THREE.Quaternion(), _r = new THREE.Quaternion();
+const EASE = 1.1; // how far the elbow goes out of its way to keep the wrist straight
 
 export class ViewModel {
   constructor(scene, material, fov = 54) {
@@ -197,7 +199,7 @@ export class ViewModel {
       stab: w === 6 ? compile(STAB, w) : null, throw: w >= FIRST_NADE ? compile(THROW, w) : null,
       rest: compile({ gun: DRAW.gun, left: [[0, 'rest', 0, 0, 0], [1, 'rest', 0, 0, 0]], right: [[0, 'grip', 0, 0, 0], [1, 'grip', 0, 0, 0]] }, w),
     }));
-    this.squeeze = handGeometry('pull', false); this.gripHand = handGeometry('grip', false);
+    this.squeeze = handGeometry('pull', false); this.gripHand = handGeometry('grip', false); this.morphL = new HandMorph(true); this.morphR = new HandMorph(false);
     this.preload(scene, material);
 
     this.kickZ = new Spring(26, 0.55); this.kickY = new Spring(24, 0.5); this.kickP = new Spring(20, 0.5); this.kickR = new Spring(18, 0.35);
@@ -219,7 +221,7 @@ export class ViewModel {
 
   /** Puts every hand shape in the first drawn frame, behind the eye, so none is uploaded in the middle of a reload. */
   preload(scene, material) {
-    const group = new THREE.Group(), seen = new Set(), poses = [this.squeeze]; group.position.z = 60;
+    const group = new THREE.Group(), seen = new Set(), poses = [this.squeeze, this.morphL, this.morphR]; group.position.z = 60;
     for (const set of this.tracks) for (const track of Object.values(set)) for (const hands of [track?.left, track?.right]) if (hands) poses.push(...hands.hand);
     for (const { geometry } of poses) if (!seen.has(geometry)) { seen.add(geometry); const m = new THREE.Mesh(geometry, material); m.frustumCulled = false; m.userData.light = this.light; group.add(m); }
     group.children.at(-1).onAfterRender = () => { group.visible = false; };
@@ -249,8 +251,8 @@ export class ViewModel {
   start(action, seconds) {
     if (this.pose && (this.action || this.blend > 0.05)) { // from rest there is nothing to ease out of
       this.held.set(this.pose);
-      this.heldLeft.pos.copy(this.left.pos); this.heldLeft.rot.copy(this.left.rot);
-      this.heldRight.pos.copy(this.right.pos); this.heldRight.rot.copy(this.right.rot);
+      this.heldLeft.pos.copy(this.left.pos); this.heldLeft.rot.copy(this.left.rot); this.heldLeft.hand = nearer(this.left);
+      this.heldRight.pos.copy(this.right.pos); this.heldRight.rot.copy(this.right.rot); this.heldRight.hand = nearer(this.right);
       this.blend = 1;
     }
     this.action = action; this.time = 0; this.length = Math.max(0.05, seconds); this.hit = 0;
@@ -294,8 +296,8 @@ export class ViewModel {
     this.place(dt, s);
     this.locked = this.parts.hold && s.ammo === 0 && !(this.action?.shut && this.time / this.length > this.action.shut) ? 1 : 0;
     this.arrangeParts();
-    this.aimForearm(this.armR, this.handR, this.right, SHOULDER_R, POLE_R);
-    this.aimForearm(this.armL, this.handL, this.left, SHOULDER_L, POLE_L);
+    this.aimForearm(this.armR, this.handR, SHOULDER_R, POLE_R);
+    this.aimForearm(this.armL, this.handL, SHOULDER_L, POLE_L);
   }
 
   /** Samples the current action into pose, hands, magazine and bolt. */
@@ -382,29 +384,35 @@ export class ViewModel {
       const throwing = this.action === this.set.throw, t = this.time / this.length;
       bolt.visible = !throwing || t < PIN_GONE || t > NEXT_NADE;
       bolt.position.set(0, 0, 0);
-      if (throwing && t > PIN_OUT && t < PIN_GONE) { const pin = ANCHORS[weapon].pin.pos; bolt.position.set(this.left.pos.x - pin[0], this.left.pos.y - pin[1], this.left.pos.z - pin[2]); }
+      if (throwing && t > PIN_OUT && t < PIN_GONE) { bolt.position.subVectors(this.left.pos, this.action.left.pos[1]); }
     } else {
       const blow = parts.manual ? 0 : sinceShot < 0.022 ? sinceShot / 0.022 : clamp(1 - (sinceShot - 0.022) / 0.05, 0, 1);
       const lift = this.boltPos[1] * LIFT, y = parts.axisY;
       bolt.rotation.z = lift;
       bolt.position.set(y * Math.sin(lift), y - y * Math.cos(lift), Math.max(this.boltPos[0], blow, this.locked * 0.92) * parts.travel);
     }
-    this.handL.position.copy(this.left.pos); this.handL.quaternion.copy(this.left.rot); this.handL.geometry = this.left.hand.geometry;
+    this.handL.position.copy(this.left.pos); this.handL.quaternion.copy(this.left.rot); this.handL.geometry = this.shape(this.left, this.heldLeft, this.morphL);
     this.handL.visible = this.armL.visible = this.left.pos.y > -20; // parked out of view when it has nothing to do
-    if (sinceShot < 0.085 && this.right.hand === this.gripHand) this.right.hand = this.squeeze; // the trigger finger works
-    this.handR.position.copy(this.right.pos); this.handR.quaternion.copy(this.right.rot); this.handR.geometry = this.right.hand.geometry;
+    if (sinceShot < 0.085 && this.right.hand === this.gripHand && this.right.next === this.gripHand) this.right.hand = this.right.next = this.squeeze; // the trigger finger works
+    this.handR.position.copy(this.right.pos); this.handR.quaternion.copy(this.right.rot); this.handR.geometry = this.shape(this.right, this.heldRight, this.morphR);
+  }
+  /** The baked hand when it holds one grip, the morph while it changes. */
+  shape({ hand, next, turn }, held, morph) {
+    const from = this.blend > 0.02 && held.hand ? held.hand : hand, k = from === hand && hand === next ? 0 : this.blend > 0.02 ? this.blend : 0;
+    if (k === 0) { if (hand === next || turn < 0.01) return hand.geometry; if (turn > 0.99) return next.geometry; }
+    return morph.mix(hand, next, turn, from, k);
   }
 
-  /** Lays the sleeve from the wrist to the elbow, found by bending a two-bone arm from the shoulder in view space. */
-  aimForearm(arm, handMesh, pose, shoulder, pole) {
-    handMesh.updateMatrix();
-    _a.copy(pose.hand.wrist).applyMatrix4(handMesh.matrix).applyMatrix4(this.gun.matrix);
+  /** Lays the sleeve from the wrist to the elbow, found by bending a two-bone arm from the shoulder in view space. The elbow swings
+   *  towards the line of the hand, and the forearm rolls with the hand: a wrist bends but does not twist. */
+  aimForearm(arm, handMesh, shoulder, pole) {
+    _a.copy(handMesh.position).applyMatrix4(this.gun.matrix); _q.multiplyQuaternions(this.gun.quaternion, handMesh.quaternion); _d.set(0, 1, 0).applyQuaternion(_q);
     _b.subVectors(shoulder, _a); const far = _b.length(), d = Math.min(far, UPPER + FORE - 0.05); _b.divideScalar(far);
     const along = (d * d + FORE * FORE - UPPER * UPPER) / (2 * d), out = Math.sqrt(Math.max(0, FORE * FORE - along * along));
-    _c.copy(pole).addScaledVector(_b, -pole.dot(_b)).normalize();
-    _b.multiplyScalar(along).addScaledVector(_c, out).add(_a);
-    arm.position.copy(_a);
-    arm.quaternion.setFromRotationMatrix(_m.lookAt(_b, _a, _c.copy(pose.hand.back).applyQuaternion(handMesh.quaternion).applyQuaternion(this.gun.quaternion).lerp(THREE.Object3D.DEFAULT_UP, 0.35)));
+    _c.copy(pole).addScaledVector(_d, EASE); _c.addScaledVector(_b, -_c.dot(_b)).normalize();
+    _b.multiplyScalar(along).addScaledVector(_c, out).normalize();
+    arm.position.copy(_a); _c.set(0, 0, 1).applyQuaternion(_q).applyQuaternion(_r.setFromUnitVectors(_d, _b));
+    arm.quaternion.setFromRotationMatrix(_m.lookAt(_b, _d.set(0, 0, 0), _c));
   }
 
   /** World position of the muzzle: where tracers and the flash should start so they line up on screen. */

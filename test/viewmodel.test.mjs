@@ -78,3 +78,19 @@ test('the gun settles after recoil and turning, whatever the frame rate', () => 
   assert.ok(ends[0].distanceTo(ends[1]) < 0.05);
   const vm = make(); run(vm, 2); const x = vm.gun.position.x; run(vm, 0.2, { ...still, lookDX: 0.03 }); assert.ok(vm.gun.position.x < x - 0.1, 'trails a turn to the right');
 });
+
+test('through every reload the wrists bend like wrists, and nothing jumps', () => {
+  const vm = make(), palm = new THREE.Quaternion(), was = [new THREE.Quaternion(), new THREE.Quaternion()], out = new THREE.Vector3(), arm = new THREE.Vector3(), secs = [2.4, 2.8, 3.4, 2, 2.1, 2];
+  for (let w = 0; w < 6; w++) {
+    vm.equip(w); run(vm, 2); vm.reload(secs[w]);
+    for (let i = 0; i < secs[w] * 120; i++) {
+      vm.update(1 / 120, still);
+      [[vm.handL, vm.armL], [vm.handR, vm.armR]].forEach(([hand, sleeve], k) => {
+        palm.multiplyQuaternions(vm.gun.quaternion, hand.quaternion); const at = `weapon ${w} ${k ? 'right' : 'left'} at ${(i / secs[w] / 120).toFixed(2)}`;
+        const bend = out.set(0, 1, 0).applyQuaternion(palm).angleTo(arm.set(0, 0, 1).applyQuaternion(sleeve.quaternion)) * 57.3; assert.ok(bend < 62, `${at}: wrist bent ${bend}`);
+        if (i) { const turn = was[k].angleTo(sleeve.quaternion) * 57.3 * 120; assert.ok(turn < 1100, `${at}: forearm turns ${turn} degrees a second`); } was[k].copy(sleeve.quaternion);
+        for (const name of ['position', 'normal']) assert.ok(Number.isFinite(hand.geometry.attributes[name].array[0]), at);
+      });
+    }
+  }
+});

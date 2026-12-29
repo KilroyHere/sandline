@@ -137,7 +137,8 @@ function handSource() {
 }
 let source = null;
 const cache = new Map();
-/** Cached first-person hand: {geometry, wrist}. */
+/** Cached first-person hand: {geometry, pos, rot}. The mesh turns about its own wrist, which is its origin: the forearm leaves
+ *  along +Y, the back of the hand faces +Z. pos and rot put it in the wrap frame. All hands of a side share their vertex order. */
 export function handGeometry(name, left) {
   const key = name + (left ? 'L' : 'R');
   if (cache.has(key)) return cache.get(key);
@@ -152,18 +153,37 @@ export function handGeometry(name, left) {
       if (j < 0) { sum.addScaledVector(p, w); nsum.addScaledVector(q, w); continue; }
       sum.addScaledVector(_a.subVectors(p, REST[j].a).applyQuaternion(pose.turn[j]).add(pose.place[j]), w); nsum.addScaledVector(_a.copy(q).applyQuaternion(pose.turn[j]), w);
     }
-    sum.applyMatrix4(pose.matrix); nsum.transformDirection(pose.matrix);
+    sum.multiplyScalar(FP_SCALE); nsum.normalize();
     pos[i * 3] = sum.x * side; pos[i * 3 + 1] = sum.y; pos[i * 3 + 2] = sum.z; nor[i * 3] = nsum.x * side; nor[i * 3 + 1] = nsum.y; nor[i * 3 + 2] = nsum.z;
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('color', source.colour);
   g.setAttribute('gloss', source.gloss); g.setAttribute('surface', source.surface); g.setIndex(left ? source.flipped : source.index);
-  const wrist = V().setFromMatrixPosition(pose.matrix); wrist.x *= side;
-  const back = V(0, 0, 1).transformDirection(pose.matrix); back.x *= side;
-  cache.set(key, { geometry: g, wrist, back });
+  const at = V(), rot = new THREE.Quaternion(); pose.matrix.decompose(at, rot, V()); at.x *= side; rot.y *= side; rot.z *= side;
+  cache.set(key, { geometry: g, pos: at, rot });
   return cache.get(key);
 }
 const _a = V();
+
+const MOVES = ['position', 'normal'];
+/** A hand on its way between grips: fingers open and close instead of swapping. */
+export class HandMorph {
+  constructor(left) {
+    const like = handGeometry('grip', left).geometry, g = this.geometry = new THREE.BufferGeometry(), n = like.attributes.position.count;
+    for (const name of ['color', 'gloss', 'surface']) g.setAttribute(name, like.attributes[name]);
+    for (const name of MOVES) g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(like.attributes[name].array), 3).setUsage(THREE.DynamicDrawUsage));
+    g.setIndex(like.index); this.n = n * 3;
+  }
+  /** a to b by u, then towards c by k. */
+  mix(a, b, u, c, k) {
+    for (const name of MOVES) {
+      const out = this.geometry.attributes[name], o = out.array, A = a.geometry.attributes[name].array, B = b.geometry.attributes[name].array, C = c.geometry.attributes[name].array, wc = k, wb = u * (1 - k), wa = 1 - wb - wc;
+      for (let i = 0; i < this.n; i++) o[i] = A[i] * wa + B[i] * wb + C[i] * wc;
+      out.needsUpdate = true;
+    }
+    return this.geometry;
+  }
+}
 
 // First-person shirts, deeper than the soldier's so a sleeve in the sun does not melt into the sand.
 const SHIRT = [0x7c7156, 0x465a73, 0x8c5e36], SKIN = 0xa67d62;
