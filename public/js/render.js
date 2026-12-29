@@ -186,6 +186,23 @@ void main() {
   frag = vec4(finish(c), 1.);
 }`;
 
+// ------------------------------------------------------------------ open water, for maps by the sea
+const WATER_VS = HEAD + /* glsl */`
+uniform mat4 viewMatrix, projectionMatrix; in vec3 position; out vec3 vP;
+void main() { vP = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`;
+const WATER_FS = COMMON + /* glsl */`
+uniform sampler2DArray uTex; uniform vec3 uEye; uniform vec4 uShore; in vec3 vP; out vec4 frag; // uShore: the harbour's edges, x0 z0 x1 z1
+float swell(vec2 p) { return texture(uTex, vec3(p * .0011 + uTime * vec2(.0052, .0031), ${LAYER.detail}.)).g * 3.2 + texture(uTex, vec3(p.yx * .0043 - uTime * vec2(.0075, .0101), ${LAYER.detail}.)).b + texture(uTex, vec3(p * .0137 + uTime * vec2(-.021, .017), ${LAYER.detail}.)).g * .45; }
+void main() {
+  vec3 v = vP - uEye; float dist = length(v), e = 5. + dist * .012; v /= dist; vec2 p = vP.xz;
+  float h = swell(p), calm = 1. / (1. + dist * .00055); vec3 N = normalize(vec3((h - swell(p + vec2(e, 0.))) * 1.15 * calm, 1., (h - swell(p + vec2(0., e))) * 1.15 * calm));
+  float nv = max(-dot(v, N), 0.), fr = .02 + .98 * pow(1. - nv, 5.); vec3 r = reflect(v, N); r.y = abs(r.y);
+  float shallow = exp(-max(p.y - uShore.y, 0.) * .004); vec3 body = mix(vec3(.012, .085, .105), vec3(.045, .20, .19), shallow * .7 + (h - 2.3) * .12) * 1.25;
+  vec3 c = mix(body, skyBase(normalize(r)), min(fr, .72)); float s = max(dot(r, SUN), 0.); c += SUNC * (pow(s, 520.) * 1.5 + pow(s, 60.) * .07);
+  float quay = p.y - uShore.y; c = mix(c, vec3(.62, .68, .64), smoothstep(9. + h * 4., 2., quay) * .4); c *= mix(.55, 1., smoothstep(0., 70., quay)); // lapping at the wall, in its reflection
+  frag = vec4(finish(haze(c, v, dist)), 1.);
+}`;
+
 // ------------------------------------------------------------------ palms and bunting: vertex colours, wind, two-sided light
 const LEAF_VS = HEAD + /* glsl */`
 uniform mat4 viewMatrix, projectionMatrix;
@@ -535,11 +552,15 @@ export async function createRenderer(canvas, world, onProgress = () => {}, { deb
 
   const lit = { uTex: U.uTex, uNrm: U.uNrm, uLightMap: { value: null }, uShadow: U.uShadow, uShadowM: U.uShadowM, uShadowG: U.uShadowG, uShadowP: U.uShadowP, uFlash: U.uFlash, uFlashC: U.uFlashC };
   const worldMat = material(WORLD_VS, WORLD_FS, lit), leafMat = material(LEAF_VS, LEAF_FS, {}, { side: THREE.DoubleSide });
-  const lanternsNow = { mesh: null, glow: null }; let parts = []; // meshes of this map, in both scenes
+  const lanternsNow = { mesh: null, glow: null }; let parts = [], waterMat = null; // meshes of this map, in both scenes
   function furnish() {
     const L = level, put = (g, mat, order, to = scene) => { const m = add(g, mat, order, to); m.frustumCulled = false; parts.push(m); return m; }; lit.uLightMap.value = L.stat.map;
     for (const c of L.stat.chunks) put(c, worldMat, 0).frustumCulled = true;
     put(L.near, worldMat, 1); lanternsNow.mesh = put(L.lamps, worldMat, 1); put(L.far, worldMat, 3); put(L.leaf, leafMat, 2);
+    if (L.map.water) { // a flat sheet, finer near the shore only as far as the shader goes
+      const { x0, z0, x1, z1, y } = L.map.water, g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([x0, y, z0, x0, y, z1, x1, y, z1, x1, y, z0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
+      waterMat ??= material(WATER_VS, WATER_FS, { uTex: U.uTex, uEye: U.uEye, uShore: { value: new THREE.Vector4() } }); waterMat.uniforms.uShore.value.set(x0, z0, x1, z1); put(g, waterMat, 4);
+    }
     for (const g of [L.stat.all, L.near, L.leaf]) put(g, depthMat, 0, shadowScene);
   }
   function clearOut() { for (const m of parts) { m.removeFromParent(); m.geometry.dispose(); } parts = []; level?.stat.map.dispose(); level = lit.uLightMap.value = null; }

@@ -91,9 +91,13 @@ export function builders() {
   };
   // Ground, laid as zones
   const floor = (x0, z0, x1, z1, m) => box(x0, z0, x1, z1, -32, 0, m);
+  // Any upright convex shape: pts = its corners from above, in order
+  const block = (pts, y0, y1, side, o) => { const b = prism(pts, y0, y1, side, o); B.push(b); return b; };
+  // Solid but never drawn, for what lies out of sight: the sea bed
+  const unseen = (x0, z0, x1, z1, y0, y1, side) => { box(x0, z0, x1, z1, y0, y1, side).unseen = true; };
   // Keeps people in where a wall would spoil the view: over a quay, above a parapet. Bullets, eyes and grenades pass, nothing is drawn.
   const fence = (x0, z0, x1, z1, y0 = 0, y1 = 400) => { const b = box(x0, z0, x1, z1, y0, y1, M.stone); b.solid = false; b.fence = true; return b; };
-  return { B, box, deco, crate, round, barrel, ramp, stairs, house, awning, gate, floor, fence };
+  return { B, box, deco, crate, round, barrel, ramp, stairs, house, awning, gate, floor, block, unseen, fence };
 }
 
 // Triangle data for the static world. Each face is cut into cells so baked light has something to hang on.
@@ -129,7 +133,7 @@ export function buildGeometry(B, world, bounds) {
     charts.push({ a, u, v, n, i0, i1, j0, j1, nu, nv, w: size((i1 - i0) / nu * U), h: size((j1 - j0) / nv * V), first, last: pos.length / 3, x: 0, y: 0 });
   };
   for (const b of B) {
-    if (b.fence) continue; const { pts, y0, y1 } = b, S = MATS[b.side].s, TS = MATS[b.top].s;
+    if (b.fence || b.unseen) continue; const { pts, y0, y1 } = b, S = MATS[b.side].s, TS = MATS[b.top].s;
     if (b.ramp) {
       const [x0, , z0] = b.min, [x1, , z1] = b.max, up = b.ramp > 0, s = S || 128, xl = up ? x0 : x1, xh = up ? x1 : x0;
       quad(b, [x0, up ? y0 : y1, z1], [x1 - x0, (up ? 1 : -1) * (y1 - y0), 0], [0, 0, z0 - z1], b.n, b.top, (x, y, z) => [x / s, z / s]);
