@@ -10,7 +10,7 @@ export const MATS = [
 ];
 // Skins: a brush can look like something else than it is made of. Rules, sounds and sparks go by the material, only the picture and
 // the bounce light by the skin. The numbers are layers of textures.js. o.look dresses a whole brush, o.lookTop its top alone.
-// o.turn: the grain runs along x instead of upwards. o.coarse: fewer triangles, for long thin things whose light the light map carries anyway.
+// o.turn: the grain runs along x instead of upwards. o.coarse: fewer triangles, and less of the light map: for long thin things and open ground.
 export const LOOK = { iron: 14, track: 15 }, LOOKS = { 14: { s: 128, c: [.17, .065, .04] }, 15: { s: 128, c: [.33, .24, .16] } };
 /** Texture scale and average colour of the side of a brush, as drawn. */
 export const skin = b => LOOKS[b.look] ?? MATS[b.side];
@@ -54,13 +54,13 @@ export function builders() {
       if (dir === 'z+') box(x0, z0 + Z * f, x1, z1, y - rise, y, side); if (dir === 'z-') box(x0, z0, x1, z1 - Z * f, y - rise, y, side);
     }
   };
-  // Building: body, plinth, cornice, windows on the sides asked for
+  // Building: body, plinth, cornice, windows on the sides asked for. o.gap: how far apart windows are at least; the roof beams then keep clear of them
   const house = (x0, z0, x1, z1, h, mat, o = {}) => {
     box(x0, z0, x1, z1, 0, h, mat, { top: M.trim });
     const e = 5; deco(x0 - e, z0 - e, x1 + e, z1 + e, h - 22, h + 8, M.trim);
     deco(x0 - 3, z0 - 3, x1 + 3, z1 + 3, 0, 20, M.stone);
     for (const s of o.win ?? 'nsew') {
-      const ns = s === 'n' || s === 's', a = ns ? x0 : z0, b = ns ? x1 : z1, n = Math.floor((b - a) / 190);
+      const ns = s === 'n' || s === 's', a = ns ? x0 : z0, b = ns ? x1 : z1, n = Math.floor((b - a) / (o.gap ?? 190));
       for (let i = 0; i < n; i++) {
         const c = a + (b - a) * (i + .5) / n, y = o.wy ?? 138, w = 26, H = 62;
         const put = (u0, u1, y0, y1, d, m) => { // d: how far it stands out of the wall
@@ -74,7 +74,7 @@ export function builders() {
           put(c - w - 34, c - w - 7, y, y + H, 3.5, M.wood); put(c + w + 7, c + w + 34, y, y + H, 3.5, M.wood);
         } else put(c - 2, c + 2, y, y + H, 3, M.wood);
       }
-      const beams = Math.floor((b - a) / 72); // protruding roof beams
+      const beams = o.gap ? n * 2 : Math.floor((b - a) / 72); // protruding roof beams
       for (let i = 0; i < beams; i++) {
         const c = a + (b - a) * (i + .5) / beams, y = h - 48;
         if (s === 'n') deco(c - 5, z0 - 18, c + 5, z0, y, y + 10, M.wood); if (s === 's') deco(c - 5, z1, c + 5, z1 + 18, y, y + 10, M.wood);
@@ -97,9 +97,13 @@ export function builders() {
   };
   // Ground, laid as zones
   const floor = (x0, z0, x1, z1, m) => box(x0, z0, x1, z1, -32, 0, m);
+  // Any upright convex shape: pts = its corners from above, in order
+  const block = (pts, y0, y1, side, o) => { const b = prism(pts, y0, y1, side, o); B.push(b); return b; };
+  // Solid but never drawn, for what lies out of sight: the sea bed
+  const unseen = (x0, z0, x1, z1, y0, y1, side) => { box(x0, z0, x1, z1, y0, y1, side).unseen = true; };
   // Keeps people in where a wall would spoil the view: over a quay, above a parapet. Bullets, eyes and grenades pass, nothing is drawn.
   const fence = (x0, z0, x1, z1, y0 = 0, y1 = 400) => { const b = box(x0, z0, x1, z1, y0, y1, M.stone); b.solid = false; b.fence = true; return b; };
-  return { B, box, deco, crate, round, barrel, ramp, stairs, house, awning, gate, floor, fence };
+  return { B, box, deco, crate, round, barrel, ramp, stairs, house, awning, gate, floor, block, unseen, fence };
 }
 
 // Triangle data for the static world. Each face is cut into cells so baked light has something to hang on.
@@ -131,11 +135,11 @@ export function buildGeometry(B, world, bounds) {
     };
     for (const [i, j] of use) { const p = vert(i, j), q = vert(i + 1, j), r = vert(i + 1, j + 1), s = vert(i, j + 1); (i + j) & 1 ? idx.push(p, q, r, p, r, s) : idx.push(p, q, s, q, r, s); }
     // light map rectangle over the cells in use: fine where contact shadows matter, coarser on walls
-    const fine = n[1] > .5 ? (a[1] > 150 ? 24 : 5) : 8, size = l => Math.max(2, Math.min(ATLAS, Math.ceil(l / fine - .01) + 1)); // the margin keeps every browser's rounding on the same layout
+    const fine = (n[1] > .5 ? (a[1] > 150 ? 24 : 5) : 8) * (b.coarse ? 1.6 : 1), size = l => Math.max(2, Math.min(ATLAS, Math.ceil(l / fine - .01) + 1)); // the margin keeps every browser's rounding on the same layout
     charts.push({ a, u, v, n, i0, i1, j0, j1, nu, nv, w: size((i1 - i0) / nu * U), h: size((j1 - j0) / nv * V), first, last: pos.length / 3, x: 0, y: 0 });
   };
   for (const b of B) {
-    if (b.fence) continue; const { pts, y0, y1 } = b, side = b.look ?? b.side, top = b.lookTop ?? b.top, S = skin(b).s, TS = (LOOKS[top] ?? MATS[top]).s;
+    if (b.fence || b.unseen) continue; const { pts, y0, y1 } = b, side = b.look ?? b.side, top = b.lookTop ?? b.top, S = skin(b).s, TS = (LOOKS[top] ?? MATS[top]).s;
     if (b.ramp) {
       const [x0, , z0] = b.min, [x1, , z1] = b.max, up = b.ramp > 0, s = S || 128, xl = up ? x0 : x1, xh = up ? x1 : x0;
       quad(b, [x0, up ? y0 : y1, z1], [x1 - x0, (up ? 1 : -1) * (y1 - y0), 0], [0, 0, z0 - z1], b.n, top, (x, y, z) => [x / s, z / s]);

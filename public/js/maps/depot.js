@@ -13,11 +13,12 @@ const TOWER = [-176, 640];
 const lamps = [[-512, 136, -850], [-250, 136, -850], [448, 208, 672], [704, 208, 672], [928, 208, 672], [600, 176, -860], [816, 176, -860]];
 const palms = [[-1420, -470], [-1400, 900], [1424, -760], [1290, 1010], [60, -1010], [-700, 1010]];
 const STEPS = [[-262, -64, -451], [-262, -64, -387], [0, 198, 256], [0, 198, 317]]; // the rails along both flights of the bridge: from x, to x, z
-const wheels = []; // [x, z] of every axle, filled by build() and drawn by dress()
+const wheels = [], thin = []; // [x, z] of every axle, and small ironwork as [x0, z0, x1, z1, y0, y1, tint, how light it is there]: filled by build(), drawn by dress()
 
 function build() {
-  const { B, box, deco, crate, round, barrel, ramp, stairs, house, awning, floor, fence } = builders(), X = bounds.x, Z = bounds.z; wheels.length = 0;
+  const { B, box, deco, crate, round, barrel, ramp, stairs, house, awning, fence } = builders(), X = bounds.x, Z = bounds.z; wheels.length = thin.length = 0;
   const iron = (x0, z0, x1, z1, y0, y1, o) => box(x0, z0, x1, z1, y0, y1, M.metal, { look: LOOK.iron, coarse: true, ...o }), bar = (x0, z0, x1, z1, y0, y1, o) => iron(x0, z0, x1, z1, y0, y1, { ...o, solid: false });
+  const rod = (x0, z0, x1, z1, y0, y1, o, light = .36) => { thin.push([x0, z0, x1, z1, y0, y1, o?.tint ?? .7, light]); }; // too small for a place in the light map
   // A straight wall with openings [from, to, top, bottom = 0] along its long side, framed in f
   const wall = (x0, z0, x1, z1, h, mat, open = [], f = M.wood, top = M.trim) => {
     const ns = z1 - z0 > x1 - x0, put = (a, b, y0, y1, m = mat) => ns ? box(x0, a, x1, b, y0, y1, m, m === mat ? { top } : {}) : box(a, z0, b, z1, y0, y1, m, m === mat ? { top } : {}); let at = ns ? z0 : x0;
@@ -29,18 +30,19 @@ function build() {
     put(at, ns ? z1 : x1, 0, h);
   };
 
+  const floor = (x0, z0, x1, z1, m) => box(x0, z0, x1, z1, -32, 0, m, { coarse: m === M.sand });
   // --- ground, in bands from north to south: sand, and a bed of stone under every track
   const band = (z0, z1, cuts) => { let x = -X - 64; for (const [to, m] of cuts) { floor(x, z0, to, z1, m); x = to; } };
-  const bed = (z, x0, x1) => { box(x0, z - BED, x1, z + BED, -32, 0, M.sand, { lookTop: LOOK.track }); if (x0 > -X) floor(-X - 64, z - BED, x0, z + BED, M.sand); if (x1 < X) floor(x1, z - BED, X + 64, z + BED, M.sand); };
+  const bed = (z, x0, x1) => { box(x0, z - BED, x1, z + BED, -32, 0, M.sand, { lookTop: LOOK.track, coarse: true }); if (x0 > -X) floor(-X - 64, z - BED, x0, z + BED, M.sand); if (x1 < X) floor(x1, z - BED, X + 64, z + BED, M.sand); };
   band(-Z - 64, -672, [[-760, M.sand], [352, M.pave], [X + 64, M.sand]]); bed(-608, -X - 64, X + 64); band(-544, -288, [[X + 64, M.sand]]); bed(-224, -1088, 1088); band(-160, -32, [[X + 64, M.sand]]); bed(32, -1088, 1088);
   band(96, 416, [[X + 64, M.sand]]); band(416, 480, [[288, M.sand], [1056, M.pave], [X + 64, M.sand]]);
   for (const z of [544, 800]) { bed(z, -192, 1024); if (z < 800) band(608, 736, [[288, M.sand], [1056, M.pave], [X + 64, M.sand]]); } band(864, Z + 64, [[288, M.sand], [1056, M.pave], [X + 64, M.sand]]);
   for (const [z, x0, x1] of TRACKS) for (const s of [-21, 21]) bar(x0, z + s - 1.6, x1, z + s + 1.6, 0, 5.5, { tint: .8 });
 
   // --- perimeter
-  house(-X - 200, -Z - 200, -420, -Z, 290, M.cream, { win: 's' }); house(-420, -Z - 200, 420, -Z, 350, M.tan, { win: 's', wy: 190 }); house(420, -Z - 200, X + 200, -Z, 300, M.rose, { win: 's' });
-  house(-X - 200, -Z, -X, -700, 320, M.tan, { win: 'e' }); house(-X - 200, -516, -X, 330, 270, M.rose, { win: 'e' }); house(-X - 200, 330, -X, Z, 300, M.cream, { win: 'e' });
-  house(X, -Z, X + 200, -700, 280, M.cream, { win: 'w' }); house(X, -516, X + 200, 260, 320, M.tan, { win: 'w' }); house(X, 260, X + 200, Z, 290, M.rose, { win: 'w' });
+  house(-X - 200, -Z - 200, -420, -Z, 290, M.cream, { win: 's', gap: 250 }); house(-420, -Z - 200, 420, -Z, 350, M.tan, { win: 's', wy: 190, gap: 250 }); house(420, -Z - 200, X + 200, -Z, 300, M.rose, { win: 's', gap: 250 });
+  house(-X - 200, -Z, -X, -700, 320, M.tan, { win: 'e', gap: 250 }); house(-X - 200, -516, -X, 330, 270, M.rose, { win: 'e', gap: 250 }); house(-X - 200, 330, -X, Z, 300, M.cream, { win: 'e', gap: 250 });
+  house(X, -Z, X + 200, -700, 280, M.cream, { win: 'w', gap: 250 }); house(X, -516, X + 200, 260, 320, M.tan, { win: 'w', gap: 250 }); house(X, 260, X + 200, Z, 290, M.rose, { win: 'w', gap: 250 });
   for (const s of [-1, 1]) { // where the main line leaves: a stone portal with its doors shut
     const a = s < 0 ? -X - 60 : X, b = s < 0 ? -X : X + 60, f = s < 0 ? b : a, t = (d0, d1) => s < 0 ? [f + d0, f + d1] : [f - d1, f - d0];
     box(a, -700, b, -516, 200, 270, M.stone, { top: M.trim }); box(a, -676, b, -540, 0, 200, M.wood);
@@ -54,16 +56,16 @@ function build() {
   // --- rolling stock. x: its west end, z: the track
   const under = (x, z) => { // frame, wheels, buffers. You can see and shoot between the wheels, nobody fits under
     iron(x, z - HALF, x + LONG, z + HALF, 30, 40, { tint: .55 });
-    for (const q of [x + 58, x + LONG - 58]) { iron(q - 40, z - 17, q + 40, z + 17, 7, 30, { tint: .4 }); for (const s of [-1, 1]) bar(q - 38, z + (s < 0 ? -36 : 30), q + 38, z + (s < 0 ? -30 : 36), 14, 24, { tint: .5 }); wheels.push([q - 22, z], [q + 22, z]); }
-    bar(x + 118, z - 12, x + LONG - 118, z + 12, 14, 30, { tint: .45 });
-    for (const [a, b] of [[x - 10, x], [x + LONG, x + LONG + 10]]) for (const s of [-27, 27]) bar(a, z + s - 5, b, z + s + 5, 28, 38, { tint: .5 });
+    for (const q of [x + 58, x + LONG - 58]) { iron(q - 40, z - 17, q + 40, z + 17, 7, 30, { tint: .4 }); for (const s of [-1, 1]) rod(q - 38, z + (s < 0 ? -36 : 30), q + 38, z + (s < 0 ? -30 : 36), 14, 24, { tint: .5 }, .2); wheels.push([q - 22, z], [q + 22, z]); }
+    rod(x + 118, z - 12, x + LONG - 118, z + 12, 14, 30, { tint: .45 }, .14);
+    for (const [a, b] of [[x - 10, x], [x + LONG, x + LONG + 10]]) for (const s of [-27, 27]) rod(a, z + s - 5, b, z + s + 5, 28, 38, { tint: .5 }, .3);
   };
   const roof = (x, z, side, o) => { o.coarse = true; box(x - 3, z - HALF - 3, x + LONG + 3, z + HALF + 3, 144, 150, side, o); box(x - 3, z - 30, x + LONG + 3, z + 30, 150, 154, side, o); deco(x - 1, z - 9, x + LONG + 1, z + 9, 154, 157, M.wood); fence(x - 3, z - HALF - 3, x + LONG + 3, z + HALF + 3, 154, 420); }; // no fights on the roofs
   const covered = (x, z, side, o = {}) => { // closed goods wagon
     under(x, z); box(x, z - HALF + 3, x + LONG, z + HALF - 3, 40, 144, side, o); roof(x, z, M.metal, { look: LOOK.iron, tint: .75 }); const c = x + LONG / 2;
     for (const s of [-1, 1]) { const y = d => s < 0 ? [z - HALF + 3 - d, z - HALF + 3] : [z + HALF - 3, z + HALF - 3 + d], [a0, a1] = y(4), [d0, d1] = y(2.5), [r0, r1] = y(6);
-      for (const p of [x, x + 48, x + 96, x + LONG - 104, x + LONG - 56, x + LONG - 8]) bar(p, a0, p + 8, a1, 40, 144, { tint: .7 });
-      deco(c - 45, d0, c + 45, d1, 43, 138, side === M.wood ? M.metal : M.wood, side === M.wood ? { look: LOOK.iron } : {}); bar(c - 92, r0, c + 50, r1, 136, 141, { tint: .5 }); bar(c + 30, r0, c + 36, r1, 76, 92, { tint: .4 }); }
+      for (const p of [x, x + 96, x + LONG - 104, x + LONG - 8]) bar(p, a0, p + 8, a1, 40, 144, { tint: .7 });
+      deco(c - 45, d0, c + 45, d1, 43, 138, side === M.wood ? M.metal : M.wood, side === M.wood ? { look: LOOK.iron } : {}); rod(c - 92, r0, c + 50, r1, 136, 141, { tint: .5 }); rod(c + 30, r0, c + 36, r1, 76, 92, { tint: .4 }); }
   };
   const passage = (x, z, d) => { // the same with its doors open: a way through, d is the middle of the doors
     under(x, z); deco(x + 4, z - HALF + 4, x + LONG - 4, z + HALF - 4, 40, 40 + HAIR, M.wood); roof(x, z, M.metal, { look: LOOK.iron, tint: .75 }); const o = { look: LOOK.iron, top: M.wood };
@@ -73,10 +75,10 @@ function build() {
   const open = (x, z, fill = M.sand, tint) => { // high sides, loaded to the brim
     under(x, z); iron(x, z - HALF, x + LONG, z + HALF, 40, 86, { top: fill, tint });
     for (const [a, b, c, d] of [[x - 1, z - HALF - 1, x + LONG + 1, z - HALF + 4], [x - 1, z + HALF - 4, x + LONG + 1, z + HALF + 1], [x - 1, z - HALF, x + 4, z + HALF], [x + LONG - 4, z - HALF, x + LONG + 1, z + HALF]]) bar(a, b, c, d, 82, 92, { tint: .7 });
-    for (let p = x + 2; p < x + LONG; p += 73) for (const s of [-1, 1]) bar(p, s < 0 ? z - HALF - 4 : z + HALF, p + 8, s < 0 ? z - HALF : z + HALF + 4, 38, 84, { tint: .7 });
+    for (let p = x + 2; p < x + LONG; p += 98.6) for (const s of [-1, 1]) rod(p, s < 0 ? z - HALF - 4 : z + HALF, p + 8, s < 0 ? z - HALF : z + HALF + 4, 38, 84, { tint: .7 });
   };
   const flat = (x, z) => { under(x, z); box(x, z - HALF, x + LONG, z + HALF, 40, 44, M.wood); }; // low enough to jump on
-  const box20 = (x, z, l, y = 44) => { box(x, z - 42, x + l, z + 42, y, y + 100, M.metal); for (const p of [x - .5, x + l - 7.5]) for (const s of [-42.5, 34.5]) bar(p, z + s, p + 8, z + s + 8, y, y + 100.5, { tint: .6 }); for (const s of [-42.5, 38.5]) { bar(x, z + s, x + l, z + s + 4, y, y + 6, { tint: .6 }); bar(x, z + s, x + l, z + s + 4, y + 95, y + 100.5, { tint: .6 }); } };
+  const box20 = (x, z, l, y = 44) => { box(x, z - 42, x + l, z + 42, y, y + 100, M.metal); for (const p of [x - .5, x + l - 7.5]) for (const s of [-42.5, 34.5]) rod(p, z + s, p + 8, z + s + 8, y, y + 100.5, { tint: .6 }); for (const s of [-42.5, 38.5]) { rod(x, z + s, x + l, z + s + 4, y, y + 6, { tint: .6 }); rod(x, z + s, x + l, z + s + 4, y + 95, y + 100.5, { tint: .6 }); } };
   const logs = (x, z, l, w, rows, y = 0) => { for (let r = 0; r < rows; r++) for (let i = 0; i < w - r % 2; i++) { const a = z + (i - (w - r % 2) / 2) * 19; box(x + (r * 7 + i * 5) % 9, a, x + l + (r * 5 + i * 11) % 9 - 4, a + 18, y + r * 14, y + r * 14 + 14, M.wood, { turn: true, coarse: true, tint: .75 + ((r * 5 + i * 3) & 3) * .08 }); } }; // old sleepers
 
   covered(-1000, -224, M.wood); open(-1000 + LONG + GAP, -224); covered(240, -224, M.metal, { look: LOOK.iron }); covered(240 + LONG + GAP, -224, M.wood, { tint: .9 });
@@ -99,22 +101,22 @@ function build() {
   crate(-60, -900, 64, 0, .2); crate(0, -880, 48, 0, -.1); crate(140, -1100, 64, 0, .1); crate(140, -1100, 48, 64, .4); barrel(196, -1120); crate(-900, -1000, 64, 0, -.1); crate(-400, -1120, 64, 0, .15); crate(860, -1120, 64, 0, .1); crate(420, -1060, 60, 0, -.2); awning(-80, -1148, 60, -1060, 150);
   house(300, -540, 412, -390, 170, M.cream, { win: 'nsew', wy: 92 }); // signal cabin
 
-  { const [x, z] = [236, -470]; iron(x - 5, z - 5, x + 5, z + 5, 0, 230, { tint: .6 }); box(x - 12, z - 12, x + 12, z + 12, 0, 12, M.stone); bar(x + 5, z - 58, x + 8, z + 4, 206, 218, { tint: 1.3 }); deco(x + 8, z - 46, x + 8.4, z - 38, 206, 218, M.trim); bar(x - 14, z - 4, x + 14, z + 4, 176, 180, { tint: .5 }); for (let y = 20; y < 170; y += 16) bar(x - 7, z + 5, x + 7, z + 7, y, y + 2, { tint: .5 }); } // semaphore
+  { const [x, z] = [236, -470]; iron(x - 5, z - 5, x + 5, z + 5, 0, 230, { tint: .6 }); box(x - 12, z - 12, x + 12, z + 12, 0, 12, M.stone); rod(x + 5, z - 58, x + 8, z + 4, 206, 218, { tint: 1.3 }); deco(x + 8, z - 46, x + 8.4, z - 38, 206, 218, M.trim); rod(x - 14, z - 4, x + 14, z + 4, 176, 180, { tint: .5 }); for (let y = 20; y < 170; y += 16) rod(x - 7, z + 5, x + 7, z + 7, y, y + 2, { tint: .5 }); } // semaphore
 
   // --- footbridge over the yard: the only high crossing
   const [bx0, bx1, by] = [-64, 0, 176], plank = o => ({ look: LOOK.iron, ...o });
   box(bx0, -448, bx1, 320, by - 8, by, M.wood); for (const x of [bx0 - 5, bx1]) iron(x, -448, x + 5, 320, by - 18, by + 2, { tint: .8 });
   stairs(-262, -448, -64, -384, 11, 16, 'x+', M.stone); stairs(0, 256, 198, 320, 11, 16, 'x-', M.stone);
   for (const z of [-416, -100, 156, 288]) for (const x of [bx0 - 3, bx1 - 7]) iron(x, z - 6, x + 10, z + 6, 0, by - 8, { tint: .75 });
-  for (const [x, a, b] of [[bx0 - 5, -384, 320], [bx1 + 2, -448, 256]]) { box(x, a, x + 3, b, by + 36, by + 40, M.metal, plank({ tint: .7 })); bar(x, a, x + 3, b, by + 18, by + 21, { tint: .7 }); for (let z = a; z <= b - 3; z += 64) bar(x, z, x + 3, z + 4, by, by + 36, { tint: .7 }); fence(x, a, x + 3, b, by, by + 40); }
-  for (const [z, a, b] of [[-451, bx0 - 5, bx1 + 5], [320, bx0 - 5, bx1 + 5]]) { box(a, z, b, z + 3, by + 36, by + 40, M.metal, plank({ tint: .7 })); bar(a, z, b, z + 3, by + 18, by + 21, { tint: .7 }); for (const x of [a, (a + b) / 2, b - 4]) bar(x, z, x + 4, z + 3, by, by + 36, { tint: .7 }); fence(a, z, b, z + 3, by, by + 40); }
-  for (const [x0, x1, z] of STEPS) for (const i of [0, 3, 6, 9]) { const x = x0 < 0 ? x0 + i * 18 : x1 - (i + 1) * 18, y = (i + 1) * 16; bar(x + 7, z, x + 11, z + 3, y, y + 41, { tint: .7 }); } // the sloping rails: dress()
+  for (const [x, a, b] of [[bx0 - 5, -384, 320], [bx1 + 2, -448, 256]]) { box(x, a, x + 3, b, by + 36, by + 40, M.metal, plank({ tint: .7 })); rod(x, a, x + 3, b, by + 18, by + 21, { tint: .7 }); for (let z = a; z <= b - 3; z += 64) rod(x, z, x + 3, z + 4, by, by + 36, { tint: .7 }); fence(x, a, x + 3, b, by, by + 40); }
+  for (const [z, a, b] of [[-451, bx0 - 5, bx1 + 5], [320, bx0 - 5, bx1 + 5]]) { box(a, z, b, z + 3, by + 36, by + 40, M.metal, plank({ tint: .7 })); rod(a, z, b, z + 3, by + 18, by + 21, { tint: .7 }); for (const x of [a, (a + b) / 2, b - 4]) rod(x, z, x + 4, z + 3, by, by + 36, { tint: .7 }); fence(a, z, b, z + 3, by, by + 40); }
+  for (const [x0, x1, z] of STEPS) for (const i of [0, 3, 6, 9]) { const x = x0 < 0 ? x0 + i * 18 : x1 - (i + 1) * 18, y = (i + 1) * 16; rod(x + 7, z, x + 11, z + 3, y, y + 41, { tint: .7 }); } // the sloping rails: dress()
 
   // --- yard
   house(-1180, -330, -1060, 250, 200, M.rose, { win: 'ew' }); house(1060, -480, 1170, 240, 210, M.tan, { win: 'ew' });
   house(-470, 220, -350, 390, 150, M.cream, { win: 'ew', wy: 74 }); // sand house
-  crate(-960, 170, 64, 0, .1); crate(-700, 330, 64, 0, -.15); crate(-640, 320, 48, 0, .3); logs(-300, 170, 170, 5, 4); crate(120, 190, 64, 0, .2); logs(420, 230, 200, 5, 3); crate(760, 200, 64, 0, -.1); crate(824, 214, 48, 0, .2); barrel(700, 380); barrel(730, 392); crate(980, 330, 64, 0, .15); crate(980, 330, 44, 64, .5);
-  crate(-760, -400, 64, 0, .1); crate(-520, -470, 56, 0, -.1); crate(-330, -340, 56, 0, .2); crate(130, -420, 64, 0, .1); barrel(196, -340); logs(500, -400, 180, 4, 4); crate(820, -420, 64, 0, .2); crate(886, -430, 48, 0, -.2); crate(-540, -96, 56, 0, .1); barrel(440, -110); barrel(470, -84); crate(640, -88, 56, 0, -.15); barrel(-250, -80);
+  crate(-960, 170, 64, 0, .1); crate(-700, 330, 64, 0, -.15); crate(-640, 320, 48, 0, .3); logs(-300, 170, 170, 4, 4); crate(120, 190, 64, 0, .2); logs(420, 230, 200, 4, 3); crate(760, 200, 64, 0, -.1); crate(824, 214, 48, 0, .2); barrel(700, 380); barrel(730, 392); crate(980, 330, 64, 0, .15); crate(980, 330, 44, 64, .5);
+  crate(-760, -400, 64, 0, .1); crate(-520, -470, 56, 0, -.1); crate(-330, -340, 56, 0, .2); crate(130, -420, 64, 0, .1); barrel(196, -340); logs(500, -400, 180, 3, 4); crate(820, -420, 64, 0, .2); crate(886, -430, 48, 0, -.2); crate(-540, -96, 56, 0, .1); barrel(440, -110); barrel(470, -84); crate(640, -88, 56, 0, -.15); barrel(-250, -80);
 
   // --- south: engine shed
   wall(288, 416, 1056, 440, 256, M.tan, [[332, 436, 140], [500, 580, 190, 118], [660, 740, 190, 118], [846, 946, 140]], M.stone);
@@ -122,33 +124,33 @@ function build() {
   wall(288, 440, 312, 904, 256, M.tan, [[462, 640, 204], [704, 882, 204]], M.stone); wall(1032, 440, 1056, 904, 256, M.tan, [[462, 562, 132], [640, 720, 190, 118], [782, 882, 132]], M.stone);
   const strip = (z0, z1) => box(284, z0, 1060, z1, 256, 268, M.metal, { look: LOOK.iron, tint: .8 }); // roof in strips, daylight falls through what is left of the skylights
   strip(412, 512); strip(576, 768); strip(832, 932);
-  for (const z of [512, 768]) { for (let x = 284, i = 0; x < 1060; x += 194, i++) { if ((i + z / 256) % 3 < 1) box(x, z, x + 194, z + 64, 258, 266, M.metal, { look: LOOK.iron, tint: .7 }); else for (let k = 0; k < 6; k++) bar(x + k * 32.3, z, x + k * 32.3 + 3, z + 64, 258, 262, { tint: .5 }); } bar(284, z + 30, 1060, z + 34, 257, 261, { tint: .5 }); }
+  for (const z of [512, 768]) { for (let x = 284, i = 0; x < 1060; x += 194, i++) { if ((i + z / 256) % 3 < 1) box(x, z, x + 194, z + 64, 258, 266, M.metal, { look: LOOK.iron, tint: .7 }); else for (let k = 0; k < 5; k++) rod(x + k * 38.8, z, x + k * 38.8 + 3, z + 64, 258, 262, { tint: .5 }); } bar(284, z + 30, 1060, z + 34, 257, 261, { tint: .5 }); }
   deco(280, 408, 1064, 416, 246, 276, M.trim); deco(280, 928, 1064, 936, 246, 276, M.trim); deco(280, 416, 288, 928, 246, 276, M.trim); deco(1056, 416, 1064, 928, 246, 276, M.trim);
-  for (const x of [448, 640, 832]) { iron(x - 7, 633, x + 7, 647, 0, 240, { tint: .7 }); bar(x - 11, 629, x + 11, 651, 0, 14, { tint: .5 }); bar(x - 5, 440, x + 5, 904, 240, 256, { tint: .6 }); bar(x - 5, 440, x + 5, 904, 206, 214, { tint: .6 }); for (const z of [490, 565, 715, 790, 856]) bar(x - 3, z - 3, x + 3, z + 3, 214, 240, { tint: .6 }); }
+  for (const x of [448, 640, 832]) { iron(x - 7, 633, x + 7, 647, 0, 240, { tint: .7 }); bar(x - 11, 629, x + 11, 651, 0, 14, { tint: .5 }); bar(x - 5, 440, x + 5, 904, 240, 256, { tint: .6 }); bar(x - 5, 440, x + 5, 904, 206, 214, { tint: .6 }); for (const z of [490, 565, 715, 790, 856]) rod(x - 3, z - 3, x + 3, z + 3, 214, 240, { tint: .6 }, .2); }
   engine(580, 544); flat(396, 800); crate(470, 796, 64, 44, .1); logs(560, 800, 110, 3, 2, 44);
   box(860, 868, 1000, 900, 0, 44, M.wood); box(320, 868, 420, 900, 0, 44, M.wood); crate(980, 610, 64, 0, .1); crate(980, 610, 48, 64, .4); crate(760, 660, 60, 0, .15); crate(930, 740, 56, 0, -.2); barrel(1010, 760); barrel(1008, 728); crate(340, 672, 60, 0, .1); barrel(512, 704); crate(780, 470, 52, 0, .1); barrel(900, 868 - 40);
   for (const z of [544, 800]) { box(1004, z - 40, 1016, z + 40, 26, 46, M.wood); for (const s of [-24, 14]) iron(1004, z + s, 1016, z + s + 10, 0, 26, { tint: .5 }); }
   // The shunting engine: bonnet to the west, cab to the east
   function engine(x, z) {
     under(x, z); iron(x, z - HALF, x + LONG, z + HALF, 40, 46, { tint: .5 }); box(x + 8, z - 27, x + 196, z + 27, 46, 112, M.metal, { tint: 1.05 }); box(x + 196, z - 42, x + 286, z + 42, 46, 146, M.metal, { tint: 1.05 }); iron(x + 188, z - 48, x + 294, z + 48, 146, 152, { tint: .7 });
-    bar(x + 5, z - 24, x + 9, z + 24, 52, 102, { tint: .5 }); for (const y of [62, 74, 86]) bar(x + 3.5, z - 21, x + 5.5, z + 21, y, y + 5, { tint: .85 }); for (let k = 0; k < 4; k++) for (const s of [-1, 1]) deco(x + 26 + k * 42, s < 0 ? z - 28 : z + 27, x + 54 + k * 42, s < 0 ? z - 27 : z + 28, 62, 98, M.metal, { look: LOOK.iron, tint: .45 });
-    for (const s of [-1, 1]) { deco(x + 212, s < 0 ? z - 43 : z + 42, x + 270, s < 0 ? z - 42 : z + 43, 92, 132, M.glass); bar(x + 8, s < 0 ? z - 44 : z + 42, x + 190, s < 0 ? z - 42 : z + 44, 80, 83, { tint: .6 }); for (const p of [10, 98, 186]) bar(x + p, s < 0 ? z - 44 : z + 42, x + p + 3, s < 0 ? z - 42 : z + 44, 46, 80, { tint: .6 }); }
+    rod(x + 5, z - 24, x + 9, z + 24, 52, 102, { tint: .5 }, .22); for (const y of [62, 74, 86]) rod(x + 3.5, z - 21, x + 5.5, z + 21, y, y + 5, { tint: .85 }, .22); for (let k = 0; k < 4; k++) for (const s of [-1, 1]) deco(x + 26 + k * 42, s < 0 ? z - 28 : z + 27, x + 54 + k * 42, s < 0 ? z - 27 : z + 28, 62, 98, M.metal, { look: LOOK.iron, tint: .45 });
+    for (const s of [-1, 1]) { deco(x + 212, s < 0 ? z - 43 : z + 42, x + 270, s < 0 ? z - 42 : z + 43, 92, 132, M.glass); rod(x + 8, s < 0 ? z - 44 : z + 42, x + 190, s < 0 ? z - 42 : z + 44, 80, 83, { tint: .6 }, .22); for (const p of [10, 98, 186]) rod(x + p, s < 0 ? z - 44 : z + 42, x + p + 3, s < 0 ? z - 42 : z + 44, 46, 80, { tint: .6 }, .22); }
     deco(x + 195, z - 36, x + 196, z - 28, 116, 134, M.glass); deco(x + 195, z + 28, x + 196, z + 36, 116, 134, M.glass); deco(x + 286, z - 32, x + 287, z + 32, 92, 132, M.glass); round(x + 60, z, 6, 112, 138, M.metal, 8, { look: LOOK.iron, tint: .4 }); round(x + 150, z, 9, 112, 120, M.metal, 8, { look: LOOK.iron, tint: .5 });
-    bar(x - 4, z - HALF, x, z + HALF, 24, 42, { tint: 1.1 }); bar(x + LONG, z - HALF, x + LONG + 4, z + HALF, 24, 42, { tint: 1.1 });
+    rod(x - 4, z - HALF, x, z + HALF, 24, 42, { tint: 1.1 }, .22); rod(x + LONG, z - HALF, x + LONG + 4, z + HALF, 24, 42, { tint: 1.1 }, .22);
   }
 
   // --- south-west: workshops, water tower, the lane along the wall
-  house(-1000, 448, -480, 736, 230, M.rose, { win: 'nsew' });
+  house(-1000, 448, -480, 736, 230, M.rose, { win: 'nsew', gap: 190 });
   { const [x, z] = TOWER; for (const a of [-58, 58]) for (const b of [-58, 58]) { iron(x + a - 7, z + b - 7, x + a + 7, z + b + 7, 0, 236, { tint: .8 }); box(x + a - 13, z + b - 13, x + a + 13, z + b + 13, 0, 10, M.stone); }
     for (const y of [120, 222]) for (const s of [-58, 58]) { bar(x - 58, z + s - 3, x + 58, z + s + 3, y, y + 9, { tint: .7 }); bar(x + s - 3, z - 58, x + s + 3, z + 58, y, y + 9, { tint: .7 }); }
     box(x - 92, z - 92, x + 92, z + 92, 236, 246, M.wood); round(x, z, 82, 246, 376, M.metal, 18, { look: LOOK.iron, tint: 1.05 }); round(x, z, 9, 0, 236, M.metal, 10, { look: LOOK.iron, tint: .6 }); bar(x + 9, z - 4, x + 130, z + 4, 196, 204, { tint: .6 }); bar(x + 122, z - 5, x + 132, z + 5, 150, 204, { tint: .5 }); }
   open(-40, 800, M.sand, .95); crate(-330, 520, 64, 0, .1); crate(-60, 500, 56, 0, -.2); crate(150, 620, 64, 0, .15); crate(150, 620, 48, 64, -.3); crate(200, 690, 48, 0, .1);
   box(-420, 930, -260, 950, 0, 52, M.stone, { top: M.trim }); box(-420, 950, -400, 1060, 0, 52, M.stone, { top: M.trim }); box(-280, 950, -260, 1060, 0, 52, M.stone, { top: M.trim }); box(-400, 950, -280, 1050, 0, 26, M.sand); // coal long gone, sand blown in
-  crate(-900, 860, 64, 0, .1); crate(-836, 850, 56, 0, -.1); crate(-560, 1080, 64, 0, .2); logs(-820, 1100, 180, 4, 3); crate(60, 1090, 64, 0, .1); crate(126, 1100, 48, 0, -.2); barrel(20, 960); crate(480, 1100, 64, 0, -.1); crate(560, 970, 48, 0, .1); crate(880, 1080, 64, 0, .15); crate(880, 1080, 48, 64, -.2); barrel(820, 950); barrel(850, 958);
+  crate(-900, 860, 64, 0, .1); crate(-836, 850, 56, 0, -.1); crate(-560, 1080, 64, 0, .2); logs(-820, 1100, 180, 3, 3); crate(60, 1090, 64, 0, .1); crate(126, 1100, 48, 0, -.2); barrel(20, 960); crate(480, 1100, 64, 0, -.1); crate(560, 970, 48, 0, .1); crate(880, 1080, 64, 0, .15); crate(880, 1080, 48, 64, -.2); barrel(820, 950); barrel(850, 958);
 
   // --- the two end yards
   box20(1240, 620, 200, 0); box20(-1440, 480, 180, 0); crate(-1230, 560, 64, 0, .2); crate(-1290, -200, 64, 0, .1); crate(1240, -640, 64, 0, -.1); crate(1250, 340, 64, 0, .2); crate(1300, 350, 44, 0, -.1); crate(1440, -420, 64, 0, .3); awning(-1530, -40, -1410, 120, 140); awning(1410, -60, 1530, 100, 140);
-  crate(1180, 1040, 64, 0, .1); crate(1204, 526, 64, 0, .08); crate(1204, 526, 48, 64, -.2); crate(1240, -1080, 64, 0, .1); barrel(1210, -1000); logs(1190, 800, 150, 4, 3);
+  crate(1180, 1040, 64, 0, .1); crate(1204, 526, 64, 0, .08); crate(1204, 526, 48, 64, -.2); crate(1240, -1080, 64, 0, .1); barrel(1210, -1000); logs(1190, 800, 150, 3, 3);
   for (const [x, z] of palms) { round(x, z, 7, 0, 200, M.wood, 8); round(x, z, 34, 0, 14, M.stone, 12, { top: M.sand }); }
   return B;
 }
@@ -160,6 +162,7 @@ function dress({ m, LAYER }) {
     const ring = (r0, d0, r1, d1, nz) => { for (let i = 0; i < n; i++) { const a = at(r0, d0, nz, i), b = at(r0, d0, nz, i + 1), c = at(r1, d1, nz, i), d = at(r1, d1, nz, i + 1); if (s > 0) m.idx.push(a, b, c, ...(r1 ? [b, d, c] : [])); else m.idx.push(a, c, b, ...(r1 ? [b, c, d] : [])); } };
     ring(R, 3, 10.5, 3, 1); ring(10.5, 1.4, 0, 1.4, 1); ring(R, -3, R, 3, 0);
   };
+  for (const [x0, z0, x1, z1, y0, y1, tint, l] of thin) m.box(x0, z0, x1, z1, y0, y1, LAYER.iron, 128, [l, l * .97, l * .92], tint);
   for (const [x, z] of wheels) for (const s of [-1, 1]) wheel(x, z + s * 21, s);
   for (const [x0, x1, z] of STEPS) for (const [h, t] of [[38, 4], [20, 2.5]]) { // a bar along a flight of steps, up to where the level rail begins
     const up = x0 < 0, [a, A, b, B] = up ? [x0 + 8, 16 + h, x1, 176 + h] : [x0, 176 + h, x1 - 8, 16 + h], l = Math.hypot(b - a, B - A), nx = (A - B) / l, ny = (b - a) / l;
@@ -187,12 +190,12 @@ const places = [
   ...heap(512, -936, .06, 9, 0), ...heap(536, -937, -.04, 7, 1),
 ];
 
-const poi = [[-32, 0, -96, 3, 0], [640, 0, -96, 2, 1], [-700, 0, -96, 2, 1], [672, 40, -864, 3, 0], [416, 40, -800, 2, 1], [672, 0, 672, 3, 0], [352, 0, 672, 2, 1], [-288, 0, -864, 2, 0], [96, 0, -800, 2, 1], [160, 0, 352, 2, 1], [736, 0, 992, 2, 0], [-200, 0, 850, 2, 1], [-900, 0, 1000, 1, 1], [-700, 0, -420, 2, 1], [992, 0, 352, 1, 1]];
+const poi = [[-32, 0, -96, 3, 0], [608, 0, -160, 2, 1], [-700, 0, -96, 2, 1], [672, 40, -800, 3, 0], [416, 40, -800, 2, 1], [672, 0, 672, 3, 0], [352, 0, 608, 2, 1], [-288, 0, -864, 2, 0], [96, 0, -800, 2, 1], [160, 0, 352, 2, 1], [736, 0, 992, 2, 0], [-200, 0, 850, 2, 1], [-900, 0, 1000, 1, 1], [-700, 0, -420, 2, 1], [1056, 0, 352, 1, 1]];
 
 // Bots in bomb defusal, see squad.js. The fifth number is the height of the floor: site A lies on the platform
 const plan = {
   sites: [
-    { rally: [[-200, -864, 352, -800], [-32, -800, 352, -800], [-96, -1056, 352, -900], [32, -736, 352, -760], [-32, -864, 352, -800]],
+    { rally: [[-200, -864, 352, -800], [-32, -800, 352, -800], [-96, -1056, 352, -900], [32, -736, 352, -760], [96, -864, 352, -800]],
       plant: [[740, -790, NaN, NaN, 40], [690, -740, NaN, NaN, 40], [500, -820, NaN, NaN, 40]],
       hold: [[992, -800, 352, -800, 40], [672, -672, 352, -780, 40], [544, -672, 352, -760, 40], [800, -1120, 420, -1060], [800, -736, 352, -780, 40]],
       guard: [[544, -672, 1024, -810, 40], [480, -864, 1024, -810, 40], [672, -1056, 1100, -1000], [416, -736, 1024, -800, 40], [736, -736, 1056, -810, 40]],
@@ -203,7 +206,7 @@ const plan = {
       guard: [[672, 608, 1040, 512], [736, 870, 1040, 830], [608, 480, 1040, 510], [600, 736, 1040, 830], [416, 608, 1040, 830]],
       stage: [[1180, 480, 1040, 520], [1120, 620, 1040, 520], [1200, 760, 1040, 830], [1130, 940, 1040, 830]] },
   ],
-  mid: [[992, -96, -32, -96], [990, 352, 100, 300]],
+  mid: [[992, -96, -32, -96], [1056, 352, 100, 300]],
   safe: [[0, -96], [-600, -420], [-900, 900], [1430, -30], [1430, -1050], [0, 1000], [-32, -1040]],
 };
 
