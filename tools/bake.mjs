@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
 import { Worker, isMainThread, workerData } from 'node:worker_threads';
 import { World, MOVE } from '../public/js/physics.js';
-import { buildGeometry, ATLAS, MATS, SUN } from '../public/js/map.js';
+import { buildGeometry, ATLAS, skin, SUN } from '../public/js/map.js';
 import { MAPS, isMap } from '../public/js/maps/index.js';
 import { fileURLToPath } from 'node:url'; import { spawnSync } from 'node:child_process';
 const id = isMainThread ? process.argv[2] : workerData.id;
@@ -26,7 +26,7 @@ function gather(W, x, y, z, n, crevice = 0) {
     const dx = b[0] * p1 + c[0] * p2 + n[0] * q, dy = b[1] * p1 + c[1] * p2 + n[1] * q, dz = b[2] * p1 + c[2] * p2 + n[2] * q, h = W.trace(x, y, z, x + dx * 2400, y + dy * 2400, z + dz * 2400);
     if (h.f === 1) { const e = dy < 0 ? .25 : .8 + .4 * (1 - dy); R += SKY[0] * e; G += SKY[1] * e; L += SKY[2] * e; continue; }
     if (h.startSolid) continue;
-    const m = MATS[h.brush.side].c, hx = x + dx * 2400 * h.f + h.nx, hy = y + dy * 2400 * h.f + h.ny, hz = z + dz * 2400 * h.f + h.nz;
+    const m = skin(h.brush).c, hx = x + dx * 2400 * h.f + h.nx, hy = y + dy * 2400 * h.f + h.ny, hz = z + dz * 2400 * h.f + h.nz;
     const nd = Math.max(0, h.nx * SUN[0] + h.ny * SUN[1] + h.nz * SUN[2]), S = nd > 0 && W.trace(hx, hy, hz, hx + SUN[0] * 3000, hy + SUN[1] * 3000, hz + SUN[2] * 3000).f === 1 ? nd : 0;
     const k = 1 - crevice * Math.max(0, 1 - h.f * 2400 / 40); R += m[0] * (SC[0] * S + .16 * k); G += m[1] * (SC[1] * S + .17 * k); L += m[2] * (SC[2] * S + .2 * k);
   }
