@@ -1,8 +1,8 @@
 // Several full Game instances talk over a fake network with delay, jitter and loss.
 import test from 'node:test'; import assert from 'node:assert/strict';
 globalThis.document ??= { hidden: false }; const { Game } = await import('../public/js/game.js');
-const { World } = await import('../public/js/physics.js'); const { buildMap } = await import('../public/js/map.js'); const THREE = await import('../public/js/vendor/three.module.min.js');
-const world = new World(buildMap()), noop = new Proxy(() => {}, { get: (t, k) => (k === 'settings' ? { fov: 90 } : noop), apply: () => undefined });
+const { World } = await import('../public/js/physics.js'); const { loadMap } = await import('../public/js/maps/index.js'); const THREE = await import('../public/js/vendor/three.module.min.js');
+const town = await loadMap('town'); const world = new World(town.build(), town), noop = new Proxy(() => {}, { get: (t, k) => (k === 'settings' ? { fov: 90 } : noop), apply: () => undefined });
 class Hub { constructor() { this.c = []; this.q = []; } send(from, o) { const s = JSON.stringify(o); assert.ok(s.length <= 4096, 'size ' + s.length); this.max = Math.max(this.max || 0, s.length); for (const n of this.c) if (n !== from && Math.random() > .03) this.q.push([performance.now() + 20 + Math.random() * 40, n, from.id, s]); } pump() { const t = performance.now(); this.q = this.q.filter(([at, n, id, s]) => at > t || (this.c.includes(n) && this.c.some(x => x.id === id) && n.onState(id, JSON.parse(s), t), false)); } }
 const client = (hub, id) => { const net = { kind: 'ws', id, ping: 30, onState() {}, onLeave() {}, async join() { hub.c.push(net); }, leave() { hub.c = hub.c.filter(x => x !== net); if (!net.silent) for (const o of hub.c) o.onLeave(id); }, send(o) { hub.send(net, o); } };
   const log = { kills: 0, marks: 0 }, ui = new Proxy({}, { get: (t, k) => (k === 'settings' ? { fov: 90 } : k === 'kill' ? () => log.kills++ : () => {}) });
@@ -58,7 +58,7 @@ test('elimination: rounds are fought, won and synced', async () => {
 });
 test('sight test: open ground is seen, the far side of a building is not, corners err on the side of drawing', async () => {
   const hub = new Hub(), a = client(hub, 'a1'), p = a.g.start(opt(a, 'Ann')); await spin(hub, [a], 1100); await p; const g = a.g, W = g.world; let agree = 0, missed = 0, hidden = 0, n = 0; const rnd = (s => () => (s = s * 16807 % 2147483647) / 2147483647)(5);
-  const { NAV } = await import('../public/js/baked.js'); for (let i = 0; i < 6000; i++) { const u = NAV[rnd() * NAV.length | 0], v = NAV[rnd() * NAV.length | 0]; Object.assign(g.cam, { x: u[0], y: u[1] + 64, z: u[2] }); const m = {}, seen = g.inSight(m, v[0], v[1], v[2], 66, 1); let real = false; for (const h of [8, 25, 40, 55, 70]) for (const o of [-14, 0, 14]) real ||= W.clear(g.cam.x, g.cam.y, g.cam.z, v[0] + o, v[1] + h, v[2]) || W.clear(g.cam.x, g.cam.y, g.cam.z, v[0], v[1] + h, v[2] + o); n++; if (real && !seen) missed++; if (!seen) hidden++; }
+  const { NAV } = town.baked; for (let i = 0; i < 6000; i++) { const u = NAV[rnd() * NAV.length | 0], v = NAV[rnd() * NAV.length | 0]; Object.assign(g.cam, { x: u[0], y: u[1] + 64, z: u[2] }); const m = {}, seen = g.inSight(m, v[0], v[1], v[2], 66, 1); let real = false; for (const h of [8, 25, 40, 55, 70]) for (const o of [-14, 0, 14]) real ||= W.clear(g.cam.x, g.cam.y, g.cam.z, v[0] + o, v[1] + h, v[2]) || W.clear(g.cam.x, g.cam.y, g.cam.z, v[0], v[1] + h, v[2] + o); n++; if (real && !seen) missed++; if (!seen) hidden++; }
   console.log(`  hidden ${(hidden / n * 100).toFixed(0)}%, visible but missed ${(missed / n * 100).toFixed(2)}%`); assert.ok(hidden / n > .3); assert.ok(missed / n < .01); g.stop();
 });
 test('a host whose page stops drawing hands the bots over, although it still sends', async () => {

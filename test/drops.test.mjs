@@ -1,13 +1,15 @@
 // Guns on the floor: dropping, taking and swapping, alone and between two computers that disagree.
 import test from 'node:test'; import assert from 'node:assert/strict';
 globalThis.document ??= { hidden: false }; const { Game } = await import('../public/js/game.js'); const { MAX } = await import('../public/js/drops.js');
-const { World } = await import('../public/js/physics.js'); const { buildMap } = await import('../public/js/map.js'); const THREE = await import('../public/js/vendor/three.module.min.js');
-const world = new World(buildMap()), noop = new Proxy(() => {}, { get: (t, k) => (k === 'settings' ? { fov: 90 } : noop), apply: () => undefined });
+const { World } = await import('../public/js/physics.js'); const { loadMap } = await import('../public/js/maps/index.js'); const THREE = await import('../public/js/vendor/three.module.min.js');
+const { WEAPONS, W, GUN_IDS, slotOf } = await import('../public/js/weapons.js');
+const town = await loadMap('town'); const world = new World(town.build(), town), noop = new Proxy(() => {}, { get: (t, k) => (k === 'settings' ? { fov: 90 } : noop), apply: () => undefined });
 class Hub { constructor() { this.c = []; this.q = []; this.max = 0; } send(from, o) { const s = JSON.stringify(o); assert.ok(s.length <= 4000, 'size ' + s.length); this.max = Math.max(this.max, s.length); for (const n of this.c) if (n !== from && Math.random() > .03) this.q.push([n, from.id, s]); } pump() { const q = this.q; this.q = []; for (const [n, id, s] of q) if (this.c.includes(n) && this.c.some(x => x.id === id)) n.onState(id, JSON.parse(s), performance.now()); } }
 const client = (hub, id) => { const net = { kind: 'ws', id, ping: 30, onState() {}, onLeave() {}, async join() { hub.c.push(net); }, leave() { hub.c = hub.c.filter(x => x !== net); for (const o of hub.c) o.onLeave(id); }, send(o) { hub.send(net, o); } };
   const ui = new Proxy({}, { get: (t, k) => (k === 'settings' ? { fov: 90 } : () => {}) }), g = new Game({ R: { scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(), actorMaterial: new THREE.MeshBasicMaterial(), sampleLight() {}, setFov() {}, fx: noop, blobs: noop }, A: noop, ui, world, view: Object.assign(Object.create(noop), { light: { sun: 1, r: 0, g: 0, b: 0 }, setVisible() {}, equip() {}, muzzleWorld(c, v) { v.set(0, 0, 0); }, ejectWorld() {}, setTeam() {}, fire() {}, reload() {}, cancelReload() {}, melee() {}, throwNade() {} }) }); return { g, net }; };
 const join = async (hub, cs, c, name, x = {}) => { let done = null; c.g.start({ net: c.net, code: 'x', name, gameMode: 'bomb', bots: 0, difficulty: 1, loadout: { primary: 0, secondary: 5 }, ...x }).then(v => { done = v; }); while (done === null) { await new Promise(r => setTimeout(r, 15)); for (const o of cs) if (o !== c && o.g.active && o.g.me.life) o.g.sendState(); hub.pump(); } assert.equal(done, true); c.g.n = 0; };
-const go = (hub, cs, s, stop) => { for (let i = 0; i < s * 128 && !stop?.(); i++) { for (const c of cs) if (c.g.active) c.g.tick(++c.g.n); if (i % 5 === 0) { for (const c of cs) if (c.g.active) c.g.sendState(); hub.pump(); } } };
+let ahead = 0; const real = performance.now.bind(performance); performance.now = () => real() + ahead; // the clock runs with the game: messages of one second must not all carry the same time
+const go = (hub, cs, s, stop) => { for (let i = 0; i < s * 128 && !stop?.(); i++) { ahead += 1000 / 128; for (const c of cs) if (c.g.active) c.g.tick(++c.g.n); if (i % 5 === 0) { for (const c of cs) if (c.g.active) c.g.sendState(); hub.pump(); } } };
 const put = (g, x, z, yaw = 0) => { const b = g.me.body; b.x = x; b.y = 0; b.z = z; b.vx = b.vy = b.vz = 0; b.ground = true; g.me.yaw = yaw; g.me.x = x; g.me.y = 0; g.me.z = z; };
 const pair = async (x = {}) => { const hub = new Hub(), a = client(hub, 'a1'), b = client(hub, 'b-two'), cs = [a, b]; await join(hub, cs, a, 'Ann', x); await join(hub, cs, b, 'Bo'); go(hub, cs, .3); return { hub, a, b, cs, R: a.g.bomb.rules }; };
 const solo = async (x = {}) => { const hub = new Hub(), a = client(hub, 'a1'); await a.g.start({ net: null, code: 'x', name: 'Ann', gameMode: 'ffa', bots: 0, difficulty: 1, loadout: { primary: 0, secondary: 5 }, ...x }); a.g.n = 0; return { hub, a, g: a.g, run: s => { for (let i = 0; i < s * 128; i++) a.g.tick(++a.g.n); } }; };
@@ -46,4 +48,28 @@ test('forged drops and requests get nothing', async () => {
 test('a bot with a pistol goes and gets the rifle it can see', async () => {
   const { g, run } = await solo({ gameMode: 'bomb', bots: 1 }); g.match.end = g.time + .2; run(.4); const e = g.list.find(q => q.kind === 'bot'), p = g.bomb.rules.purse(e.id); p.primary = -1; e.gun.release(e.gun.slots[0], true); assert.ok(g.match.rs === 1); Object.assign(e.body, { x: OPEN[0], y: 0, z: OPEN[1], vx: 0, vz: 0 }); e.x = OPEN[0]; e.y = 0; e.z = OPEN[1]; put(g, -1300, 0);
   g.bomb.rules.purse('me').primary = 0; g.drops.put(g.me, 0, 30, 90, OPEN[0] - 250, 0, OPEN[1], 0); assert.ok(g.drops.fetch(e), 'it wants it'); for (let i = 0; i < 12 && e.gun.slots[0] < 0; i++) run(.5); assert.equal(e.gun.slots[0], 0); assert.equal(p.primary, 0); run(1); assert.equal(e.gun.cur, 0, 'and uses it'); g.stop();
+});
+test('elimination: the gun you hold when you survive is yours in the next round; the dead, and whoever chose anew, get the loadout', async () => {
+  const { g, run } = await solo({ gameMode: 'elim', bots: 1 }), me = g.me, next = () => { g.match.rs = 2; g.match.end = g.time; run(.1); assert.equal(g.match.rs, 0); assert.ok(me.alive); };
+  const find = w => { g.drops.list.push({ id: ++g.drops.last, w, mag: 3, res: 9, x: me.x, y: me.y, z: me.z, yaw: 0, by: 'x', at: g.time - 5 }); g.drops.grant(me, g.drops.last); };
+  find(2); find(4); assert.deepEqual([...me.gun.slots].slice(0, 2), [2, 4]); next(); assert.deepEqual([...me.gun.slots].slice(0, 2), [2, 4]); assert.equal(me.gun.mag[2], 5, 'with fresh rounds'); next(); assert.equal(me.gun.slots[0], 2, 'and the round after');
+  g.drops.throwAway(me); next(); assert.equal(me.gun.slots[0], 0, 'nobody starts without a rifle'); find(2); g.sitOut(me); next(); assert.deepEqual([...me.gun.slots].slice(0, 2), [0, 5], 'the dead start over');
+  find(2); me.spawnedAt = -99; g.match.rs = 1; g.match.end = g.time + 50; g.setLoadout({ primary: 3, secondary: 5 }); assert.equal(me.gun.slots[0], 2, 'not in the middle of a round'); next(); assert.equal(me.gun.slots[0], 3); g.stop();
+});
+test('bomb defusal: a guest who survives keeps the gun he picked up', async () => {
+  const { hub, a, b, cs, R } = await pair(), h = a.g, m = b.g.me, wait = s => go(hub, cs, s); h.match.end = h.time; wait(.5); m.pitch = -.6; assert.equal(m.gun.slots[0], -1);
+  h.drops.list.push({ id: ++h.drops.last, w: 2, mag: 5, res: 30, x: Math.round(m.x), y: Math.round(m.y), z: Math.round(m.z), yaw: 0, by: 'x', at: h.time - 5 }); wait(1.5); assert.equal(m.gun.slots[0], 2); assert.equal(R.purse(m.id).primary, 2);
+  h.match.rs = 2; h.match.end = h.time; wait(1); assert.equal(b.g.match.round, 2); assert.ok(m.alive); assert.deepEqual([m.gun.slots[0], R.purse(m.id).primary], [2, 2]); a.g.stop(); b.g.stop();
+});
+test('the new guns: dropped, swapped and carried like the others, each in its own hand', async () => {
+  const { g, run } = await solo(); for (const w of GUN_IDS) {
+    const slot = slotOf(w); g.grant(w); g.me.gun.select(w); assert.deepEqual([g.me.gun.slots[slot], g.me.gun.cur], [w, w]); put(g, ...OPEN); run(.1); g.me.gun.mag[w] = 3; g.drops.list.length = 0; if (slot) { const [m, r] = g.me.gun.release(w); g.drops.fall(g.me, w, m, r, 48); } else assert.equal(g.drops.throwAway(g.me), true, WEAPONS[w].name); const d = g.drops.list[0]; assert.deepEqual([d.w, d.mag], [w, 3]);
+    run(1); put(g, d.x, d.z); run(.1); if (g.me.gun.slots[slot] !== w) { g.drops.use(g.me); run(.2); } assert.equal(g.me.gun.slots[slot], w, 'back: ' + WEAPONS[w].name); assert.equal(g.me.gun.mag[w], 3);
+  } g.stop();
+});
+test('one shell, one wound: pellets into the same man make one message, and both screens saw the same shot', async () => {
+  const { hub, a, b, cs } = await pair({ gameMode: 'ffa' }), foe = a.g.ents.get(b.g.me.id), shots = [], sent = [], n = W.NOVA; for (const c of cs) { put(c.g, ...OPEN); c.g.me.protect = false; } put(b.g, OPEN[0], OPEN[1] - 120); go(hub, cs, .5); for (const c of cs) { c.g.me.protect = false; for (const e of c.g.list) e.protect = false; }
+  const cast = b.g.cast.bind(b.g), push = a.g.push.bind(a.g); b.g.cast = (e, w, y, p, real) => { shots.push([w, y, p]); return cast(e, w, y, p, real); }; a.g.push = (e, t) => { sent.push(e); return push(e, t); }; let mine = null; const own = a.g.cast.bind(a.g); a.g.cast = (e, w, y, p, real) => { mine = [w, y + 0, p + 0]; return own(e, w, y, p, real); };
+  a.g.grant(n); foe.protect = false; foe.x = foe.rx = OPEN[0]; foe.y = foe.ry = 0; foe.z = foe.rz = OPEN[1] - 120; foe.alive = true; a.g.fire(a.g.me, n, Math.atan2(-(foe.x - a.g.me.x), -(foe.z - a.g.me.z)), -.06); assert.deepEqual(sent.map(e => e[0]), [0, 1], 'the shot and one hit');
+  const hit = sent[1]; assert.ok(hit[2] === b.g.me.id && hit[5] === n && hit[3] > 60, 'most of the shell: ' + hit[3]); go(hub, cs, .5); if (shots.length) assert.deepEqual(shots[0], mine, 'same angles, so the same pellets'); a.g.stop(); b.g.stop();
 });

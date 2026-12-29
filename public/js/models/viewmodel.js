@@ -5,9 +5,10 @@
 // are aimed every frame from the wrist to a shoulder-side elbow point. Actions (draw, reload, bolt pull,
 // inspect, melee, throw) are keyframe tracks; bob, sway, kick and landing are springs added on top.
 import * as THREE from '../vendor/three.module.min.js';
-import { gunGeometry, FIRST_NADE } from './guns.js';
+import { gunGeometry } from './guns.js';
+import { W, WEAPONS, WEAPON_IDS, isGun, isNade } from '../weapons.js';
 import { handGeometry, sleeveGeometry, HandMorph } from './hands.js';
-import { Spring, Track, approach, clamp } from './anim.js';
+import { Spring, Track, approach, clamp, stepLength } from './anim.js';
 
 const RAD = Math.PI / 180;
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3(), _m = new THREE.Matrix4();
@@ -41,8 +42,13 @@ export const ANCHORS = [
   { grip: anchor('tube', [0, -0.1, 0], quat(0, 0, 0)), rest: null, pin: anchor('knob', [-1.5, 2.35, 0.1], quat(0, -0.9, 0.9)) },
   { grip: anchor('can', [0, -0.4, 0], quat(0, 0, 0)), rest: null, pin: anchor('knob', [-1.5, 2.6, 0.1], quat(0, -0.9, 0.9)) },
 ];
+const PUMP = anchor('guard', [0, 2.12, -11.6], under(0.5, 0.45));
+ANCHORS[W.NOVA] = { grip: RIFLE_GRIP, rest: PUMP, mag: anchor('knob', [0, 1.1, -5.05], under(0.5, 0.3)), rack: PUMP };
+ANCHORS[W.SCOUT] = { ...ANCHORS[2], mag: anchor('mag', [0, -1.2, -5.0], quat(0.05, -0.75, 0)) };
+ANCHORS[W.GLOCK] = { ...ANCHORS[5] };
+ANCHORS[W.GALIL] = { ...ANCHORS[0], rest: anchor('guard', [0, 2.75, -11.4], under(0.5, 0.45)), mag: anchor('mag', [0, -1.9, -5.0], quat(0.25, -0.75, 0)) };
 /** Relative heft: heavy guns lag further behind the view, swing slower and settle later. */
-const HEFT = [1, 0.9, 1.45, 0.72, 0.55, 0.45, 0.3, 0.32, 0.3, 0.35];
+const HEFT = [1, 0.9, 1.45, 0.72, 0.55, 0.45, 0.3, 0.32, 0.3, 0.35]; HEFT[W.NOVA] = 1.1; HEFT[W.SCOUT] = 1; HEFT[W.GLOCK] = 0.42; HEFT[W.GALIL] = 0.98;
 const AWAY = anchor('mag', [-11, -24, 2], quat(0.6, -0.6, 0));
 
 // Hip pose [x, y, z, pitch, yaw, roll], kick peaks [back, up, muzzle rise, roll] and draw time in seconds.
@@ -58,6 +64,10 @@ export const HOLD = [
   { hip: [5.2, -5.0, -15.6, -0.1, 0.35, -0.1], kick: [0, 0, 0, 0], draw: 0.45 },
   { hip: [5.2, -5.0, -15.6, -0.1, 0.35, -0.1], kick: [0, 0, 0, 0], draw: 0.45 },
 ];
+HOLD[W.NOVA] = { hip: [5.2, -6.9, -11.8, 0.0, 0.08, -0.035], kick: [1.9, 0.22, 0.085, 0.035], draw: 0.8 };
+HOLD[W.SCOUT] = { hip: [5.3, -7.5, -12.2, 0.0, 0.07, -0.03], kick: [1.5, 0.15, 0.055, 0.03], draw: 0.85 };
+HOLD[W.GLOCK] = { hip: [3.9, -5.2, -17.2, 0.02, 0.09, 0], kick: [0.95, 0.2, 0.12, 0.025], draw: 0.5 };
+HOLD[W.GALIL] = { hip: [5.2, -7.0, -11.7, 0.0, 0.082, -0.035], kick: [1.05, 0.065, 0.03, 0.028], draw: 0.75 };
 
 // ---- Action tracks. Time runs 0..1 over the action. gun: [t, x, y, z, pitch, yaw, roll] added to the hip pose.
 // hands: [t, anchor name, dx, dy, dz]. bolt: [t, slide 0..1, lift 0..1]. mag: [t, dx, dy, dz]. tilt: [t, magazine angle].
@@ -103,6 +113,29 @@ const BOLT_PULL = {
   gun: [[0, 0, 0, 0, 0, 0, 0], [0.22, -2.0, 1.0, -1.6, 0.05, 0.06, 0.18], [0.5, -2.2, 1.0, -0.9, 0.08, 0.05, 0.22], [0.75, -2.0, 1.0, -1.7, 0.04, 0.06, 0.18], [1, 0, 0, 0, 0, 0, 0]],
   ...boltCycle(0.04, 0.98),
 };
+// The left hand works the pump without letting go of it.
+const PUMP_PULL = {
+  gun: [[0, 0, 0, 0, 0, 0, 0], [0.24, -0.25, 0.25, 0.1, 0.05, 0.02, -0.06], [0.46, -0.3, 0.1, 0.5, 0.03, 0.03, -0.09], [0.72, -0.1, 0.05, -0.25, 0.01, 0.01, -0.03], [1, 0, 0, 0, 0, 0, 0]],
+  left: [[0, 'rack', 0, 0, 0], [0.16, 'rack', 0, 0, 0], [0.42, 'rack', 0, 0, 1], [0.5, 'rack', 0, 0, 1], [0.74, 'rack', 0, 0, 0], [1, 'rest', 0, 0, 0]],
+  bolt: [[0, 0, 0], [0.16, 0, 0], [0.42, 1, 0], [0.5, 1, 0], [0.74, 0, 0], [1, 0, 0]],
+  hits: [[0.42, 0.5], [0.74, -0.6]],
+};
+/** n shells pushed into the port one by one, at the times Arsenal counts them; an empty gun is pumped at the end. */
+function shellReload(n, [first, each, last], empty) {
+  const sec = first + n * each + last, t = s => s / sec, end = first + n * each, OUT = [-1.5, -9.5, 3], held = ([x, y, z]) => [x, y - 1.35, z], NEAR = [0, -1.2, 1.3], hits = [], left = [[0, 'rest', 0, 0, 0]], mag = [[0, 0, 0, 0]];
+  for (let i = 0; i < n; i++) {
+    const s = first + i * each; // the thumb pushes the shell in and it stays there until the hand is out of sight, then the next one starts from there
+    left.push([t(s + each * 0.1), 'mag', ...OUT], [t(s + each * 0.68), 'mag', ...NEAR], [t(s + each * 0.92), 'mag', 0, 0, 0], [t(s + each), 'mag', 0, 0, 0]);
+    mag.push([t(s + each * 0.09), 0, 0, 0], [t(s + each * 0.1), ...held(OUT)], [t(s + each * 0.68), ...held(NEAR)], [t(s + each * 0.8), ...held([0, 0, 0.7])], [t(s + each * 0.92), 0, 0, 0]); hits.push([t(s + each * 0.92), 0.4]);
+  }
+  mag.push([1, 0, 0, 0]);
+  const tail = empty ? [[0.18, 0], [0.3, 1], [0.34, 1], [0.44, 0]] : [];
+  left.push([t(end + 0.16), 'rest', 0, 0, 0], ...tail.map(([s, back]) => [t(end + s), 'rack', 0, 0, back]), [1, 'rest', 0, 0, 0]); if (empty) hits.push([t(end + 0.3), 0.5], [t(end + 0.44), -0.6]);
+  return {
+    gun: [[0, 0, 0, 0, 0, 0, 0], [t(first * 0.8), -1.0, 1.9, 0.4, 0.2, 0.1, -0.5], [t((first + end) / 2), -1.1, 2.1, 0.5, 0.23, 0.12, -0.54], [t(end), -1.0, 1.8, 0.4, 0.18, 0.1, -0.46], [t(end + 0.2), -0.4, 0.6, 0.2, 0.05, 0.04, -0.12], [1, 0, 0, 0, 0, 0, 0]],
+    left, mag, hits, bolt: empty ? [[0, 0, 0], ...tail.map(([s, back]) => [t(end + s), back, 0]), [1, 0, 0]] : null,
+  };
+}
 // The right hand brings the gun up, the left reaches it a moment later and takes the weight.
 const DRAW = {
   gun: [[0, 1.5, -9, 3, -0.55, -0.35, 0.35], [0.5, -0.1, 0.1, 0.1, 0.07, 0.03, 0.05], [0.68, 0.05, 0.28, -0.1, 0.03, 0.01, -0.03], [1, 0, 0, 0, 0, 0, 0]],
@@ -124,7 +157,9 @@ const PIN_OUT = 0.13, PIN_GONE = 0.32, NEXT_NADE = 0.66; // fractions of the thr
 /** Seconds from throwNade() until the grenade leaves the hand. */
 export const THROW_TIME = 0.8, THROW_RELEASE = THROW_TIME * THROW.release;
 
-const RELOADS = [RIFLE_RELOAD, CARBINE_RELOAD, SNIPER_RELOAD, SMG_RELOAD, PISTOL_RELOAD, PISTOL_RELOAD];
+const RELOADS = [RIFLE_RELOAD, CARBINE_RELOAD, SNIPER_RELOAD, SMG_RELOAD, PISTOL_RELOAD, PISTOL_RELOAD]; RELOADS[W.SCOUT] = SNIPER_RELOAD; RELOADS[W.GLOCK] = PISTOL_RELOAD; RELOADS[W.GALIL] = RIFLE_RELOAD;
+// Worked by hand after each shot: the motion, seconds after the shot when it starts, and how long it takes.
+const CYCLES = []; CYCLES[2] = [BOLT_PULL, 0.2, 1.05]; CYCLES[W.SCOUT] = [BOLT_PULL, 0.2, 0.95]; CYCLES[W.NOVA] = [PUMP_PULL, 0.12, 0.6];
 
 /** Hand track: anchors resolved to where the wrist is and how the hand is turned, with the grip it leaves and the one it takes. */
 class HandTrack {
@@ -193,12 +228,12 @@ export class ViewModel {
     this.setTeam(0);
 
     // Pre-compile every track so nothing is built during play.
-    this.tracks = ANCHORS.map((_, w) => ({
-      draw: compile(w < 6 ? DRAW : DRAW_ONE, w), reload: compile(RELOADS[w], w), cycle: w === 2 ? compile(BOLT_PULL, w) : null,
+    this.tracks = []; for (const w of WEAPON_IDS) { const { shells, mag } = WEAPONS[w], loads = shells ? Array.from({ length: mag }, (_, i) => compile(shellReload(i + 1, shells, i + 1 === mag), w)) : null; this.tracks[w] = {
+      draw: compile(isGun(w) ? DRAW : DRAW_ONE, w), reload: loads ? loads[mag - 1] : compile(RELOADS[w], w), cycle: compile(CYCLES[w]?.[0], w),
       inspect: compile(w === 6 ? KNIFE_INSPECT : INSPECT, w), slashA: w === 6 ? compile(SLASH_A, w) : null, slashB: w === 6 ? compile(SLASH_B, w) : null,
-      stab: w === 6 ? compile(STAB, w) : null, throw: w >= FIRST_NADE ? compile(THROW, w) : null,
+      stab: w === 6 ? compile(STAB, w) : null, throw: isNade(w) ? compile(THROW, w) : null,
       rest: compile({ gun: DRAW.gun, left: [[0, 'rest', 0, 0, 0], [1, 'rest', 0, 0, 0]], right: [[0, 'grip', 0, 0, 0], [1, 'grip', 0, 0, 0]] }, w),
-    }));
+    }; this.tracks[w].loads = loads; }
     this.squeeze = handGeometry('pull', false); this.gripHand = handGeometry('grip', false); this.morphL = new HandMorph(true); this.morphR = new HandMorph(false);
     this.preload(scene, material);
 
@@ -222,7 +257,7 @@ export class ViewModel {
   /** Puts every hand shape in the first drawn frame, behind the eye, so none is uploaded in the middle of a reload. */
   preload(scene, material) {
     const group = new THREE.Group(), seen = new Set(), poses = [this.squeeze, this.morphL, this.morphR]; group.position.z = 60;
-    for (const set of this.tracks) for (const track of Object.values(set)) for (const hands of [track?.left, track?.right]) if (hands) poses.push(...hands.hand);
+    for (const w of WEAPON_IDS) for (const track of Object.values(this.tracks[w]).flat()) for (const hands of [track?.left, track?.right]) if (hands) poses.push(...hands.hand);
     for (const { geometry } of poses) if (!seen.has(geometry)) { seen.add(geometry); const m = new THREE.Mesh(geometry, material); m.frustumCulled = false; m.userData.light = this.light; group.add(m); }
     group.children.at(-1).onAfterRender = () => { group.visible = false; };
     this.root.add(group);
@@ -261,7 +296,7 @@ export class ViewModel {
   fire() {
     const w = this.weapon;
     if (w === 6) return this.melee(false);
-    if (w >= FIRST_NADE) return this.throwNade();
+    if (isNade(w)) return this.throwNade();
     const k = HOLD[w].kick;
     this.kickZ.kick(k[0]); this.push.kick(k[0] * 0.28); this.kickY.kick(k[1]); this.kickP.kick(k[2]);
     this.flip = !this.flip;
@@ -269,29 +304,30 @@ export class ViewModel {
     this.shots++; this.kickX.kick(k[2] * 0.55 * Math.sin(this.shots * 2.4 + 0.7)); // no two shots push quite the same way
     this.sinceShot = 0;
     if (this.action) this.start(null, 1);
-    if (this.set.cycle) this.queueCycle = 0.2; // let the recoil land before working the bolt
+    if (this.set.cycle) this.queueCycle = CYCLES[w][1]; // let the recoil land before working the bolt
   }
 
   /** Hit in the leg: the gun drops with the body and is brought back up. */
   stumble(k) { this.land.kick(-0.9 * k); this.roll.kick(0.05 * k * (Math.random() < 0.5 ? -1 : 1)); }
-  reload(seconds) { if (this.set.reload) { this.queueCycle = 0; this.start(this.set.reload, seconds); } }
-  cancelReload() { if (this.action && this.action === this.set.reload) this.start(null, 1); }
+  /** shells: how many go in, for a gun that is loaded one by one. */
+  reload(seconds, shells = 0) { const a = this.set.loads?.[clamp(shells, 1, this.set.loads.length) - 1] ?? this.set.reload; if (a) { this.queueCycle = 0; this.loading = a; this.start(a, seconds); } }
+  cancelReload() { if (this.action && this.action === this.loading) this.start(null, 1); }
   inspect() { if (!this.action) this.start(this.set.inspect, 3.2); }
   melee(heavy) {
     if (this.weapon !== 6) return;
     this.flip = !this.flip;
     this.start(heavy ? this.set.stab : this.flip ? this.set.slashA : this.set.slashB, heavy ? 0.85 : 0.5);
   }
-  throwNade() { if (this.weapon >= FIRST_NADE) this.start(this.set.throw, THROW_TIME); }
+  throwNade() { if (isNade(this.weapon)) this.start(this.set.throw, THROW_TIME); }
 
   /** s.ammo (optional): rounds in the magazine; 0 locks the actions that hold open.
    *  s.lookDX, s.lookDY: this frame's look in radians, right and down positive. s.recoilP, s.recoilY: view punch in degrees. */
   update(dt, s) {
     if (dt <= 0) return;
-    this.scopeHidden = !!s.scoped && this.weapon === 2;
+    this.scopeHidden = !!s.scoped && !!WEAPONS[this.weapon].zoom;
     this.root.visible = this.visible && !this.scopeHidden;
     this.clock += dt; this.sinceShot += dt;
-    if (this.queueCycle > 0 && (this.queueCycle -= dt) <= 0 && !this.action) this.start(this.set.cycle, 1.05);
+    if (this.queueCycle > 0 && (this.queueCycle -= dt) <= 0 && !this.action) this.start(this.set.cycle, CYCLES[this.weapon][2]);
     this.advance(dt);
     this.place(dt, s);
     this.locked = this.parts.hold && s.ammo === 0 && !(this.action?.shut && this.time / this.length > this.action.shut) ? 1 : 0;
@@ -331,7 +367,8 @@ export class ViewModel {
     const speed = s.speed || 0, ground = !!s.ground, vy = s.vy || 0;
     // Figure-eight walk bob, driven by distance so it stays in step with the feet.
     this.stride += ((ground ? clamp(speed / 250, 0, 1.1) : 0) - this.stride) * approach(9, dt);
-    this.phase += dt * speed * (Math.PI * 2 / 118);
+    this.phase += dt * speed * Math.PI / stepLength(speed);
+    if (s.step >= 0) { let e = s.step - (this.phase / Math.PI + 0.5) % 1; e -= Math.round(e); this.phase += e * Math.PI * approach(5, dt); } // lowest as the foot comes down
     const bob = this.stride * (s.scoped ? 0.2 : 1), ph = this.phase;
     const bobX = Math.sin(ph) * 0.42 * bob, bobY = (Math.cos(ph * 2) * 0.2 - 0.12) * bob, bobZ = Math.sin(ph * 2) * 0.12 * bob;
     // Sway: the gun lags the view. Look deltas are smoothed into a rate first so uneven mouse events don't jitter.
@@ -380,7 +417,7 @@ export class ViewModel {
       mag.position.y += LIP_Y - LIP_Y * c + LIP_Z * n; mag.position.z += LIP_Z - LIP_Y * n - LIP_Z * c;
       hand.y = m[1] + LIP_Y + y * c - z * n; hand.z = m[2] + LIP_Z + y * n + z * c; this.left.rot.premultiply(_q.setFromAxisAngle(X_AXIS, tilt));
     }
-    if (weapon >= FIRST_NADE) { // the pin leaves with the left hand
+    if (isNade(weapon)) { // the pin leaves with the left hand
       const throwing = this.action === this.set.throw, t = this.time / this.length;
       bolt.visible = !throwing || t < PIN_GONE || t > NEXT_NADE;
       bolt.position.set(0, 0, 0);

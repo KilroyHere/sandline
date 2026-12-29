@@ -16,15 +16,16 @@ afternoon: warm sandstone and cream plaster, terracotta, teal painted metal, cle
 readable silhouettes. Original designs, no real brand logos, no Valve assets or names in the UI.
 
 Existing (read them, do not change without telling the lead): `physics.js` (World.trace / clear / solidAt, step, newBody,
-TICK 1/128), `map.js` (buildMap, buildGeometry, MAT, MATS, SUN, BOUNDS, lamps, palms), `baked.js` (LIGHT: base64 of 3 bytes
+TICK 1/128), `map.js` (the kit all maps are built with: builders, buildGeometry, MAT, MATS, SUN), `maps/` (one module per level, see
+"How to add a map"). `maps/<id>.baked.js` has LIGHT: base64 of 3 bytes
 per vertex, linear = (b/255)^2*1.6 of ambient irradiance+bounce; LIGHTMAP: brightness of the same light every 5 to 8 inches,
-packed, only valid for the chart layout LAYOUT that buildGeometry returns; NAV: [x,y,z,...neighbours]). Any change to map.js brushes,
-decoration included, needs `npm run bake` (about 20 s); without it the game still runs with plainer light. test/world.test.mjs pins down
-what the rules read from the map: decoration may change freely, solid brushes and NAV only on purpose.
+packed, only valid for the chart layout LAYOUT that buildGeometry returns; NAV: [x,y,z,...neighbours]. Any change to a map's brushes,
+decoration included, needs `npm run bake <id>` (about 25 s); without it the game still runs with plainer light. test/world.test.mjs pins down
+what the rules read from the town: decoration may change freely, solid brushes and NAV only on purpose.
 Lead owns: `weapons.js`, `combat.js`, `game.js`, `main.js`.
 
 ## Shared ids
-Weapon index `W`: 0 AK-47, 1 M4, 2 AWP, 3 MP9, 4 Deagle, 5 USP, 6 Knife, 7 HE grenade.
+Weapon index `W`: 0 AK-47, 1 M4, 2 AWP, 3 MP9, 4 Deagle, 5 USP, 6 Knife, 7 HE grenade, 8 flashbang, 9 smoke, 14 Nova, 15 Scout, 16 Glock, 17 Galil. 10 to 13 are shop items (vest, helmet, kit, health), so tables by weapon have holes: loop over `WEAPON_IDS` / `GUN_IDS` and ask `isPrimary`, `isPistol`, `isGun`, `isNade`, `slotOf` from weapons.js. A new gun needs a row in weapons.js and in every table that names `W.NOVA`.
 Teams: 0 none (free for all), 1 blue, 2 orange. Flags bitfield: 1 ground, 2 duck, 4 walk, 8 reloading, 16 alive, 32 scoped, 64 spawn-protected.
 
 ## render.js + textures.js + effects.js  (agent: render)
@@ -104,7 +105,7 @@ ui.hud({hp, armor, ammo, reserve, weapon, slots:[ids], nades, time, scoreA, scor
 ui.hitmarker(head, kill)  ui.damageFrom(angleRad /*0 = front, + = right*/, amount)  ui.kill({killer, victim, weapon, head, mine, teamK, teamV})
 ui.scoreboard(visible, rows[{name,kills,deaths,team,me,bot,ping}], info)  ui.death({by, weapon, hpLeft, respawnIn})  ui.banner(title, sub, ms)
 ui.chatLine(name, text, team)  ui.openChat()  ui.loadout(open)  ui.isTyping()  ui.crosshairPreview handled internally
-ui.radar(canvasDraw)      // ui owns a 2D canvas; ui.drawRadar(px,pz,yaw, dots[{x,z,team,enemy}]) at <=20 Hz over a map image pre-rendered from buildMap()
+ui.radar(canvasDraw)      // ui owns a 2D canvas; ui.drawRadar(px,pz,yaw, dots[{x,z,team,enemy}]) at <=20 Hz over a map image pre-rendered from the map given to ui.setMap(map)
 ui.canvas                 // the <canvas id="view"> element
 ```
 
@@ -150,3 +151,29 @@ Match mode 3, bomb defusal (gameMode 'bomb'): `rounds.js` holds the rules alone 
 - bots.js: `me.world.smokes` respected for vision; `me.blind` 0..1 seconds-scaled; brain may output `cmd.weapon` 7/8/9 with `cmd.fire` to throw, `me.nades` = {7:n,8:n,9:n}.
 - models: grenades 8 and 9 need gunGeometry variants (body recolour/reshape is fine).
 - game.js: `game.eyes` is whoever the picture is drawn from: `me` while alive, otherwise `game.spec`. Looks and sound that belong to the first person (gun, recoil, scope, hit marks, radar, own footsteps) test `e === this.eyes`; rules never do. `start({ watch: true })` makes `me` a bare camera that is not in `game.list`.
+
+# Maps
+`loadMap(id)` in `maps/index.js` imports a map's two files the first time somebody plays there and returns `map` = the module's default export plus `id, key, name, line, baked`.
+`world.load(map.build(), map)` swaps the level in place and everything else reads `world.map`: spawns, sites, bot plans, indoor zones (reverb), loose things, menu shots. `openMap` in main.js does a whole
+switch behind the loading screen: rigid bodies freed, `R.setMap()` frees the old buffers, builds the new ones. Textures and shaders are shared and stay. Geometry count and memory are the same after any number of switches.
+One match, one map: the host's state carries `w` (the id; missing means 'town'). A newcomer compares, loads that map and only then spawns; a client that finds its host on another map follows, at most every 10 s.
+States from a peer on another map are ignored; an id that is not on the list is never loaded, and a match on one is refused with a message. Public matches: one per map and mode (`publicCode`), so Play finds people who picked the same.
+
+## How to add a map
+1. Copy `maps/harbour.js` to `maps/<id>.js`, add a line to MAPS in `maps/index.js` (id: lower case letters; key: a letter nobody else has; line: under 60 characters, one line in the menu) and lay it out.
+2. `npm run bake <id>`. It prints the walkable grid: `#` wall, `.` ground, `+` higher ground, `?` ground that is cut off from the rest: roofs and crates, or a mistake. Again after every change, decoration too.
+3. `node --test test/maps.test.mjs`. It takes every map on the list: fresh bake, connected graph, plan places on the ground, spawns, blind runners, bot matches, budget. Its messages name the spot.
+4. Look at it: `?debug` in the address gives `__sandline`; in the menu, `__sandline.game.world.map.shots = [[x, y, z, x, y, z, lookX, lookY, lookZ]]` holds the camera anywhere. Then watch the bots play it.
+
+What the module exports, units are inches, +x east, +z south, y up, floor at 0:
+- `bounds {x, z}`: half sizes, multiples of 64, at most 1920 (positions in messages end at 2000). Nobody can leave: close every edge with houses, or with `fence()` where the view stays open: it stops people, not bullets, grenades or eyes.
+- `build()` returns the brushes, made with `builders()`: `box house crate barrel round ramp stairs awning gate floor block`, `deco` (drawn, not solid), `unseen` (solid, not drawn). The order of the calls decides the bake, so no Math.random.
+- `spawns [west, east]`: rectangles for the attackers and the defenders, `y` if raised. At least 16 free grid places each, no line of sight between them.
+- `sites [A, B]`: `{name, x0, z0, x1, z1, y}`, on the defenders' half: they should have about half the attackers' way (town: 1100 against 2700).
+- `poi [x, y, z, weight, 1 = long view]`: where bots like to be in the modes without a bomb. `plan`: their places in bomb defusal, described at the top of `squad.js`. Coordinates near a grid point; [x, z, look x, look z, y].
+- `lamps`, `palms`, `bunting`, `places` (loose things, kinds as in `sim.js`, `from`: height to drop from), `indoor` rectangles, `shots` for the menu, `open`: a clear spot 600 wide where shaders are warmed up.
+- `skyline(kit)`: what stands beyond the walls. `ring({free})` fills the horizon with houses except where free(x, z) says so. `water {y, x0, z0, x1, z1}`: open sea from z0 southwards, or leave it out.
+- `tiers [0, 72, 144]`: only for a map on several levels, their heights, lowest first. The bake then looks for ground on each of them and the radar shades them; `y` in spawns, sites, poi and plan is such a height.
+- `trees ['olive' | 'cypress', x, y, z, size]`: crowns only, see `trees.js`; put a `round()` trunk of radius 8 under an olive, 12 inside a cypress. `gable()` in `builders()` is a tiled roof, for show.
+Limits of the grid the bots walk on (64 units): one floor per column, so nothing walkable under something walkable; floors up to 100 high, or up to the last tier; doors and gaps at least 96 wide; steps 16 high. Leave no pit deeper than a jump (about 56, crouched 64) without a way out.
+What makes it fair: three lanes and a connector between each pair, sightlines broken before 2500, cover at every plant place, two ways into a site. The bots' result in the test is a rough guide, 40 to 60 % for the attackers is good.

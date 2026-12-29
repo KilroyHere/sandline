@@ -281,8 +281,8 @@ export function createEffects({ scene, camera, world, sampleLight, U, material, 
 
   const fx = {
     tracer(x0, y0, z0, x1, y1, z1) {
-      const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0, l = Math.hypot(dx, dy, dz); if (l < 40) return; const v = 11000 / l;
-      emit(K.tracer, x0, y0, z0, dx * v, dy * v, dz * v, l / 11000 + .012, 2.6, 1.55, .6, .55, Math.min(340, l * .5), .30);
+      const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0, l = Math.hypot(dx, dy, dz); if (l < 40) return; const s = Math.max(11000, l / .045), v = s / l; // the streak must not still be under way when the hit is seen
+      emit(K.tracer, x0, y0, z0, dx * v, dy * v, dz * v, l / s + .012, 2.6, 1.55, .6, .55, Math.min(340, l * .5), .30);
     },
     // exit: the round left the far side here, it throws more and tears a larger hole
     impact(x, y, z, nx, ny, nz, m, exit = false) {
@@ -311,12 +311,14 @@ export function createEffects({ scene, camera, world, sampleLight, U, material, 
       for (let i = 0; i < 2; i++) emit(K.spark, x, y, z, dx * v * .12 + spread(70), dy * v * .12 + spread(70) + 30, dz * v * .12 + spread(70), .07 + rnd() * .08, 2.4, 1.4, .55, .7, .012, .10, -GRAVITY);
     },
     // head: a finer mist that leaves the far side with the round, and dust off the helmet where it went in
-    blood(x, y, z, dx, dy, dz, head = false) {
-      const l = Math.hypot(dx, dy, dz) || 1; dx /= l; dy /= l; dz /= l; shade(x, y, z); const k = lit[0] * .6 + .1;
-      for (let i = 0; i < 2; i++) emit(K.puff, x, y, z, dx * (30 + i * 45) + spread(9), dy * 40 + spread(9), dz * (30 + i * 45) + spread(9), .2 + rnd() * .14, .20 * k, .018 * k, .013 * k, .42, 1, 4.5 + i * 1.6, -120);
+    // power: what the round carries. Far away the cloud is drawn larger, or a hit across the map would be smaller than a pixel or two
+    blood(x, y, z, dx, dy, dz, head = false, power = 1) {
+      const l = Math.hypot(dx, dy, dz) || 1; dx /= l; dy /= l; dz /= l; shade(x, y, z); const k = lit[0] * .6 + .1, e = camera.position, size = (.75 + .25 * Math.min(power, 2.4)) * Math.min(2, Math.max(1, Math.hypot(x - e.x, y - e.y, z - e.z) * Math.tan(camera.fov * Math.PI / 360) / 700));
+      for (let i = 0; i < 2; i++) emit(K.puff, x, y, z, dx * (30 + i * 45) + spread(9), dy * 40 + spread(9), dz * (30 + i * 45) + spread(9), .2 + rnd() * .14, .20 * k, .018 * k, .013 * k, .42, 2, (4.5 + i * 1.6) * size, -120);
+      emit(K.puff, x - dx * 3, y - dy * 3, z - dz * 3, -dx * 26 + spread(7), 6 + spread(5), -dz * 26 + spread(7), .17 + rnd() * .05, .24 * k, .022 * k, .016 * k, .62, 2.6 * size, 5 * size, -60); // where it went in: the side the shooter sees, there in the first frame
       for (let i = 0; i < 4; i++) emit(K.drop, x, y, z, dx * 110 + spread(48), dy * 80 + spread(40) + 25, dz * 110 + spread(48), .25 + rnd() * .2, .15 * k, .010 * k, .008 * k, .85, .016, .18, -GRAVITY);
       if (!head) return; const X = x + dx * 7, Y = y + dy * 7, Z = z + dz * 7, g = lit[0] * .34 + .05;
-      for (let i = 0; i < 3; i++) emit(K.puff, X, Y, Z, dx * (90 + i * 75) + spread(16), dy * 90 + spread(14) + 8, dz * (90 + i * 75) + spread(16), .26 + rnd() * .16, .17 * k, .016 * k, .012 * k, .40, 1.4, 6.5 + i * 2, -90);
+      for (let i = 0; i < 3; i++) emit(K.puff, X, Y, Z, dx * (90 + i * 75) + spread(16), dy * 90 + spread(14) + 8, dz * (90 + i * 75) + spread(16), .26 + rnd() * .16, .17 * k, .016 * k, .012 * k, .40, 1.4, (6.5 + i * 2) * size, -90);
       for (let i = 0; i < 5; i++) emit(K.drop, X, Y, Z, dx * 210 * (.5 + rnd()) + spread(60), dy * 150 + spread(50) + 45, dz * 210 * (.5 + rnd()) + spread(60), .3 + rnd() * .25, .15 * k, .010 * k, .008 * k, .85, .016, .18, -GRAVITY);
       emit(K.puff, x, y, z, -dx * 34 + spread(8), 12, -dz * 34 + spread(8), .3, g, g * .95, g * .85, .3, .8, 4.5, -10);
     },

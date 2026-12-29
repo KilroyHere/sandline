@@ -1,10 +1,17 @@
-// Precomputes sky light, one bounce of sunlight, lamps and the bot navigation graph. Run after editing map.js.
+// Precomputes sky light, one bounce of sunlight, lamps and the bot navigation graph of a map, into maps/<id>.baked.js.
+// npm run bake <id> after editing maps/<id>.js. Without an id, or after editing map.js: all of them.
 import { writeFileSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
 import { Worker, isMainThread, workerData } from 'node:worker_threads';
 import { World, MOVE } from '../public/js/physics.js';
-import { buildMap, buildGeometry, ATLAS, MATS, SUN, BOUNDS, lamps } from '../public/js/map.js';
-const B = buildMap(), w = new World(B), g = buildGeometry(B, w), N = g.pos.length / 3, t0 = Date.now();
+import { buildGeometry, ATLAS, skin, SUN } from '../public/js/map.js';
+import { MAPS, isMap } from '../public/js/maps/index.js';
+import { fileURLToPath } from 'node:url'; import { spawnSync } from 'node:child_process';
+const id = isMainThread ? process.argv[2] : workerData.id;
+if (!id) { for (const m of MAPS) if (spawnSync(process.execPath, [fileURLToPath(import.meta.url), m.id], { stdio: 'inherit' }).status) process.exit(1); process.exit(0); }
+if (!isMap(id)) { console.error(`No map called ${id}. There are: ${MAPS.map(m => m.id).join(', ')}`); process.exit(1); }
+const { default: level } = await import(`../public/js/maps/${id}.js`), { bounds: BOUNDS, lamps, tiers } = level; // not loadMap(): the baked half may not exist yet
+const B = level.build(), w = new World(B), g = buildGeometry(B, w, BOUNDS), N = g.pos.length / 3, t0 = Date.now();
 // winding check: triangle normals must agree with vertex normals
 let bad = 0; for (let i = 0; i < g.idx.length; i += 3) { const [a, b, c] = [0, 1, 2].map(k => g.idx[i + k] * 3), P = g.pos, u = [0, 1, 2].map(k => P[b + k] - P[a + k]), v = [0, 1, 2].map(k => P[c + k] - P[a + k]); const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; if (n[0] * g.nor[a] + n[1] * g.nor[a + 1] + n[2] * g.nor[a + 2] < -1e-3) bad++; }
 const RAYS = 96, SKY = [.42, .58, .86], SC = [3.0, 2.45, 1.75], out = new Float32Array(N * 3), dead = new Uint8Array(N), sum = new Float64Array(3);
@@ -19,7 +26,7 @@ function gather(W, x, y, z, n, crevice = 0) {
     const dx = b[0] * p1 + c[0] * p2 + n[0] * q, dy = b[1] * p1 + c[1] * p2 + n[1] * q, dz = b[2] * p1 + c[2] * p2 + n[2] * q, h = W.trace(x, y, z, x + dx * 2400, y + dy * 2400, z + dz * 2400);
     if (h.f === 1) { const e = dy < 0 ? .25 : .8 + .4 * (1 - dy); R += SKY[0] * e; G += SKY[1] * e; L += SKY[2] * e; continue; }
     if (h.startSolid) continue;
-    const m = MATS[h.brush.side].c, hx = x + dx * 2400 * h.f + h.nx, hy = y + dy * 2400 * h.f + h.ny, hz = z + dz * 2400 * h.f + h.nz;
+    const m = skin(h.brush).c, hx = x + dx * 2400 * h.f + h.nx, hy = y + dy * 2400 * h.f + h.ny, hz = z + dz * 2400 * h.f + h.nz;
     const nd = Math.max(0, h.nx * SUN[0] + h.ny * SUN[1] + h.nz * SUN[2]), S = nd > 0 && W.trace(hx, hy, hz, hx + SUN[0] * 3000, hy + SUN[1] * 3000, hz + SUN[2] * 3000).f === 1 ? nd : 0;
     const k = 1 - crevice * Math.max(0, 1 - h.f * 2400 / 40); R += m[0] * (SC[0] * S + .16 * k); G += m[1] * (SC[1] * S + .17 * k); L += m[2] * (SC[2] * S + .2 * k);
   }
@@ -41,8 +48,8 @@ const u8 = Buffer.alloc(N * 3); for (let i = 0; i < N * 3; i++) u8[i] = Math.min
 
 // The light map: brightness only, a texel every 5 to 8 inches, so shade gathers where things meet. The vertices above supply the colour.
 // Decoration casts shade here as well. Texels hidden inside something take the light of their neighbours.
-const full = new World(B.map(b => ({ ...b, solid: true }))), H = g.height, THREADS = 6, shared = isMainThread ? new SharedArrayBuffer(ATLAS * H) : workerData.shared, map8 = new Uint8Array(shared); map8[0] = map8[1] = map8[ATLAS] = map8[ATLAS + 1] = 254;
-if (isMainThread) await Promise.all(Array.from({ length: THREADS }, (_, k) => new Promise((ok, no) => new Worker(new URL(import.meta.url), { workerData: { k, shared } }).on('error', no).on('exit', ok))));
+const full = new World(B.filter(b => !b.fence).map(b => ({ ...b, solid: true }))), H = g.height, THREADS = 6, shared = isMainThread ? new SharedArrayBuffer(ATLAS * H) : workerData.shared, map8 = new Uint8Array(shared); map8[0] = map8[1] = map8[ATLAS] = map8[ATLAS + 1] = 254;
+if (isMainThread) await Promise.all(Array.from({ length: THREADS }, (_, k) => new Promise((ok, no) => new Worker(new URL(import.meta.url), { workerData: { k, shared, id } }).on('error', no).on('exit', ok))));
 else for (let e = workerData.k; e < g.charts.length; e += THREADS) {
   const c = g.charts[e], lu = Math.hypot(...c.u), lv = Math.hypot(...c.v), v = new Float32Array(c.w * c.h).fill(-1); let left = 0;
   const place = (k, n, i0, i1, m, l) => Math.max(.6 / l, Math.min(1 - .6 / l, (i0 + (i1 - i0) * k / (n - 1)) / m));
@@ -61,10 +68,11 @@ if (!isMainThread) process.exit(0);
 const res = Buffer.alloc(map8.length); for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < ATLAS; x++, i++) { const l = x ? map8[i - 1] : 0, u = y ? map8[i - ATLAS] : 0, d = x && y ? map8[i - ATLAS - 1] : 0; res[i] = (map8[i] - Math.max(Math.min(l, u), Math.min(Math.max(l, u), l + u - d))) >> 1; }
 const packed = deflateRawSync(res, { level: 9 });
 
-// navigation: nodes every 64 units on each walkable surface under 140, linked where a player can walk
+// navigation: nodes every 64 units on each walkable surface under 140, linked where a player can walk. A map on several levels lists
+// their heights as `tiers`, lowest first: each column then takes its lowest floor with room to stand, and nothing above the last tier.
 const nodes = [], G = 64, at = new Map(), h = MOVE.stand / 2, drop = (x, z, y) => { const r = w.trace(x, y + h, z, x, h - 4, z, 16, h, 16); return r.startSolid || r.f === 1 || r.ny < .7 ? null : y + h + (h - 4 - y - h) * r.f - h; };
 for (let x = -BOUNDS.x + 32; x < BOUNDS.x; x += G) for (let z = -BOUNDS.z + 32; z < BOUNDS.z; z += G) {
-  const y = drop(x, z, 120) ?? drop(x, z, 70) ?? drop(x, z, 20); if (y === null || y > 100) continue; at.set(x + ',' + z, nodes.length); nodes.push([x, Math.round(y), z]);
+  const y = tiers ? tiers.reduce((y, t) => y ?? drop(x, z, t + 20), null) : drop(x, z, 120) ?? drop(x, z, 70) ?? drop(x, z, 20); if (y === null || y > (tiers ? tiers.at(-1) + 1 : 100)) continue; at.set(x + ',' + z, nodes.length); nodes.push([x, Math.round(y), z]);
 }
 const walk = (a, b) => { let y = a[1] + .1; const S = 8; for (let i = 0; i < S; i++) { const f = i / S, e = (i + 1) / S, x = a[0] + (b[0] - a[0]) * f, z = a[2] + (b[2] - a[2]) * f, X = a[0] + (b[0] - a[0]) * e, Z = a[2] + (b[2] - a[2]) * e; let r = w.trace(x, y + h + 17.5, z, X, y + h + 17.5, Z, 16, h, 16); if (r.startSolid || r.f < 1) return false; r = w.trace(X, y + h + 17.5, Z, X, y + h - 40, Z, 16, h, 16); if (r.f === 1 || r.ny < .7) return false; y = y + 17.5 - 57.5 * r.f; } return Math.abs(y - b[1]) < 12; };
 const links = nodes.map(n => { const l = []; for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) { const j = at.get((n[0] + dx * G) + ',' + (n[2] + dz * G)); if (j !== undefined && walk(n, nodes[j])) l.push(j); } return l; });
@@ -73,7 +81,7 @@ const comp = new Int32Array(nodes.length).fill(-1); let best = -1, size = 0;
 for (let i = 0; i < nodes.length; i++) if (comp[i] < 0) { const q = [i]; comp[i] = i; for (const a of q) for (const b of links[a]) if (comp[b] < 0) { comp[b] = i; q.push(b); } if (q.length > size) { size = q.length; best = i; } }
 const map = new Map(); nodes.forEach((_, i) => { if (comp[i] === best) map.set(i, map.size); });
 const nav = [...map.keys()].map(i => [...nodes[i], ...links[i].filter(j => map.has(j)).map(j => map.get(j))]);
-writeFileSync(new URL('../public/js/baked.js', import.meta.url), `// Generated by tools/bake.mjs - do not edit.\nexport const LIGHT = "${u8.toString('base64')}";\n// light map: ${ATLAS} x ${H} bytes, predicted from the neighbours, deflated\nexport const LAYOUT = ${g.layout}, LIGHTMAP = "${packed.toString('base64')}";\n// each entry: x, y, z, then the indices of linked nodes\nexport const NAV = ${JSON.stringify(nav)};\n`);
-console.log({ brushes: B.length, verts: N, tris: g.idx.length / 3, bad, map: ATLAS + 'x' + H, packed: packed.length, nodes: nodes.length, nav: nav.length, ms: Date.now() - t0 });
+writeFileSync(new URL(`../public/js/maps/${id}.baked.js`, import.meta.url), `// Generated by tools/bake.mjs - do not edit.\nexport const LIGHT = "${u8.toString('base64')}";\n// light map: ${ATLAS} x ${H} bytes, predicted from the neighbours, deflated\nexport const LAYOUT = ${g.layout}, LIGHTMAP = "${packed.toString('base64')}";\n// each entry: x, y, z, then the indices of linked nodes\nexport const NAV = ${JSON.stringify(nav)};\n`);
+console.log({ map: id, brushes: B.length, verts: N, tris: g.idx.length / 3, bad, light: ATLAS + 'x' + H, packed: packed.length, nodes: nodes.length, nav: nav.length, ms: Date.now() - t0 });
 // ascii overview
-for (let z = -BOUNDS.z + 32; z < BOUNDS.z; z += G) { let s = ''; for (let x = -BOUNDS.x + 32; x < BOUNDS.x; x += G) { const i = at.get(x + ',' + z); s += i === undefined ? '#' : map.has(i) ? (nodes[i][1] > 8 ? '+' : '.') : '?'; } console.log(s); }
+for (let z = -BOUNDS.z + 32; z < BOUNDS.z; z += G) { let s = ''; for (let x = -BOUNDS.x + 32; x < BOUNDS.x; x += G) { const i = at.get(x + ',' + z); s += i === undefined ? '#' : map.has(i) ? tiers ? '.,-=+*'[Math.round(nodes[i][1] / tiers.at(-1) * 4)] : (nodes[i][1] > 8 ? '+' : '.') : '?'; } console.log(s); }

@@ -2,17 +2,16 @@
 // Purely cosmetic and local to each client; nothing in the game rules reads from it. See ARCHITECTURE.md, phase 2.
 import * as THREE from './vendor/three.module.min.js';
 import { World as Level } from './physics.js';
-import { lamps } from './map.js';
 import { gunGeometry, gunMerged } from './models/guns.js';
 import { MATERIAL as SURFACE } from './models/detail.js';
+import { W, WEAPONS, WEAPON_IDS, GUN_IDS, isGun } from './weapons.js';
 import { M, IN, H, GROUP, friction, surface, clamp, qmul, qrot, qaxis, qeuler, rng } from './sim/common.js';
 import { TYPES, SHELLS, shellOf, buildShards, lampGeometry, gunBoxes } from './sim/shapes.js';
 import { Ragdoll } from './sim/ragdoll.js';
 import { Shadows } from './sim/shadows.js';
-import { PLACES } from './sim/placement.js';
 
 const G = 9.81, MAX_DOLLS = 8, GUNS = 14, MAGS = 10, SETS = 3, MAX_STEPS = 3;
-const SHELL_CAP = [30, 6, 26], GUN_MASS = [3.6, 3.1, 6.2, 2.2, 1.9, .9, .35, .4], SHELL_MASS = [.012, .03, .008];
+const SHELL_CAP = [30, 6, 26, 10], GUN_MASS = [3.6, 3.1, 6.2, 2.2, 1.9, .9, .35, .4], SHELL_MASS = [.012, .03, .008, .02]; GUN_MASS[W.NOVA] = 3.4; GUN_MASS[W.SCOUT] = 3.8; GUN_MASS[W.GLOCK] = .8; GUN_MASS[W.GALIL] = 3.7;
 const AMBIENT = { r: .45, g: .47, b: .5 };               // light the meshes are drawn with; instances scale it to where they lie
 const ZERO = { x: 0, y: 0, z: 0 };
 const sane = (...v) => v.every(n => Math.abs(n) < 1e5);    // one NaN or absurd number stops the engine for good, some steps later
@@ -58,7 +57,7 @@ class Layer {
 
 class Sim {
   constructor(RAPIER, options) {
-    const { R, brushes, onSound } = this.options = options;
+    const { R, brushes, map, onSound } = this.options = options; // map: its lamps, places and open are read here, see maps/
     this.RAPIER = RAPIER; this.THREE = THREE; this.R = R; this.brushes = brushes; this.onSound = onSound || (() => {}); this.material = R.actorInstancedMaterial || R.actorMaterial;
     this.world = new RAPIER.World({ x: 0, y: -G, z: 0 }); this.world.timestep = H; this.world.numSolverIterations = 4; this.world.numInternalPgsIterations = 2; this.world.integrationParameters.contact_natural_frequency = 60; this.level = new Level(brushes);
     this.recs = new Map(); this.owners = new Map(); this.active = []; this.last = []; this.handles = []; this.dying = []; this.props = []; this.dolls = []; this.lamps = []; this.layers = []; this.pools = {};
@@ -74,8 +73,8 @@ class Sim {
     for (const k in shards) this.shardPools[k] = shards[k].map(s => this.pool(this.layer(s.geo, s.turns * SETS, k === 'bottle' ? SURFACE.glass : 0), s.turns * SETS, 'shard', s, () => [this.RAPIER.ColliderDesc.convexHull(s.hull)], s.mass, { friction: .5, bounce: k === 'bottle' ? .25 : .12, drag: .8 }));
     this.pools.shell = SHELLS.map((s, i) => this.pool(this.layer(s.geo(), SHELL_CAP[i], SURFACE.metal), SHELL_CAP[i], 'shell', s, () => [this.RAPIER.ColliderDesc.cylinder(s.half * M, s.radius * M)], SHELL_MASS[i], { friction: .35, bounce: .42, drag: 2.2, ccd: true })); await rest();
     this.pools.gun = []; this.pools.mag = [];
-    for (let w = 0; w < 8; w++) {
-      const geo = gunMerged(w), boxes = gunBoxes(geo), mag = w < 6 && centred(gunGeometry(w).mag), R = this.RAPIER, cap = w === 7 ? 1 : w === 6 ? 2 : 6;
+    for (const w of WEAPON_IDS) { if (w > 7 && !isGun(w)) continue;
+      const geo = gunMerged(w), boxes = gunBoxes(geo), mag = isGun(w) && !WEAPONS[w].shells && centred(gunGeometry(w).mag), R = this.RAPIER, cap = w === 7 ? 1 : w === 6 ? 2 : 6;
       const parts = b => () => b.map(([x, y, z, a, c, d]) => R.ColliderDesc.roundCuboid(Math.max(.001, (a - .1) * M), Math.max(.001, (c - .1) * M), Math.max(.001, (d - .1) * M), .1 * M).setTranslation(x * M, y * M, z * M));
       this.pools.gun[w] = this.pool(this.layer(geo, cap), cap, 'gun', { foot: [1.6, 2, (geo.boundingBox.max.z - geo.boundingBox.min.z) / 2 - 1], axis: 2 }, parts(boxes), GUN_MASS[w], { friction: .55, bounce: .1, drag: .9, ccd: true, group: GROUP.gun });
       this.pools.mag[w] = mag ? this.pool(this.layer(mag, 4), 4, 'mag', {}, parts(gunBoxes(mag, 1)), .22, { friction: .5, bounce: .15, drag: .9, ccd: true }) : null; await rest();
@@ -88,7 +87,7 @@ class Sim {
     const { RAPIER: R, world } = this;
     for (const b of this.brushes) {
       if (b.solid === false) continue; const [x0, y0, z0] = b.min, [x1, y1, z1] = b.max, round = b.pts.length !== 4 || Math.abs((x1 - x0) * (z1 - z0) - area(b.pts)) > 1; let d;
-      if (b.ramp) { const lo = b.ramp > 0 ? x0 : x1, hi = b.ramp > 0 ? x1 : x0, p = []; for (const z of [z0, z1]) p.push(lo * M, y0 * M, z * M, hi * M, y0 * M, z * M, hi * M, y1 * M, z * M); d = R.ColliderDesc.convexHull(new Float32Array(p)); }
+      if (b.ramp) { const lo = b.ramp > 0 ? x0 : x1, hi = b.ramp > 0 ? x1 : x0, p = [], foot = b.ramp > 0 ? z0 : z1, top = b.ramp > 0 ? z1 : z0; if (b.axis === 'z') for (const x of [x0, x1]) p.push(x * M, y0 * M, foot * M, x * M, y0 * M, top * M, x * M, y1 * M, top * M); else for (const z of [z0, z1]) p.push(lo * M, y0 * M, z * M, hi * M, y0 * M, z * M, hi * M, y1 * M, z * M); d = R.ColliderDesc.convexHull(new Float32Array(p)); }
       else if (round) { const p = []; for (const [x, z] of b.pts) p.push(x * M, b.y0 * M, z * M, x * M, b.y1 * M, z * M); d = R.ColliderDesc.convexHull(new Float32Array(p)); }
       else { const lap = y1 === 0 ? 6 : 0; d = R.ColliderDesc.cuboid(((x1 - x0) / 2 + lap) * M, (y1 - y0) / 2 * M, ((z1 - z0) / 2 + lap) * M).setTranslation((x0 + x1) / 2 * M, (y0 + y1) / 2 * M, (z0 + z1) / 2 * M); } // the zones of the ground overlap a little, or brass finds the seams
       world.createCollider(d.setFriction(friction(b.top)).setRestitution(0).setCollisionGroups(GROUP.world));
@@ -131,7 +130,7 @@ class Sim {
   retire(r) { if (!r.used) return; r.fade = 0; this.park(r); r.layer.put(r.slot, 0, -999, 0, 0, 0, 0, 1, 0); this.shadows.give(r.shadow); r.shadow = -1; const i = this.active.indexOf(r); if (i >= 0) this.active.splice(i, 1); }
 
   async clutter() {
-    const by = {}, rnd = rng(41); for (const p of PLACES) (by[p[0]] ||= []).push(p); let n = 0;
+    const by = {}, rnd = rng(41); for (const p of this.options.map?.places ?? []) (by[p[0]] ||= []).push(p); let n = 0;
     for (const name in by) {
       const type = TYPES[name], layer = this.layer(type.geo(), by[name].length, SURFACE[type.look]);
       for (let i = 0; i < by[name].length; i++) {
@@ -150,7 +149,7 @@ class Sim {
   /** Lamps hang on real joints. Their origin is their centre of mass: Rapier solves joints four at a time and then
    *  mistakes the one for the other. Needs R.lanterns = { mesh, glow }, the static ones, so that they can be taken over. */
   hang() {
-    const still = this.R.lanterns; if (!still) return; const R = this.RAPIER, rod = 12, layer = this.layer(lampGeometry(rod).translate(0, rod - 1, 0), lamps.length, SURFACE.plain); still.mesh.visible = false;
+    const still = this.R.lanterns, lamps = this.options.map?.lamps; if (!still || !lamps?.length) return; const R = this.RAPIER, rod = 12, layer = this.layer(lampGeometry(rod).translate(0, rod - 1, 0), lamps.length, SURFACE.plain); still.mesh.visible = false;
     lamps.forEach(([x, y, z], i) => {
       const { b, made } = this.body([R.ColliderDesc.cylinder(9 * M, 6.8 * M)], 2.4, { friction: .4, bounce: .2, drag: 1.1, group: GROUP.prop }), at = { x: x * M, y: (y + rod) * M, z: z * M }; b.setTranslation({ x: at.x, y: (y + 1) * M, z: at.z }, false);
       this.world.createImpulseJoint(R.JointData.spherical(at, { x: 0, y: (rod - 1) * M, z: 0 }), this.fixed, b, false); const r = this.track(b, 'lamp', { cols: made, layer, slot: i, mass: 2.4, spec: { cap: 1 }, glow: i }); r.home = [x, y + rod, z]; this.lamps.push(r);
@@ -161,7 +160,7 @@ class Sim {
   async warm() {
     for (let i = 0; i < 90; i++) { this.tick(); if (i % 10 === 9) await rest(); }
     for (const r of [...this.props, ...this.lamps]) { r.body.setLinvel(ZERO, false); r.body.setAngvel(ZERO, false); r.rest = [r.body.translation(), r.body.rotation()]; r.body.sleep(); }
-    const [x, y, z] = [-600, 40, -20]; for (let w = 0; w < 6; w++) { this.shell(w, x, y, z + w * 5, 50, 60, 10); this.dropMag(w, x + 30, y, z, 0, 0, 0); this.dropGun(w, x + w * 9, y + 10, z + 40, 0, 0, 20, 30, 0); } for (const n of ['bottle', 'pot', 'jar']) { const p = this.props.find(p => p.name === n); if (p) this.shatter(p, 1, 0, 0, 1); }
+    const [x, y, z] = this.options.map?.open ?? [-600, 40, -20]; for (const w of GUN_IDS) { this.shell(w, x, y, z + w * 5, 50, 60, 10); this.dropMag(w, x + 30, y, z, 0, 0, 0); this.dropGun(w, x + w * 9, y + 10, z + 40, 0, 0, 20, 30, 0); } for (const n of ['bottle', 'pot', 'jar']) { const p = this.props.find(p => p.name === n); if (p) this.shatter(p, 1, 0, 0, 1); }
     for (const o of [{ part: 0, dz: 1 }, { part: 3, dx: 1 }, { blast: true, dx: 1 }]) this.ragdoll(practice(x - 60, z), { ...o, x, y, z }); this.bullet(x, 5, z + 40, 0, 0, -1, 90, 1); this.blast(x, 10, z, 200, .5);
     for (let i = 0; i < 40; i++) { this.tick(); this.draw(.5); if (i % 10 === 9) await rest(); }
     this.reset(); this.frames = 3; for (const l of this.layers) l.mesh.visible = true; // three frames with everything visible (at zero size) put it all on the GPU
@@ -355,10 +354,10 @@ class Sim {
 
   reset() {
     while (this.dolls.length) this.release(this.dolls[0].model); this.dying.length = 0; for (const r of this.props) this.restore(r); for (const r of this.lamps) this.restore(r);
-    const loose = [...this.pools.shell, ...this.pools.gun, ...this.pools.mag.filter(Boolean), ...Object.values(this.shardPools).flat()]; for (const p of loose) { for (const r of p.list) this.retire(r); p.next = 0; }
+    const loose = [...this.pools.shell, ...[...this.pools.gun, ...this.pools.mag].filter(Boolean), ...Object.values(this.shardPools).flat()]; for (const p of loose) { for (const r of p.list) this.retire(r); p.next = 0; }
     this.active.length = 0; this.busy = 0; this.acc = 0;
   }
-  dispose() { for (const l of this.layers) { l.mesh.removeFromParent(); l.mesh.dispose(); } this.shadows?.mesh.removeFromParent(); if (this.R.lanterns) this.R.lanterns.mesh.visible = true; this.world.free(); }
+  dispose() { for (const l of this.layers) { l.mesh.removeFromParent(); l.mesh.dispose(); l.mesh.geometry.dispose(); } this.shadows?.dispose(); if (this.R.lanterns) this.R.lanterns.mesh.visible = true; this.world.free(); }
 }
 
 /** The least that passes for a soldier, for the rehearsal while loading. */

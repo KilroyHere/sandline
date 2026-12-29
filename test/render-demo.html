@@ -6,9 +6,10 @@
 // Mouse drag looks, WASD + E/Q move, F fires, G explodes. window.demo is used by automated screenshots.
 import * as THREE from '../public/js/vendor/three.module.min.js';
 import { World } from '../public/js/physics.js';
-import { buildMap } from '../public/js/map.js';
+import { loadMap } from '../public/js/maps/index.js';
 import { createRenderer } from '../public/js/render.js';
-const q = new URLSearchParams(location.search), world = new World(buildMap()), c = document.getElementById('c');
+const town = await loadMap(new URLSearchParams(location.search).get('map') || 'town'); // ?map=harbour shows another one
+const q = new URLSearchParams(location.search), world = new World(town.build(), town), c = document.getElementById('c');
 const R = await createRenderer(c, world, () => {}, { debug: q.has('debug') }); if (q.get('q')) R.setQuality(q.get('q'));
 let yaw = -Math.PI / 2, pitch = 0; const keys = {}, cam = R.camera, dir = new THREE.Vector3(); cam.position.set(-1430, 64, 0);
 const place = (x, y, z, a, b) => { cam.position.set(x, y, z); yaw = a; pitch = b; cam.rotation.set(b, a, 0); };

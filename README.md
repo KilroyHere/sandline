@@ -1,6 +1,6 @@
 # Sandline
 
-A first-person shooter that runs in the browser: Source-style movement, spray patterns, ten weapons, rigid-body physics, bots and online multiplayer. Modes: free for all, team deathmatch, round-based elimination and bomb defusal with money and a buy menu (blue defends, orange attacks, everybody changes sides after round six; B to buy, hold E to plant or defuse).
+A first-person shooter that runs in the browser: Source-style movement, spray patterns, fourteen weapons, rigid-body physics, bots and online multiplayer. Modes: free for all, team deathmatch, round-based elimination and bomb defusal with money and a buy menu (blue defends, orange attacks, everybody changes sides after round six; B to buy, hold E to plant or defuse). Maps: a desert town, a harbour, a railway depot and a hillside village.
 
 ![Watching a bot win a fight in team deathmatch](docs/fight.jpg)
 
@@ -15,6 +15,10 @@ A first-person shooter that runs in the browser: Source-style movement, spray pa
 Press **Watch bots play** in the menu to see a match through the bots' eyes, with their gun, recoil, scope, health, money and radar. Click for the next bot, right click for the previous one. The bar at the bottom says what the bot is doing: on the move, holding an angle, hunting, fighting. Mode, number of bots and difficulty come from the menu, and one more bot takes your place. These matches run on your computer only.
 
 In round modes, dying shows the same view through a living teammate's eyes.
+
+## Console
+
+Press the backtick key (left of 1) to open it, in the menu or in a match. `help` lists everything, Tab completes. Settings such as `sensitivity 1.5` or `cl_crosshairsize 4`, `say` and `status` work anywhere. `noclip`, `god`, `give awp`, `bot_add`, `bot_stop`, `sv_gravity`, `host_timescale` and the other cheats work only in **Practice vs bots**, never in a match with other people.
 
 ## Play with friends
 
@@ -43,7 +47,7 @@ See `ARCHITECTURE.md` for module contracts. In short:
 - `physics.js` runs movement at 128 ticks a second; drawing interpolates between ticks.
 - Each player's browser owns its own player. The oldest player in the match also runs the bots and clock; if they leave or stall, the next one takes over.
 - Shooters decide what they hit, victims apply the damage. This feels instant but trusts clients, so it suits playing with friends, not ranked play against cheaters.
-- The static level is a single draw call with light baked by `npm run bake`. Run that after changing `map.js`.
+- The static level is a single draw call with light baked by `npm run bake`. Run `npm run bake <id>` after changing `maps/<id>.js`, or without an id after changing `map.js`. How to add a map is described in `ARCHITECTURE.md`.
 - `sim.js` adds ragdolls, props, dropped guns and shells with Rapier (WebAssembly). It is cosmetic and local to each player; if WebAssembly is blocked the game plays without it.
 - `combat.js` handles penetration by material and thickness, and ricochets. The values are in `map.js`.
 - Outside assets are listed in `CREDITS.md` and `public/snd/CREDITS.txt`; the rest is generated in code.

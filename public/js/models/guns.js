@@ -2,12 +2,13 @@
 // Side profiles are [forward, up] pairs, so the numbers read like a tracing of the real silhouette.
 import { MeshBuilder } from './mesh.js';
 import { MATERIAL } from './detail.js';
+import { W } from '../weapons.js';
 
 const STEEL = 0x42403d, DARK = 0x2c2a28, BLACK = 0x1c1c1c, WOOD = 0x6e452b, WOOD_DARK = 0x5a3824;
 const TAN = 0xb7935f, GREEN = 0x5d634a, SILVER = 0x8a8780, BRASS = 0xc99a45, HOLE = 0x050506;
 
 // Paint decides the material: anything not listed here is metal.
-const SURFACE = new Map([[WOOD, MATERIAL.wood], [WOOD_DARK, MATERIAL.wood], [HOLE, MATERIAL.plain], ...[BLACK, TAN, GREEN, 0x4b5039, 0x3b3b39, 0x393938, 0x2a2a29, 0x9a794c, 0x5b6a3a, 0xd8d2bd, 0x4f8fb5, 0xd9b23c, 0x8a4a2a, 0x232321, 0x222221, 0x282826].map(c => [c, MATERIAL.polymer]), [0x2f7f96, MATERIAL.glass], [0x3a5a78, MATERIAL.glass]]);
+const SURFACE = new Map([[WOOD, MATERIAL.wood], [WOOD_DARK, MATERIAL.wood], [HOLE, MATERIAL.plain], ...[BLACK, TAN, GREEN, 0x4b5039, 0x3b3b39, 0x393938, 0x2a2a29, 0x9a794c, 0x5b6a3a, 0xd8d2bd, 0x4f8fb5, 0xd9b23c, 0x8a4a2a, 0x232321, 0x222221, 0x282826, 0x4a4740, 0x5a564d, 0x33322f, 0x35342f, 0x9c2f25].map(c => [c, MATERIAL.polymer]), [0x2f7f96, MATERIAL.glass], [0x3a5a78, MATERIAL.glass]]);
 class GunBuilder extends MeshBuilder {
   paint(hex, gloss, edge) { return super.paint(hex, gloss, edge, SURFACE?.get(hex) ?? MATERIAL.metal); }
   /** Small parts only the first-person view can see; soldiers and dropped guns go without them. */
@@ -547,13 +548,191 @@ function smoke(b, _mag, bolt) {
   return fuse(b, bolt, 2.05, 1.2);
 }
 
+function nova(body, shell, pump) {
+  const b = body, POLY = 0x2a2a29;
+  // One moulding from the butt to the receiver, with a pistol grip.
+  b.paint(POLY, 0.24, 1.6);
+  b.extrude([[-2.2, 1.95], [-1.0, 1.65], [2.9, 1.6], [7.6, 1.7], [7.9, 2.0], [7.9, 3.35], [7.4, 3.72], [-1.2, 3.72], [-2.2, 3.3]], -0.7, 0.7, 0.16);
+  b.hull([[-1.7, 0.56, 0.72, 2.62], [-2.8, 0.56, 0.74, 2.42], [-4.6, 0.6, 0.98, 1.9], [-7.0, 0.66, 1.42, 1.25], [-9.6, 0.7, 1.95, 0.6], [-11.6, 0.7, 2.3, 0.2]], 22, 0.55);
+  b.extrude([[-1.15, 1.9], [0.95, 1.9], [0.7, 0.8], [0.6, -0.6], [0.2, -2.0], [-0.1, -2.25], [-1.7, -2.05], [-1.75, -1.7], [-1.4, -0.2], [-1.3, 0.9]], -0.55, 0.55, 0.22, 'x', 0.5);
+  b.paint(BLACK, 0.12);
+  b.hull([[-11.55, 0.74, 2.36, 0.18], [-12.3, 0.72, 2.34, 0.14], [-12.5, 0.6, 2.1, 0.14]], 22, 0.55); // recoil pad
+  b.paint(HOLE, 0.05, 1);
+  for (const f of [-11.75, -12.0, -12.25]) mirror(b, 0.735, x => b.box(x, 0.15, -f, 0.02, 2.9, 0.07, 0));
+  b.box(0.7, 2.95, -4.2, 0.05, 0.66, 2.9, 0);                    // ejection port
+  b.box(0, 1.62, -5.0, 0.86, 0.08, 3.0, 0);                      // loading port
+  b.paint(SILVER, 0.55); b.box(0, 1.66, -5.4, 0.7, 0.08, 2.1, 0.03); // shell lifter
+  trigger(b, 0.95, 2.9, 1.66, 1.12);
+  // Barrel with a bead sight and a clamp to the magazine tube under it.
+  b.paint(STEEL, 0.55);
+  b.lathe([[0, 7.7], [0.58, 7.7], [0.58, 8.4], [0.47, 8.7], [0.44, 24.6], [0.36, 24.7], [0.33, 24.7]], 0, 3.22, 18);
+  bore(b, 3.22, 24.66, 0.34, 16);
+  b.paint(DARK, 0.5);
+  b.lathe([[0, 7.7], [0.44, 7.7], [0.44, 18.4], [0.5, 18.4], [0.5, 19.3], [0.36, 19.5], [0, 19.5]], 0, 2.16, 16);
+  b.extrude([[17.0, 1.75], [17.8, 1.75], [17.8, 3.65], [17.0, 3.65]], -0.3, 0.3, 0.12);
+  b.extrude([[23.7, 3.6], [24.4, 3.6], [24.25, 4.05], [23.95, 4.05]], -0.09, 0.09, 0.03);
+  rail(b, 3.7, -0.6, 5.6, 0.74);
+  b.box(0, 4.2, 0.1, 0.72, 0.34, 0.4, 0.06); mirror(b, 0.3, x => b.box(x, 4.5, 0.1, 0.12, 0.36, 0.36, 0.04)); // ghost ring
+  mirror(b, 0.7, (x, s) => { b.screw(x, 2.2, 1.6, s); b.screw(x, 2.2, 6.9, s); });
+  b.fine(() => {
+    b.paint(0x35342f, 0.2, 1.4); mirror(b, 0.555, x => { for (let i = 0; i < 7; i++) b.box(x, 0.9 - i * 0.36, 0.2 + i * 0.1, 0.04, 0.12, 1.15, 0.015); });
+    b.stamp(-0.708, 2.9, 5.9, 10, 0.16); b.paint(DARK, 0.5, 1.7); b.box(-0.72, 1.95, -3.2, 0.08, 0.22, 0.5, 0.04); b.at(0, 1.62, -0.7, 0, 0, 0, () => b.box(0.25, 0, 0, 0.5, 0.18, 0.26, 0.05));
+  });
+  // The pump: a ribbed sleeve round the tube, and the bolt that goes with it.
+  const p = pump;
+  p.paint(0x33322f, 0.2, 1.6);
+  p.hull([[8.9, 0.66, 0.6, 2.2], [9.15, 0.84, 0.76, 2.16], [10.0, 0.9, 0.82, 2.12], [13.6, 0.9, 0.82, 2.12], [14.5, 0.84, 0.76, 2.16], [14.8, 0.66, 0.6, 2.2]], 22, 0.55);
+  p.paint(0x232321, 0.2, 1.7);
+  for (let i = 0; i < 8; i++) p.hull([[10.05 + i * 0.44, 0.9, 0.82, 2.12], [10.12 + i * 0.44, 0.96, 0.87, 2.12], [10.27 + i * 0.44, 0.96, 0.87, 2.12], [10.34 + i * 0.44, 0.9, 0.82, 2.12]], 22, 0.55, { caps: false });
+  p.paint(DARK, 0.5); mirror(p, 0.52, x => p.box(x, 2.3, -7.9, 0.08, 0.3, 2.4, 0.02));
+  p.paint(SILVER, 0.7); p.box(0.665, 2.95, -4.25, 0.1, 0.6, 2.7, 0.04);
+  // The shell in the loading hand. Between reloads it lies out of sight in the receiver.
+  shell.paint(0x9c2f25, 0.3, 1.2); shell.cyl(0, 2.45, 4.1, 6.0, 0.37, 14, 0.06);
+  shell.paint(BRASS, 0.8, 1.2); shell.lathe([[0, 3.6], [0.42, 3.6], [0.42, 3.68], [0.385, 3.72], [0.385, 4.2], [0.37, 4.2]], 0, 2.45, 14);
+  return { muzzle: [0, 3.22, -24.8], eject: [0.9, 3.0, -4], gripL: [0, 2.12, -11.8], travel: 2.9, axisY: 3.22, manual: true };
+}
+
+function scout(body, mag, bolt) {
+  const b = body, POLY = 0x4a4740;
+  // Slim stock: fore-end, open wrist with its own pistol grip, skeleton butt.
+  b.paint(POLY, 0.26, 1.5);
+  b.extrude([[-1.9, 1.75], [1.1, 1.7], [1.5, 1.3], [7.0, 1.25], [8.0, 1.75], [15.2, 2.1], [15.8, 2.45], [15.8, 2.9], [15.4, 3.1], [-1.9, 3.1]], -0.72, 0.72, 0.22);
+  b.extrude([[-1.5, 3.1], [-4.0, 3.15], [-10.9, 3.2], [-11.4, 3.0], [-11.4, -1.5], [-10.9, -1.8], [-9.7, -1.65], [-7.2, 0.2], [-4.6, 1.1], [-1.5, 1.55]], -0.56, 0.56, 0.18);
+  b.extrude([[-1.1, 1.9], [0.95, 1.9], [0.7, 0.8], [0.6, -0.6], [0.2, -2.05], [-0.1, -2.3], [-1.65, -2.1], [-1.7, -1.75], [-1.35, -0.2], [-1.25, 0.9]], -0.55, 0.55, 0.2, 'x', 0.5);
+  b.paint(BLACK, 0.12); b.extrude([[-11.35, 3.05], [-12.1, 2.85], [-12.3, -1.45], [-11.35, -1.7]], -0.6, 0.6, 0.18);
+  for (const f of [-10.95, -11.15]) b.box(0, 0.75, -f, 1.16, 4.3, 0.09, 0.02);                    // spacers
+  b.paint(0x393938, 0.25, 1.5); b.hull([[-4.6, 0.42, 0.3, 3.3], [-5.0, 0.56, 0.42, 3.36], [-9.0, 0.56, 0.42, 3.36], [-9.4, 0.42, 0.3, 3.3]], 16, 0.5); // cheek piece
+  b.paint(HOLE, 0.05, 1);
+  mirror(b, 0.565, x => b.extrude([[-5.4, 2.4], [-9.6, 2.4], [-9.6, 0.2], [-8.6, 0.55], [-6.2, 1.5]], x - 0.01, x + 0.01, 0));
+  mirror(b, 0.725, x => { for (const f of [9.3, 11.1, 12.9]) b.extrude([[f, 2.4], [f + 1.2, 2.45], [f + 1.3, 2.7], [f + 0.1, 2.65]], x - 0.01, x + 0.01, 0); });
+  mirror(b, 0.72, (x, s) => { b.screw(x, 2.2, 7.6, s, 0.15); b.screw(x, 2.3, 0.6, s, 0.15); });
+  // Short action, light barrel, small brake.
+  b.paint(STEEL, 0.55);
+  b.lathe([[0, -1.8], [0.54, -1.8], [0.62, -1.7], [0.62, 7.4], [0.54, 7.6], [0.48, 7.7], [0.46, 9.6], [0.31, 13], [0.29, 25.2], [0, 25.2]], 0, 3.35, 18);
+  b.paint(HOLE, 0.1, 1); b.at(0.47, 3.62, -3.1, 0, 0, 0.5, () => b.box(0.15, 0, 0, 0.05, 0.46, 2.5, 0));
+  b.paint(DARK, 0.5);
+  b.lathe([[0.29, 24.9], [0.44, 25.0], [0.44, 27.3], [0.38, 27.45], [0.2, 27.45]], 0, 3.35, 14); bore(b, 3.35, 27.44, 0.2);
+  b.paint(HOLE, 0.05, 1); mirror(b, 0.42, x => { for (const f of [25.5, 26.1, 26.7]) b.box(x, 3.35, -f, 0.06, 0.4, 0.26, 0); });
+  trigger(b, 0.95, 2.85, 1.72, 1.12);
+  // A slimmer scope than the big one, on a short rail.
+  const Y = 5.55;
+  rail(b, 3.92, -0.8, 6.9, 0.74);
+  b.paint(DARK, 0.4);
+  for (const f of [0.7, 5.6]) { b.box(0, 4.55, -f, 0.62, 0.8, 0.6, 0.07); b.lathe([[0.5, f - 0.34], [0.68, f - 0.34], [0.68, f + 0.34], [0.5, f + 0.34]], 0, Y, 16); mirror(b, 0.7, x => b.box(x, Y, -f, 0.2, 0.34, 0.4, 0.05)); }
+  b.paint(0x2a2a29, 0.5);
+  b.lathe([[0.62, -3.2], [0.62, -3.55], [0.78, -3.55], [0.83, -3.42], [0.83, -2.1], [0.68, -1.7], [0.52, -1.1], [0.52, 6.4], [0.66, 7.2], [0.96, 8.4], [1.02, 8.6], [1.02, 10.9], [0.97, 11.0], [0.84, 11.0], [0.82, 10.6]], 0, Y, 20, 0.5);
+  b.paint(BLACK, 0.3); b.lathe([[0.83, -3.0], [0.89, -2.95], [0.89, -2.35], [0.83, -2.3]], 0, Y, 20);
+  for (const [x, y, rx, ry] of [[0, 0.46, Math.PI / 2, 0], [0.46, 0, 0, -Math.PI / 2]]) b.at(x, Y + y, -3.2, rx, ry, 0, () => b.lathe([[0, 0], [0.42, 0], [0.42, 0.24], [0.35, 0.3], [0.35, 0.66], [0.3, 0.72], [0, 0.72]], 0, 0, 12));
+  b.paint(0x2f7f96, 1, 1); b.lathe([[0.84, 10.65], [0, 10.8]], 0, Y, 20);
+  b.paint(0x3a5a78, 1, 1); b.lathe([[0, -3.42], [0.64, -3.3]], 0, Y, 20);
+  b.fine(() => {
+    b.paint(0x5a564d, 0.2, 1.4); mirror(b, 0.555, x => { for (let i = 0; i < 7; i++) b.box(x, 0.9 - i * 0.36, 0.2 + i * 0.1, 0.04, 0.12, 1.1, 0.015); });
+    b.stamp(-0.63, 3.4, 6.6, 9, 0.14); b.paint(DARK, 0.5, 1.7); b.box(0.5, 3.75, 1.3, 0.16, 0.16, 0.5, 0.04); // safety
+  });
+  mag.paint(BLACK, 0.3);
+  mag.extrude([[3.3, 1.6], [6.6, 1.6], [6.6, -0.35], [6.4, -0.5], [3.4, -0.3], [3.3, -0.15]], -0.46, 0.46, 0.1);
+  mag.paint(0x33322f, 0.3); for (const f of [4.1, 4.95, 5.8]) mag.extrude([[f - 0.2, 0.9], [f + 0.2, 0.9], [f + 0.2, -0.1], [f - 0.2, -0.1]], -0.49, 0.49, 0.04);
+  bolt.paint(SILVER, 0.75);
+  bolt.lathe([[0, -3.2], [0.28, -3.2], [0.38, -3.05], [0.38, -2.4], [0.44, -2.3], [0.44, 1.4], [0, 1.4]], 0, 3.35, 14);
+  bolt.tube([[0.32, 3.3, 0.9, 0.18], [1.1, 3.0, 1.05, 0.15], [1.75, 2.5, 1.35, 0.15]], 8);
+  bolt.paint(BLACK, 0.5); bolt.ball(2.0, 2.3, 1.45, 0.38, 0.38, 0.38, 12, 7);
+  return { muzzle: [0, 3.35, -27.5], eject: [0.85, 3.75, -2.8], gripL: [0, 2.35, -9.9], travel: 2.8, axisY: 3.35, manual: true };
+}
+
+function glock(body, mag, bolt) {
+  const b = body, POLY = 0x232321;
+  // Polymer frame: accessory rail, square guard, finger grooves.
+  b.paint(POLY, 0.2, 1.7);
+  b.extrude([[-2.0, 1.55], [-0.8, 1.3], [3.2, 1.35], [3.7, 1.45], [5.3, 1.5], [5.3, 2.12], [-2.0, 2.12]], -0.48, 0.48, 0.08);
+  b.extrude([[-1.25, 1.5], [0.85, 1.5], [0.72, 0.9], [0.82, 0.45], [0.55, 0.0], [0.66, -0.4], [0.38, -0.85], [0.46, -1.25], [0.12, -2.3], [0.0, -2.45], [-1.75, -2.25], [-1.8, -1.95], [-1.4, -0.4], [-1.25, 0.6], [-1.65, 1.3]], -0.53, 0.53, 0.18);
+  b.paint(0x33322f, 0.14, 1.4);
+  mirror(b, 0.54, x => { for (let i = 0; i < 5; i++) b.at(x, 0.55 - i * 0.52, 0.32 + i * 0.1, -0.17, 0, 0, () => b.box(0, 0, 0, 0.045, 0.32, 1.0, 0.03)); });
+  b.paint(HOLE, 0.05, 1); b.box(0, 1.46, -4.6, 0.7, 0.05, 0.3, 0); mirror(b, 0.485, x => b.box(x, 1.72, -4.5, 0.02, 0.14, 1.5, 0));
+  b.paint(STEEL, 0.6); b.lathe([[0, 1], [0.27, 1], [0.27, 5.62], [0.17, 5.64]], 0, 2.62, 14); bore(b, 2.62, 5.63, 0.18, 14);
+  b.cyl(0, 2.2, 4.6, 5.42, 0.13, 8, 0.02);                       // recoil spring guide
+  trigger(b, 0.95, 3.15, 1.4, 1.15);
+  b.fine(() => {
+    b.paint(DARK, 0.5, 1.8); b.box(-0.51, 1.86, -0.8, 0.08, 0.14, 0.9, 0.03); mirror(b, 0.5, x => b.box(x, 1.9, -2.2, 0.05, 0.12, 0.42, 0.03)); b.at(-0.55, 0.95, -0.55, 0, Math.PI / 2, 0, () => b.cyl(0, 0, -0.05, 0.05, 0.16, 12, 0.02));
+    b.paint(SILVER, 0.45, 1.3); mirror(b, 0.485, x => { for (const [f, y] of [[-1.2, 1.7], [2.4, 1.72]]) b.at(x, y, -f, 0, Math.PI / 2, 0, () => b.cyl(0, 0, -0.02, 0.02, 0.08, 10, 0.01)); });
+    b.stamp(-0.488, 1.6, 4.2, 6, 0.1, 0x6a675f);
+  });
+  // The slab-sided slide.
+  const s = bolt;
+  s.paint(0x33322f, 0.5, 1.7);
+  s.extrude([[-0.5, 2.1], [-0.5, 3.06], [-0.4, 3.18], [0.4, 3.18], [0.5, 3.06], [0.5, 2.1]], -2.1, 5.45, 0.07, 'z');
+  s.paint(BLACK, 0.4); mirror(s, 0.503, x => { for (let i = 0; i < 7; i++) s.box(x, 2.6, 1.85 - i * 0.21, 0.035, 0.8, 0.1, 0.015); });
+  s.paint(HOLE, 0.05, 1); s.box(0.44, 2.98, -1.6, 0.15, 0.44, 1.5, 0.01);
+  s.paint(DARK, 0.3); s.box(0, 3.25, 1.7, 0.66, 0.16, 0.36, 0.04); mirror(s, 0.2, x => s.box(x, 3.37, 1.7, 0.26, 0.2, 0.3, 0.03)); s.box(0, 3.29, -5.0, 0.15, 0.26, 0.3, 0.03);
+  s.fine(() => {
+    s.paint(0xe9e6da, 0.2, 1); s.box(0, 3.25, 1.885, 0.3, 0.035, 0.012, 0); mirror(s, 0.13, x => s.box(x, 3.35, 1.855, 0.03, 0.16, 0.012, 0)); s.box(0, 3.33, -4.845, 0.08, 0.08, 0.012, 0); // white outline and dot
+    s.paint(HOLE, 0.05, 1); s.box(0, 2.62, 2.105, 0.56, 0.7, 0.01, 0); mirror(s, 0.502, x => s.box(x, 2.14, -1.7, 0.02, 0.035, 7.0, 0));
+    s.paint(0x3b3b39, 0.4, 1.2); s.box(0, 2.62, 2.112, 0.5, 0.62, 0.01, 0);
+    s.stamp(-0.503, 2.75, 3.9, 9, 0.17, 0x75726a);
+  });
+  mag.paint(DARK, 0.35);
+  mag.extrude([[-0.7, 1.3], [0.45, 1.3], [-0.02, -2.4], [-1.4, -2.2]], -0.36, 0.36, 0.06);
+  mag.paint(BLACK, 0.2);
+  mag.extrude([[-1.8, -2.24], [0.12, -2.46], [0.05, -3.0], [-1.85, -2.78]], -0.48, 0.48, 0.1);
+  return { muzzle: [0, 2.62, -5.7], eject: [0.6, 3.1, -1.6], gripL: [0, -0.35, 0.3], travel: 1.7, axisY: 2.62, hold: true };
+}
+
+function galil(body, mag, bolt) {
+  const b = body, POLY = 0x3b3b39;
+  // Milled receiver under a plain sheet cover.
+  b.paint(STEEL, 0.48);
+  b.extrude([[-2.2, 1.75], [2.7, 1.75], [2.9, 1.45], [6.4, 1.45], [6.6, 1.75], [8.2, 1.85], [8.2, 3.4], [-2.2, 3.4]], -0.68, 0.68, 0.12);
+  const cover = (h, w) => [[-w, 3.3], [-w, 3.7], [-w * 0.8, 3.7 + h * 0.7], [-w * 0.4, 3.7 + h], [w * 0.4, 3.7 + h], [w * 0.8, 3.7 + h * 0.7], [w, 3.7], [w, 3.3]];
+  b.paint(DARK, 0.42); b.extrude(cover(0.5, 0.62), -2.15, 7.0, 0.08, 'z', 0.9); b.extrude(cover(0.56, 0.67), 0.2, 1.0, 0.06, 'z', 0.9);
+  b.extrude([[-1.9, 4.1], [-0.6, 4.1], [-0.8, 4.75], [-1.7, 4.75]], -0.34, 0.34, 0.08); mirror(b, 0.27, x => b.box(x, 4.9, 1.25, 0.09, 0.42, 0.7, 0.04)); // rear sight sits on the cover
+  b.at(0.72, 2.75, -1.6, 0.05, 0, 0, () => { b.box(0, 0, 0, 0.08, 0.34, 4.0, 0.03); b.box(0.06, 0.02, 1.7, 0.16, 0.46, 0.46, 0.05); });
+  b.paint(HOLE, 0.05, 1); b.box(0.65, 3.52, -4.6, 0.06, 0.44, 4.2, 0); mirror(b, 0.685, x => b.box(x, 2.35, -4.6, 0.02, 0.08, 3.4, 0));
+  b.paint(DARK, 0.5); b.tube([[0, 1.5, -2.8, 0.13], [0, 0.9, -2.95, 0.13], [0, 0.65, -2.65, 0.1]], 6);
+  trigger(b, 0.95, 2.75, 1.78, 1.15);
+  b.paint(STEEL, 0.5); b.extrude([[6.9, 3.3], [8.4, 3.3], [8.4, 4.5], [7.9, 4.66], [6.9, 4.4]], -0.56, 0.56, 0.1); // front trunnion, where the gas tube goes in
+  // Fat polymer fore-end with vents along the top edge, gas tube, carrying-handle stub.
+  b.paint(POLY, 0.22, 1.5);
+  b.hull([[8.2, 0.78, 0.8, 2.85], [8.6, 0.98, 0.98, 2.8], [10.0, 1.06, 1.06, 2.74], [13.6, 1.04, 1.04, 2.76], [15.0, 0.94, 0.94, 2.82], [15.4, 0.76, 0.78, 2.88]], 24, 0.7);
+  b.paint(0x2a2a29, 0.2, 1.6); for (let i = 0; i < 6; i++) b.hull([[9.5 + i * 0.8, 1.05, 1.05, 2.74], [9.58 + i * 0.8, 1.11, 1.1, 2.74], [9.86 + i * 0.8, 1.11, 1.1, 2.74], [9.94 + i * 0.8, 1.05, 1.05, 2.74]], 24, 0.7, { caps: false });
+  b.paint(STEEL, 0.55);
+  b.lathe([[0, 8], [0.5, 8], [0.5, 16.6], [0.4, 16.8], [0, 16.8]], 0, 4.12, 14);
+  b.lathe([[0, 15], [0.36, 15], [0.34, 17.5], [0.3, 17.7], [0.3, 21.4], [0, 21.4]], 0, 3.2, 14);
+  b.extrude([[16.2, 2.8], [17.6, 2.8], [17.6, 3.7], [17.2, 4.55], [16.2, 4.55]], -0.42, 0.42, 0.1);
+  mirror(b, 0.28, x => b.extrude([[16.4, 4.4], [17.1, 4.4], [17.0, 5.4], [16.5, 5.4]], x - 0.07, x + 0.07, 0.03)); b.at(0, 4.4, -16.75, Math.PI / 2, 0, 0, () => b.cyl(0, 0, 0, 0.8, 0.07, 6, 0.02));
+  b.paint(DARK, 0.5);
+  b.lathe([[0.3, 20.6], [0.42, 20.7], [0.42, 22.9], [0.36, 23.0], [0.2, 23.0]], 0, 3.2, 14); bore(b, 3.2, 22.98, 0.2);
+  b.paint(HOLE, 0.05, 1); for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2 + 0.3; b.at(Math.cos(a) * 0.42, 3.2 + Math.sin(a) * 0.42, -21.9, 0, 0, a, () => b.box(0, 0, 0, 0.03, 0.13, 1.1, 0)); }
+  // Folding stock of two tubes and a rubber butt.
+  b.paint(DARK, 0.45);
+  b.box(0, 2.6, 2.45, 1.2, 1.5, 0.7, 0.12); b.at(-0.62, 2.6, 2.7, Math.PI / 2, 0, 0, () => b.cyl(0, 0, -0.85, 0.85, 0.2, 10, 0.04)); // hinge
+  b.tube([[0, 3.05, 2.6, 0.27], [0, 2.95, 7.0, 0.27], [0, 2.85, 11.3, 0.27]], 10); b.tube([[0, 2.1, 2.6, 0.24], [0, 1.3, 5.2, 0.24], [0, -0.9, 10.2, 0.24], [0, -1.1, 11.3, 0.24]], 10);
+  b.tube([[0, 2.9, 7.4, 0.17], [0, 0.4, 7.4, 0.17]], 8);
+  b.paint(BLACK, 0.14); b.extrude([[-11.1, 3.35], [-11.8, 3.2], [-12.0, -1.6], [-11.1, -1.7]], -0.56, 0.56, 0.18);
+  b.paint(POLY, 0.24, 1.5); b.hull([[-6.0, 0.36, 0.36, 3.0], [-6.3, 0.46, 0.46, 3.0], [-9.9, 0.46, 0.46, 2.92], [-10.2, 0.36, 0.36, 2.9]], 16, 0.3); // cheek sleeve
+  b.extrude([[-1.05, 1.85], [0.92, 1.85], [0.7, 0.9], [0.62, -0.6], [0.25, -2.0], [-0.05, -2.3], [-1.75, -2.1], [-1.8, -1.75], [-1.4, -0.3], [-1.25, 0.9]], -0.56, 0.56, 0.22, 'x', 0.5);
+  mirror(b, 0.69, (x, s) => { for (const [f, y] of [[-1.6, 2.3], [2.6, 2.2], [7.6, 2.4]]) b.screw(x, y, f, s); });
+  b.fine(() => {
+    b.paint(0x2a2a29, 0.2, 1.4); mirror(b, 0.565, x => { for (let i = 0; i < 8; i++) b.box(x, 1.0 - i * 0.34, 0.16 + i * 0.09, 0.04, 0.12, 1.15, 0.015); });
+    b.stamp(-0.688, 2.85, 7.6, 11, 0.16); b.stamp(-0.688, 2.55, 7.4, 6, 0.12); b.paint(SILVER, 0.5, 1.5); b.box(0, 3.62, 2.2, 0.28, 0.3, 0.14, 0.04);
+    b.paint(DARK, 0.5, 1.8); b.at(-0.71, 2.3, 0.2, 0.3, 0, 0, () => b.box(0, 0, 0, 0.08, 0.18, 0.8, 0.04)); // second selector by the thumb
+  });
+  // Tall steel magazine, less curved than the AK's.
+  const m = mag, outline = (from, to, depth, shift = 0) => curvedOutline(4.55, 2.0, 9.6, depth, 17, from, to, shift);
+  m.paint(0x44443f, 0.45, 1.6); m.extrude(outline(0, 1, 2.45), -0.42, 0.42, 0.11);
+  m.paint(0x4d4d48, 0.45, 1.6); for (const s of [-0.6, 0.6]) m.extrude(outline(0.2, 0.92, 0.42, s), -0.48, 0.48, 0.07);
+  m.paint(DARK, 0.4); m.extrude(outline(0.97, 1.02, 2.7), -0.52, 0.52, 0.06);
+  // Carrier, with a charging handle that turns up past the cover.
+  bolt.paint(SILVER, 0.7);
+  bolt.box(0.6, 3.54, -4.6, 0.16, 0.34, 3.8, 0.05); bolt.tube([[0.62, 3.5, -6.0, 0.16], [1.1, 3.6, -6.0, 0.15], [1.3, 4.35, -5.95, 0.17]], 8);
+  return { muzzle: [0, 3.2, -23], eject: [0.8, 3.6, -4.2], gripL: [0, 2.7, -11.6], travel: 2.9, axisY: 3.2 };
+}
+
 const MAKERS = [ak, m4, awp, smg, deagle, usp, knife, grenade, flashbang, smoke];
-/** Number of weapon ids. Everything from FIRST_NADE up is thrown. */
-export const WEAPON_COUNT = MAKERS.length, FIRST_NADE = 7;
+MAKERS[W.NOVA] = nova; MAKERS[W.SCOUT] = scout; MAKERS[W.GLOCK] = glock; MAKERS[W.GALIL] = galil;
 const cache = [];
 
 /** Cached weapon parts: {body, mag|null, bolt|null, muzzle, eject, gripL, gripR, travel, axisY, manual, hold}.
  *  hold: the action locks open on an empty magazine.
+ *  manual: worked by hand, so the bolt stays shut when it fires. The Nova's bolt is its pump and its magazine one shell.
  *  travel: bolt stroke in inches. axisY: height of the bore. The grenade's bolt is its pin. */
 export function gunGeometry(w) {
   if (cache[w]) return cache[w];

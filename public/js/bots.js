@@ -2,6 +2,7 @@
 // the caller runs the same step() and weapon code for bots as for players. Everything a brain knows about an enemy comes
 // from a sight line inside its field of view, a sound, or being hit.
 import { MOVE } from './physics.js';
+import { W, isGun, isNade } from './weapons.js';
 
 const GRID = 64, PI = Math.PI, TAU = PI * 2;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -11,8 +12,9 @@ const wrap = a => { a = (a + PI) % TAU; return a < 0 ? a + PI : a - PI; };
 
 export class Nav {
   // NAV: [x, y, z, ...neighbour indices] per node, on a regular 64 unit grid with one floor per column.
-  constructor(NAV) {
-    const n = this.count = NAV.length;
+  // poi: the map's places worth being, [x, y, z, weight, 1 = long view]
+  constructor(NAV, poi = []) {
+    this.poi = poi; this.pull = poi.reduce((s, p) => s + p[3], 0); const n = this.count = NAV.length;
     this.x = new Float32Array(n); this.y = new Float32Array(n); this.z = new Float32Array(n);
     this.first = new Int32Array(n + 1);
     let links = 0, x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
@@ -155,14 +157,10 @@ const AUTO =     [1,    1,    0,    1,    0,    0,    0,    0];
 const RATE =     [0.1,  0.09, 1.46, 0.07, 0.225, 0.171, 0.5, 1];
 const KICK =     [0.6,  0.5,  0,    0.35, 0.8,  0.3,  0,    0]; // assumed climb per shot in degrees, if the caller does not report it
 const ACCURATE = [70,   75,   35,   150,  60,   80,   400,  400]; // move slower than this to shoot at range
+for (const [w, speed, mag, auto, rate, kick, accurate] of [[W.NOVA, 220, 8, 0, .88, 0, 120], [W.SCOUT, 230, 10, 0, 1.25, 0, 35], [W.GLOCK, 240, 20, 0, .15, .25, 90], [W.GALIL, 215, 35, 1, .09, .55, 70]]) { SPEED[w] = speed; MAG[w] = mag; AUTO[w] = auto; RATE[w] = rate; KICK[w] = kick; ACCURATE[w] = accurate; }
+const SNIPER = []; SNIPER[W.AWP] = SNIPER[W.SCOUT] = true;
+const NEAR = []; NEAR[W.SMG] = 380; NEAR[W.NOVA] = 240; // guns for close by: walk up to this
 
-// Places worth being: x, y, z, weight, long view.
-const POI = [
-  [152, 0, -32, 3, 0], [600, 96, -208, 3, 1], [-150, 0, -40, 3, 1], [640, 0, 0, 2, 1], [1000, 0, 0, 2, 1], [-1000, 0, -100, 2, 1],
-  [20, 64, -1000, 3, 1], [-696, 0, -840, 2, 1], [648, 0, -870, 2, 1], [-1100, 0, -960, 1, 1], [1200, 0, -900, 1, 1], [16, 0, -700, 2, 0],
-  [60, 0, 760, 3, 0], [-464, 0, 670, 2, 1], [592, 0, 670, 2, 1], [-464, 0, 990, 1, 0], [592, 0, 990, 1, 0], [1000, 0, 800, 1, 1],
-  [-1000, 0, 800, 1, 1], [-190, 0, -420, 2, 0], [120, 0, 350, 2, 0], [-1160, 0, 0, 1, 1], [1160, 0, 60, 1, 1], [-1420, 0, 400, 1, 1], [1420, 0, 420, 1, 1],
-];
 const ROAM = 'roam', HOLD = 'hold', HUNT = 'hunt', FIGHT = 'fight';
 const SLOTS = 16, NOBODY = [];
 // A thrown grenade as the caller launches it: speed along the view plus a fixed pitch offset and lift.
@@ -283,7 +281,7 @@ export class BotBrain {
     else if (blind) this.stagger(me, speed, dt);
     else if (this.state === FIGHT && this.nadePressed <= 0) { this.nade = 0; this.fight(me, T, eyeY, speed, dt); }
     else if (this.nade) this.throwNade(me, speed, dt);
-    else if (t < this.sprayUntil && me.weapon < 6) this.sprayAt(me, eyeY, speed, dt);
+    else if (t < this.sprayUntil && isGun(me.weapon)) this.sprayAt(me, eyeY, speed, dt);
     else {
       this.travel(me, eyeY, speed);
       if (me.nades && t > this.nadeTry) { this.nadeTry = t + 0.25; this.considerNade(me, eyeY); }
@@ -300,13 +298,13 @@ export class BotBrain {
     c.f = -sy * this.mx - cy * this.mz; c.s = cy * this.mx - sy * this.mz;
     this.sent = Math.abs(c.f) + Math.abs(c.s) > 0.05;
     c.yaw = this.yaw; c.pitch = this.pitch;
-    this.scoped = c.scope && me.weapon === 2 && !me.reloading ? this.scoped + dt : 0;
+    this.scoped = c.scope && SNIPER[me.weapon] && !me.reloading ? this.scoped + dt : 0;
     c.max = c.scope && me.weapon === 2 ? 100 : SPEED[me.weapon] ?? 250;
     return c;
   }
 
   countShots(me, dt) {
-    const w = me.weapon, a = w > 6 ? 0 : me.ammo;
+    const w = me.weapon, a = isNade(w) ? 0 : me.ammo;
     if (w !== this.wasWeapon) { this.wasWeapon = w; this.fullMag = Math.max(MAG[w] ?? 0, a || 0); this.shots = 0; }
     else if (a < this.wasAmmo) { const k = this.wasAmmo - a; this.shots += k; this.burst -= k; this.shotAt = this.t; this.release = this.t; }
     else if (a > this.fullMag) this.fullMag = a;
@@ -465,8 +463,8 @@ export class BotBrain {
         const a = this.rnd() * TAU, q = this.range(150, 400); pick = nav.nearest(mate.x + Math.cos(a) * q, mate.y, mate.z + Math.sin(a) * q);
         if (Math.hypot(nav.x[pick] - b.x, nav.z[pick] - b.z) > 250) break; else continue;
       }
-      if (this.rnd() < (this.late ? 0.95 : 0.6)) {
-        let w = this.rnd() * 44, i = 0; for (; i < POI.length - 1; i++) if ((w -= POI[i][3]) < 0) break;
+      if (nav.pull && this.rnd() < (this.late ? 0.95 : 0.6)) {
+        const POI = nav.poi; let w = this.rnd() * nav.pull, i = 0; for (; i < POI.length - 1; i++) if ((w -= POI[i][3]) < 0) break;
         const p = POI[i]; n = nav.nearest(p[0] + this.gauss() * 50, p[1], p[2] + this.gauss() * 50); long = p[4] === 1;
       } else n = Math.min(nav.count - 1, Math.floor(this.rnd() * nav.count));
       pick = n;
@@ -486,11 +484,11 @@ export class BotBrain {
     if (t < this.pauseUntil) { this.brake(b, speed); return; }
     if (this.state === HOLD) {
       if (this.scan >= 0) this.scanViews(b, eyeY);
-      if (t < this.holdUntil && !this.late) { c.duck = this.holdDuck && this.scan < 0; this.brake(b, speed); c.scope = me.weapon === 2 && this.scan < 0 && this.holdLen > 700 && !me.reloading; return; }
+      if (t < this.holdUntil && !this.late) { c.duck = this.holdDuck && this.scan < 0; this.brake(b, speed); c.scope = !!SNIPER[me.weapon] && this.scan < 0 && this.holdLen > 700 && !me.reloading; return; }
       this.state = ROAM; this.goal = -1;
     }
     if (this.state === HUNT) {
-      if (t < this.waitUntil) { this.brake(b, speed); c.scope = me.weapon === 2 && this.sure && !me.reloading && me.ammo > 0; return; }
+      if (t < this.waitUntil) { this.brake(b, speed); c.scope = !!SNIPER[me.weapon] && this.sure && !me.reloading && me.ammo > 0; return; }
       if (t > this.huntUntil) { this.state = ROAM; this.goal = -1; }
       else if (this.goal < 0) { if (t - this.pathAt < 0.3) return; this.setGoal(b, nav.nearest(this.lx, this.ly, this.lz)); }
     }
@@ -659,7 +657,7 @@ export class BotBrain {
       const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw), k = Math.sin(t * 3 + this.phase) > 0 ? 0.6 : -0.6; this.mx = sy + cy * k; this.mz = cy - sy * k;
       const l = Math.hypot(this.mx, this.mz); this.mx /= l; this.mz /= l;
     } else { this.brake(b, speed); c.duck = this.level > 1; }
-    if (t < this.blindFire && me.weapon < 6 && me.ammo > 0 && !me.reloading) c.fire = AUTO[me.weapon] ? true : this.pulse(RATE[me.weapon]);
+    if (t < this.blindFire && isGun(me.weapon) && me.ammo > 0 && !me.reloading) c.fire = AUTO[me.weapon] ? true : this.pulse(RATE[me.weapon]);
   }
 
   smokeSpray(b, eyeY, smokes) {
@@ -762,35 +760,35 @@ export class BotBrain {
 
     // --- movement: stand to shoot, strafe between bursts
     const empty = me.ammo <= 0 && w !== 6 && w !== 7, armed = !empty && !me.reloading && s.vis;
-    if (w > 6) { this.mx = -uz * this.strafe; this.mz = ux * this.strafe; return; } // still holding a grenade
+    if (isNade(w)) { this.mx = -uz * this.strafe; this.mz = ux * this.strafe; return; } // still holding a grenade
     if (w === 6) { this.mx = ux; this.mz = uz; c.fire = d < 66 && offYaw < 0.4 && this.pulse(0.12); return; }
-    const close = d < 260, run = w === 3 ? d < 520 : close && this.shots < 12;
+    const close = d < 260, run = NEAR[w] ? d < 520 : close && this.shots < 12;
     const shooting = armed && (this.burst > 0 || t > this.pause - 0.13);
     if (t > this.strafeUntil) {
       this.strafe = this.rnd() < 0.78 ? -this.strafe : this.strafe; this.strafeUntil = t + (close ? this.range(0.18, 0.45) : this.range(0.25, 0.65)); this.stand = armed && this.rnd() < SKILL.still[L];
     }
     if (shooting && !run) this.brake(b, speed);
     else if (!this.stand) {
-      const push = !armed ? -0.6 : w === 3 && d > 380 ? 0.8 : d > 1500 && w !== 2 ? 0.5 : 0;
+      const push = !armed ? -0.6 : d > NEAR[w] ? 0.8 : d > 1500 && !SNIPER[w] ? 0.5 : 0;
       this.mx = -uz * this.strafe + ux * push; this.mz = ux * this.strafe + uz * push;
       const l = Math.hypot(this.mx, this.mz); this.mx /= l; this.mz /= l;
     }
 
     // --- trigger
     if (empty) { this.burst = 0; if (!me.reloading) c.reload = true; return; }
-    if (me.reloading) { this.burst = 0; this.pause = t; return; }
-    if (w === 2) c.scope = d > 280 && t - this.shotAt > 0.55;
+    if (me.reloading && !(w === W.NOVA && me.ammo > 1 && d < 600)) { this.burst = 0; this.pause = t; return; }
+    if (SNIPER[w]) c.scope = d > 280 && t - this.shotAt > 0.55;
     if (!s.vis) { if (this.burst > 0 && L > 0 && t - s.last < 0.12 && AUTO[w]) c.fire = true; return; }
     if (this.burst <= 0) {
       if (this.shooting) { // a burst just ended
         this.shooting = false; this.crouch = false;
         const semi = !AUTO[w];
-        this.pause = t + SKILL.wait[L] + (w === 2 ? RATE[2] - 0.1 : semi ? (d > 700 ? this.range(0.2, 0.4) : this.range(0.02, 0.15)) : close ? this.range(0, 0.1) : d > 1000 ? this.range(0.28, 0.5) : this.range(0.18, 0.36));
+        this.pause = t + SKILL.wait[L] + (SNIPER[w] || w === W.NOVA ? RATE[w] - 0.1 : semi ? (d > 700 ? this.range(0.2, 0.4) : this.range(0.02, 0.15)) : close ? this.range(0, 0.1) : d > 1000 ? this.range(0.28, 0.5) : this.range(0.18, 0.36));
         if (this.rnd() < 0.4) this.aimHead = this.rnd() < SKILL.head[L];
       }
       if (t < this.pause) return;
       this.shooting = true;
-      const n = w === 2 ? 1 : !AUTO[w] ? (d > 700 ? 1 : 2) : d < 280 ? this.range(9, 20) : d < 600 ? this.range(5, 9) : d < 1100 ? this.range(3, 5.4) : this.range(1, 3.2);
+      const n = SNIPER[w] || w === W.NOVA ? 1 : !AUTO[w] ? (d > 700 ? 1 : 2) : d < 280 ? this.range(9, 20) : d < 600 ? this.range(5, 9) : d < 1100 ? this.range(3, 5.4) : this.range(1, 3.2);
       this.burst = Math.max(1, Math.round(n));
       this.crouch = AUTO[w] === 1 && d > 280 && d < 950 && this.rnd() < 0.24;
     }
@@ -798,8 +796,8 @@ export class BotBrain {
     const tol = size * 1.25 / d + (0.022 - L * 0.006) + (close ? 0.03 : 0), steady = run || (speed < ACCURATE[w] && b.ground);
     const spraying = this.shots >= 1 && t - this.shotAt < 0.2 && AUTO[w];
     if (!steady || offYaw > tol * (spraying ? 2.2 : 1) || offPitch > (tol + 0.01) * (spraying ? 2.5 : 1.3)) return;
-    if (w === 2 && c.scope && this.scoped < 0.42 - L * 0.07) return;
-    if (w === 2 && !c.scope && d > 280) return;
+    if (SNIPER[w] && c.scope && this.scoped < 0.42 - L * 0.07) return;
+    if (SNIPER[w] && !c.scope && d > 280 || w === W.NOVA && d > 900) return;
     c.fire = AUTO[w] ? true : this.pulse(RATE[w] * 0.5);
   }
   // Semi-automatic trigger: pull until the shot goes off (or a short time passes), then let go before the next pull.
