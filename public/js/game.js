@@ -232,7 +232,7 @@ export class Game {
     this.noise(e, 1);
   }
   struck(t, dmg, part, x, y, z, dx, dy, dz) {
-    const s = this.shot, l = t.last; l.x = x - (t.rx ?? t.x); l.y = y - (t.ry ?? t.y); l.z = z - (t.rz ?? t.z); l.at = this.time; if (s.real) this.dealt(s.e, t, dmg, part, s.w, dx, dy, dz); this.R.fx.blood(x, y, z, dx, dy, dz); if (t.kind !== 'me') this.A.play('flesh', { x, y, z, gain: .8 });
+    const s = this.shot, l = t.last; l.x = x - (t.rx ?? t.x); l.y = y - (t.ry ?? t.y); l.z = z - (t.rz ?? t.z); l.at = this.time; if (s.real) this.dealt(s.e, t, dmg, part, s.w, dx, dy, dz); this.R.fx.blood(x, y, z, dx, dy, dz, part === 0); if (t.kind !== 'me') this.A.play('flesh', { x, y, z, gain: .8 });
     const r = this.world.trace(x, y, z, x + dx * 90, y + dy * 90, z + dz * 90); if (r.f < 1 && !r.startSolid) this.R.fx.splat?.(x + dx * 90 * r.f, y + dy * 90 * r.f, z + dz * 90 * r.f, r.nx, r.ny, r.nz);
     if (t.alive) { this.flinchBody(t, part, dx, dy, dz, s.w, dmg); if (t.kind !== 'me' && !t.protect) this.A.pain?.(t.id, dmg, t.x, t.y + 62, t.z); }
   }

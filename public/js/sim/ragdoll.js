@@ -22,11 +22,12 @@ const LIVE = { torso: .62, limb: .5 };                    // cloth and webbing o
 const ZONE = [['head'], ['chest', 'spine'], ['pelvis', 'spine'], ['thighL', 'thighR', 'shinL', 'shinR', 'footL', 'footR']];
 // How a wound takes a body down, by zone. Speeds along the shot in m/s at power 1; `stand` is how long (s) the legs still
 // carry him, `legs` and `rest` stretch the time the muscles take to let go after that.
-// Head: it whips away and he goes over like a plank. Chest: knocked back a step, then the knees go. Stomach: folds over it. Leg: swept.
+// Head: it snaps away on a neck gone slack, the shoulders are dragged after it and the legs go last. Chest: knocked back a step, then the knees go. Stomach: folds over it. Leg: swept.
 const FALL = [
-  { head: 3.2, chest: 1.25, pelvis: .3, stand: .14, legs: 1.5, rest: .5 }, { head: .5, chest: 1.7, pelvis: .75, stand: .2, legs: 1.7, rest: 1.1 },
+  { head: 3.6, chest: 2.1, pelvis: .35, stand: .14, legs: 1.5, rest: .5, whip: 4 }, { head: .5, chest: 1.7, pelvis: .75, stand: .2, legs: 1.7, rest: 1.1 },
   { head: -.5, chest: -.1, pelvis: 1.5, stand: .1, legs: 1.3, rest: .7 }, { head: -.3, chest: -.15, pelvis: .35, stand: .08, legs: 1, rest: 1.3 },
 ];
+const WHIP = .16;                                        // s a neck stays slack after a round to the head
 const LOAD = 30;                                         // legs that carry a man are held this much harder than the ones of a man in the air
 const ROUND = 7;                                         // kg m/s a power 1 rifle round leaves in a body. The real thing is 4 to 6
 
@@ -87,18 +88,27 @@ export class Ragdoll {
     part.anchor = a; part.raw = joint.rawSet; part.start = rel; part.spec = spec; part.tight = 0; part.loose = part.limits = null;
     const lim = part.limits = ['x', 'y', 'z'].map((n, k) => { const r = own?.[n]; return Array.isArray(r) ? r.slice() : range(k, spec[n]).map(d => d * RAD); });
     // A pose the animation reached may lie outside the range. Start from there and close in, instead of snapping.
-    part.loose = lim.map(([lo, hi], k) => [Math.min(lo, rel[k] - .02), Math.max(hi, rel[k] + .02)]);
-    part.closing = part.loose.some((r, k) => r[0] < lim[k][0] || r[1] > lim[k][1]);
+    this.loosen(part, rel);
     part.fold = spec.fold ? spec.fold.map((d, k) => (k ? d * flip : d) * RAD) : rel;
-    for (let k = 0; k < 3; k++) part.raw.jointSetLimits(joint.handle, 3 + k, part.loose[k][0], part.loose[k][1]);
     const leg = /thigh|shin/.test(part.kind); part.wild = leg ? .55 + Math.random() * 1.1 : .75 + Math.random() * .5; // no two people let go alike, nor their two legs
     if (leg && spec.fold) part.fold = part.fold.map(a => a * (.6 + Math.random() * .75));
+  }
+
+  /** Widens a joint's limits to take in the angles it is at now. close() then narrows them again. */
+  loosen(p, rel) {
+    p.loose = p.limits.map(([lo, hi], k) => [Math.min(lo, rel[k] - .02), Math.max(hi, rel[k] + .02)]); p.since = this.t;
+    p.closing = p.loose.some((r, k) => r[0] < p.limits[k][0] || r[1] > p.limits[k][1]);
+    for (let k = 0; k < 3; k++) p.raw.jointSetLimits(p.joint.handle, 3 + k, p.loose[k][0], p.loose[k][1]);
+  }
+  close(p, t) {
+    const f = smooth((t - p.since) / .4); if (f >= 1) p.closing = false;
+    for (let a = 0; a < 3; a++) p.raw.jointSetLimits(p.joint.handle, 3 + a, p.loose[a][0] + (p.limits[a][0] - p.loose[a][0]) * f, p.loose[a][1] + (p.limits[a][1] - p.loose[a][1]) * f);
   }
 
   /** The killing blow. */
   strike(o, torso) {
     const { by, parts } = this, { dx = 0, dy = 0, dz = 0, part: zone = 1, blast } = o, power = o.power ?? 1, rnd = () => Math.random() - .5;
-    const fall = FALL[zone] || FALL[1]; this.limp = blast ? .4 : fall.rest; this.legs = blast ? .4 : fall.legs; this.stand = blast ? 0 : fall.stand; this.weak = null;
+    const fall = FALL[zone] || FALL[1]; this.limp = blast ? .4 : fall.rest; this.legs = blast ? .4 : fall.legs; this.stand = blast ? 0 : fall.stand; this.weak = null; this.whip = !blast && fall.whip ? WHIP : 0;
     if (blast) {
       const k = clamp(power, .2, 1.6), l = Math.hypot(dx, dz) || 1, X = dx / l, Z = dz / l;
       // Thrown as a whole, turning: the trunk catches more of the wave than the feet, which are left behind.
@@ -118,32 +128,40 @@ export class Ragdoll {
     // What moves people is mostly their own recoil from the wound; heavier rounds only add to it.
     const force = .7 + .3 * Math.min(power, 2.4);
     for (const p of parts) if (!p.limb) { const k = p.d.mass * force * (fall[p.kind] ?? fall.chest); p.body.applyImpulse({ x: dx * k + rnd() * p.d.mass * .22, y: 0, z: dz * k + rnd() * p.d.mass * .22 }, true); }
+    if (this.whip && by.head) { // the head turns about the neck, away from the shot, faster than anything else moves
+      const w = by.head.body.angvel(), k = fall.whip * force; by.head.body.setAngvel({ x: w.x + dz * k, y: w.y + rnd() * 5, z: w.z - dx * k }, true); by.head.fold = by.head.start;
+    }
     if (zone === 3) this.weak = hit.name.slice(-1);      // that leg goes at once, the other tries for a moment
   }
 
   /** Before each physics step: fading muscles, closing limits, and a gentle hand on the brake once he is down. */
   control() {
     if (this.asleep) return; const t = this.t += H;
-    for (const p of this.parts) if (p.joint) this.untwist(p);
+    for (const p of this.parts) if (p.joint) { this.untwist(p); if (p.closing && !p.over) this.close(p, t); }
     if (t < 1.1) for (const p of this.parts) {
-      if (!p.joint) continue; const s = p.spec, left = p.name.slice(-1) === this.weak, leg = p.kind === 'thigh' || p.kind === 'shin' || p.kind === 'foot';
+      if (!p.joint) continue; const s = p.spec, neck = this.whip && p.kind === 'head', left = p.name.slice(-1) === this.weak, leg = p.kind === 'thigh' || p.kind === 'shin' || p.kind === 'foot';
       let give = s.give * p.wild * (leg ? this.legs : this.limp); if (this.weak && leg) give *= left ? .25 : 2; if (this.weak && !leg) give *= 1.3;
       const wait = leg && !left ? this.stand : 0, u = t - wait, held = 1 - smooth(u / give), going = p.fold === p.start ? 0 : smooth(u / give) * (1 - smooth((u - give) / .45)) * (this.limp < .5 ? .6 : 1);
-      if (held > 0 || going > 0 || !p.loosened) {
+      if (neck) this.slacken(p, t); else if (held > 0 || going > 0 || !p.loosened) {
         const k = s.hold * (leg && !left && this.stand ? LOAD : 1) * held + (s.pull || 22) * going, c = s.slack + Math.sqrt(s.hold * (leg && !left && this.stand ? LOAD : 1)) * 1.1 * held; if (!(held > 0) && !(going > 0)) p.loosened = true;
         const f = held / (held + going * .4 + 1e-4); for (let a = 0; a < 3; a++) p.raw.jointConfigureMotor(p.joint.handle, 3 + a, p.start[a] * f + p.fold[a] * (1 - f), 0, p.over ? 0 : k, c);
       }
-      if (p.closing && !p.over) { const f = smooth(t / .4); for (let a = 0; a < 3; a++) p.raw.jointSetLimits(p.joint.handle, 3 + a, p.loose[a][0] + (p.limits[a][0] - p.loose[a][0]) * f, p.loose[a][1] + (p.limits[a][1] - p.loose[a][1]) * f); if (f >= 1) p.closing = false; }
       if (p.ghost && ((t * 60 | 0) & 3) === 0) this.unghost(p);
     }
   }
 
+  /** The neck of a man hit in the head: nothing holds it at first, then only the weight of flesh. */
+  slacken(p, t) {
+    const f = smooth(t / this.whip - .6), c = 4 + p.spec.slack * f; for (let a = 0; a < 3; a++) p.raw.jointConfigureMotor(p.joint.handle, 3 + a, 0, 0, p.over ? 0 : (a ? 45 : 12) * f, c);
+  }
+
   /** Rapier measures a joint by the shorter way round, so its limits swap sides, violently, as a limb passes half a turn.
-   *  Before that can happen the limits are lifted and the limb is eased back by hand. */
+   *  Before that can happen the limits are lifted and the limb is eased back by hand. They return from where it is by then:
+ *  limits it was still outside of would tear the arm off. */
   untwist(p) {
     const a = p.parent.rec.a, b = p.rec.a, rel = qmul({ x: -a[10], y: -a[11], z: -a[12], w: a[13] }, { x: b[10], y: b[11], z: b[12], w: b[13] }), s = rel.w < 0 ? -1 : 1, w = rel.w * s;
     if (!p.over && w < .3) { p.over = true; for (let k = 0; k < 3; k++) p.raw.jointSetLimits(p.joint.handle, 3 + k, -3.14, 3.14); }
-    if (!p.over) return; if (w > .46) { p.over = false; for (let k = 0; k < 3; k++) p.raw.jointSetLimits(p.joint.handle, 3 + k, p.limits[k][0], p.limits[k][1]); p.closing = false; return; }
+    if (!p.over) return; if (w > .46) { p.over = false; this.loosen(p, angles(rel)); return; }
     const back = qrot({ x: a[10], y: a[11], z: a[12], w: a[13] }, rel), v = p.body.angvel(), u = p.parent.body.angvel(), l = Math.hypot(back.x, back.y, back.z) || 1, k = s / l;
     const pace = ((v.x - u.x) * back.x + (v.y - u.y) * back.y + (v.z - u.z) * back.z) * k, add = clamp(-3.5 - pace, -2, 0) * k; if (add) p.body.setAngvel({ x: v.x + back.x * add, y: v.y + back.y * add, z: v.z + back.z * add }, true);
   }

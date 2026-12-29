@@ -310,10 +310,15 @@ export function createEffects({ scene, camera, world, sampleLight, U, material, 
       const l = Math.hypot(dx, dy, dz) || 1, v = 2400 / l; emit(K.spark, x, y, z, dx * v, dy * v, dz * v, .07, 2.8, 1.8, .8, .8, .016, .09);
       for (let i = 0; i < 2; i++) emit(K.spark, x, y, z, dx * v * .12 + spread(70), dy * v * .12 + spread(70) + 30, dz * v * .12 + spread(70), .07 + rnd() * .08, 2.4, 1.4, .55, .7, .012, .10, -GRAVITY);
     },
-    blood(x, y, z, dx, dy, dz) {
+    // head: a finer mist that leaves the far side with the round, and dust off the helmet where it went in
+    blood(x, y, z, dx, dy, dz, head = false) {
       const l = Math.hypot(dx, dy, dz) || 1; dx /= l; dy /= l; dz /= l; shade(x, y, z); const k = lit[0] * .6 + .1;
       for (let i = 0; i < 2; i++) emit(K.puff, x, y, z, dx * (30 + i * 45) + spread(9), dy * 40 + spread(9), dz * (30 + i * 45) + spread(9), .2 + rnd() * .14, .20 * k, .018 * k, .013 * k, .42, 1, 4.5 + i * 1.6, -120);
       for (let i = 0; i < 4; i++) emit(K.drop, x, y, z, dx * 110 + spread(48), dy * 80 + spread(40) + 25, dz * 110 + spread(48), .25 + rnd() * .2, .15 * k, .010 * k, .008 * k, .85, .016, .18, -GRAVITY);
+      if (!head) return; const X = x + dx * 7, Y = y + dy * 7, Z = z + dz * 7, g = lit[0] * .34 + .05;
+      for (let i = 0; i < 3; i++) emit(K.puff, X, Y, Z, dx * (90 + i * 75) + spread(16), dy * 90 + spread(14) + 8, dz * (90 + i * 75) + spread(16), .26 + rnd() * .16, .17 * k, .016 * k, .012 * k, .40, 1.4, 6.5 + i * 2, -90);
+      for (let i = 0; i < 5; i++) emit(K.drop, X, Y, Z, dx * 210 * (.5 + rnd()) + spread(60), dy * 150 + spread(50) + 45, dz * 210 * (.5 + rnd()) + spread(60), .3 + rnd() * .25, .15 * k, .010 * k, .008 * k, .85, .016, .18, -GRAVITY);
+      emit(K.puff, x, y, z, -dx * 34 + spread(8), 12, -dz * 34 + spread(8), .3, g, g * .95, g * .85, .3, .8, 4.5, -10);
     },
     splat(x, y, z, nx, ny, nz) { shade(x + nx * 2, y + ny * 2, z + nz * 2); decal(D.blood, x, y, z, nx, ny, nz, 3 + rnd() * 2.5, .055 * lit[0], .008 * lit[1], .006 * lit[2]); },
     muzzle(x, y, z, dx, dy, dz) {

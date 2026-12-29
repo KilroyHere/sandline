@@ -51,6 +51,18 @@ test('where a man is hit decides how he falls', () => {
   assert.ok(head[0] > 4, `the head snaps back at once: ${f(head)}`); assert.ok(chest[3] < 17, `the legs carry him for a moment, free fall would be 21: ${f(chest)}`); assert.ok(chest[1] > 9 && chest[2] > 4, `knocked back: ${f(chest)}`); assert.ok(belly[2] > belly[1], `folds over the wound: ${f(belly)}`); assert.ok(Math.abs(leg[1]) < 8, `a leg shot does not throw the trunk: ${f(leg)}`);
 });
 
+test('a round to the head snaps it away from the shot, ahead of the shoulders', () => {
+  const up = new THREE.Vector3(), tip = (b, dx, dz) => { b.matrixWorld.extractBasis(new THREE.Vector3(), up, new THREE.Vector3()); up.normalize(); return Math.atan2(up.x * dx + up.z * dz, up.y) * 57.3; };
+  for (const [name, dx, dz] of [['front', 0, 1], ['behind', 0, -1], ['left', 1, 0], ['right', -1, 0]]) {
+    let head = 0, ahead = 0, early = 0; const n = 6;
+    for (let i = 0; i < n; i++) {
+      const m = new MockSoldier().stand(-1000, 0, -60, 0), at = b => tip(m.bones[b], dx, dz), h = at('head'), c = at('chest');
+      S.ragdoll(m, { dx, dy: 0, dz, part: 0, x: -1000 - dx * 5, y: 66, z: -60 - dz * 5, power: 1 }); run(.05); early += (at('head') - h - at('chest') + c) / n; run(.05); head += (at('head') - h) / n; ahead += (at('head') - h - at('chest') + c) / n; run(1); S.release(m);
+    }
+    assert.ok(early > 19, `${name}: the neck gives at once ${early}`); assert.ok(head > 40 && head < 95, `${name}: head tips ${head}`); assert.ok(ahead > 25 && ahead < 75, `${name}: neck bends ${ahead}`);
+  }
+});
+
 test('clutter at rest stays at rest', () => {
   S.reset(); run(1); assert.equal(S.active.length, 0); const was = S.props.map(r => [...r.a.slice(7, 10)]);
   for (const r of S.props) r.body.wakeUp(); S.busy = 2; run(5);
@@ -66,8 +78,9 @@ test('brass, magazines and guns land on the floor and lie still', () => {
 
 test('bullets break vessels and push the rest; reset puts everything back', () => {
   S.reset(); const pick = n => S.props.find(r => r.name === n && !r.broken), aim = (r, p = 1) => S.bullet(r.a[7] + 60, r.a[8] + 1, r.a[9], -1, 0, 0, 90, p), pot = pick('pot'), can = pick('can'), crate = pick('crate'), at = r => [r.a[7], r.a[8], r.a[9]], c0 = at(can), k0 = at(crate);
-  aim(pot); assert.ok(pot.broken && S.shardPools.pot[0].list.filter(r => r.used).length === 4); aim(can); S.bullet(crate.a[7], crate.a[8] + 40, crate.a[9], 0, -1, 0, 60, 1); run(3);
-  const moved = (r, a) => Math.hypot(r.a[7] - a[0], r.a[8] - a[1], r.a[9] - a[2]); assert.ok(moved(can, c0) > 5, `can moved ${moved(can, c0)}`); assert.ok(moved(crate, k0) < 4); assert.ok(heard.pot_break);
+  aim(pot); assert.ok(pot.broken && S.shardPools.pot[0].list.filter(r => r.used).length === 4); aim(can); S.bullet(crate.a[7], crate.a[8] + 40, crate.a[9], 0, -1, 0, 60, 1);
+  const moved = (r, a) => Math.hypot(r.a[7] - a[0], r.a[8] - a[1], r.a[9] - a[2]); let far = 0; for (let i = 0; i < 180; i++) { S.step(DT); far = Math.max(far, moved(can, c0)); } // it may bounce back
+  assert.ok(far > 5, `can flew ${far}`); assert.ok(moved(crate, k0) < 4); assert.ok(heard.pot_break);
   S.blast(pot.a[7] + 40, pot.a[8], pot.a[9], 350, 1); run(3); S.reset(); assert.ok(moved(can, c0) < .1 && !pot.broken); run(.2); assert.equal(S.active.length, 0);
 });
 

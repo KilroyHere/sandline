@@ -148,7 +148,7 @@ export class PlayerModel {
     this.quiet = 0; this.effort = Math.min(1, this.effort + 0.12 * power);
     const l = Math.hypot(dx, dz) || 1, sin = Math.sin(this.root.rotation.y), cos = Math.cos(this.root.rotation.y), k = clamp(power, 0, 2.5);
     const x = (dx * cos - dz * sin) / l * k, z = (dx * sin + dz * cos) / l * k; // to the model's right, to its back
-    if (part === 0) { this.nodX.kick(z * 0.42); this.nodZ.kick(x * -0.36); this.flinchX.kick(z * 0.07); }
+    if (part === 0) { this.nodX.kick(z * 0.62); this.nodZ.kick(x * -0.52); this.flinchX.kick(z * 0.16); this.flinchZ.kick(x * -0.13); this.push.kick(z * 1.6); this.pushX.kick(x * 1.6); } // the head snaps and takes the shoulders with it
     else if (part === 1) { this.flinchX.kick(z * 0.15); this.flinchZ.kick(x * -0.13); this.flinchTwist.kick((this.kickSide = -(this.kickSide || 1)) * 0.17 * k); this.nodX.kick(z * -0.12); this.push.kick(z * 1.1); this.pushX.kick(x * 1.1); }
     else if (part === 2) { this.fold.kick(0.2 * k); this.push.kick(z * 1.8); this.pushX.kick(x * 1.6); this.nodX.kick(-0.12 * k); }
     else { this.limp = Math.min(1, this.limp + 0.45 + 0.4 * k); this.limpSide = x > 0 ? -1 : 1; this.buckle.kick(4.6 * k); this.fold.kick(0.1 * k); // the leg gives, and is favoured for a while
