@@ -3,6 +3,7 @@
 // key: one letter of its own, for the codes of public matches.
 export const MAPS = [
   { id: 'town', key: 't', name: 'Town', line: 'Desert streets, a raised court and a covered market.', files: () => [import('./town.js'), import('./town.baked.js')] },
+  { id: 'terraces', key: 's', name: 'Terraces', line: 'A hillside village: three levels, stairs, a chapel and a mill.', files: () => [import('./terraces.js'), import('./terraces.baked.js')] },
 ];
 export const isMap = id => typeof id === 'string' && MAPS.some(m => m.id === id);
 /** The map on this list with that id, or the first one. */

@@ -210,7 +210,7 @@ export class Game {
     const NAV = this.world.map.baked.NAV, spawns = this.world.map.spawns; let best = null, score = -1e9; const elim = this.match.mode >= 2, side = this.match.mode === 3 ? this.bomb.attacking(e) ? -1 : 1 : (e.team === 1) === !!(this.match.round & 1) ? -1 : 1; // sides swap every round, in bomb defusal the people do at half time
     const area = spawns[side < 0 ? 0 : 1], out = n => n[0] < area.x0 || n[0] > area.x1 || n[2] < area.z0 || n[2] > area.z1 || Math.abs(n[1] - (area.y || 0)) > 20;
     for (let i = 0; i < (elim ? 160 : 28); i++) {
-      const n = NAV[(Math.random() * NAV.length) | 0]; if (n[1] > 100 || n.length < 9 || elim && out(n)) continue; let near = 1600, s = Math.random() * 150;
+      const n = NAV[(Math.random() * NAV.length) | 0]; if (n[1] > (this.world.map.tiers?.at(-1) ?? 100) || n.length < 9 || elim && out(n)) continue; let near = 1600, s = Math.random() * 150;
       for (const o of this.list) if (o !== e && o.alive) {
         const d = Math.hypot(o.x - n[0], o.z - n[2]); if (!this.isFoe(e, o)) { if (d < 60) s -= 900; else if (d < 700) s += 80; continue; }
         near = Math.min(near, d); if (d < 2200 && this.world.clear(o.x, o.y + 60, o.z, n[0], n[1] + 60, n[2])) s -= 700;

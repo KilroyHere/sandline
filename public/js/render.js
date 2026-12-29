@@ -7,6 +7,7 @@ import { MAT, SUN, ATLAS, buildGeometry } from './map.js';
 import { LAYER, buildTextures, breathe } from './textures.js';
 import { createEffects } from './effects.js';
 import { detailTexture, DETAIL_GLSL } from './models/detail.js';
+import { growTrees } from './trees.js';
 
 THREE.ColorManagement.enabled = false;
 
@@ -86,8 +87,8 @@ const WORLD_FS = COMMON + SHADOW + FLASH + /* glsl */`
 uniform sampler2DArray uTex, uNrm; uniform sampler2D uLightMap; uniform vec3 cameraPosition;
 in vec3 vP, vN, vL; in vec4 vE, vM; in vec2 vUv; flat in float vLayer; flat in float vTint;
 out vec4 frag;
-const float GLOSS[14] = float[14](0., .02, .03, .02, .06, .12, .04, .45, .05, .08, 0., .9, 0., .4);
-const float RELIEF[14] = float[14](.45, .28, .24, .28, .6, .42, .1, .06, .1, .4, .1, 0., 0., .1); // strength of the fine grain in the normal
+const float GLOSS[15] = float[15](0., .02, .03, .02, .06, .12, .04, .45, .05, .08, 0., .9, 0., .4, .05);
+const float RELIEF[15] = float[15](.45, .28, .24, .28, .6, .42, .1, .06, .1, .4, .1, 0., 0., .1, .3); // strength of the fine grain in the normal
 // close fit to skyBase away from the sun, for faint mirrors: a fifth of the cost
 vec3 skyMirror(float y) { float k = 1. - clamp(y, 0., 1.); k *= k; return mix(vec3(.20, .50, .76), vec3(1.12, 1.03, .86), k * k); }
 float fresnel(float c) { float k = 1. - max(c, 0.), q = k * k; return q * q * k; }
@@ -438,7 +439,7 @@ function skyline(m, map) {
 }
 
 // Palm crowns and strings of pennants, all in one mesh that sways in the vertex shader.
-function foliage({ palms, bunting = [] }) {
+function foliage({ palms, bunting = [], trees = [] }) {
   const pos = [], nor = [], col = [], r = rng(9);
   const tri = (a, b, c, ca, cb, cc) => {
     const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...n) || 1; if (n[1] < 0) for (let k = 0; k < 3; k++) n[k] = -n[k];
@@ -464,6 +465,7 @@ function foliage({ palms, bunting = [] }) {
     for (let i = 0; i < 8; i++) frond(x, y - 2, z, turn + .35 + i / 8 * 6.283 + r() * .3, .30 + r() * .1, 96 + r() * 12, .72, .75 + r() * .25, false);
     for (let i = 0; i < 6; i++) frond(x, y - 6, z, turn + .2 + i / 6 * 6.283 + r() * .5, -.12, 58 + r() * 14, .75, .8 + r() * .3, true);
   }
+  growTrees(trees, pos, nor, col);
   // bunting: [from, to, sag], hung well above head height
   const reds = [.50, .085, .05], creams = [.66, .56, .42], teals = [.05, .24, .25], gold = [.60, .33, .07];
   for (const [a, b, sag] of bunting) {

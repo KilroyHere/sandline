@@ -334,8 +334,8 @@ export function createUI(handlers = {}) {
     if (!level) return null; const BOUNDS = level.bounds, MAPS = SCALE, c = doc.createElement('canvas'); c.width = Math.ceil(EX * 2 * MAPS); c.height = Math.ceil(EZ * 2 * MAPS); const g = c.getContext('2d');
     g.setTransform(MAPS, 0, 0, MAPS, EX * MAPS, EZ * MAPS); g.fillStyle = '#b89a6c'; g.fillRect(-BOUNDS.x, -BOUNDS.z, BOUNDS.x * 2, BOUNDS.z * 2);
     const path = b => { g.beginPath(); b.pts.forEach(([x, z], i) => i ? g.lineTo(x, z) : g.moveTo(x, z)); g.closePath(); };
-    const bs = level.build().filter(b => b.solid && b.y1 > 1 && b.y0 < 80).sort((a, b) => a.y1 - b.y1), tall = bs.filter(b => b.y1 > 150);
-    for (const b of bs) if (b.y1 <= 150) { path(b); g.fillStyle = b.ramp || b.pts.length === 4 && b.y1 % 16 === 0 && b.y1 <= 96 && b.min[1] >= 0 && b.side === 4 ? `rgb(${184 + b.y1 * .55},${154 + b.y1 * .6},${108 + b.y1 * .65})` : '#6d5638'; g.fill(); }
+    const up = level.tiers?.at(-1) ?? 0, WALL = up + 150, bs = level.build().filter(b => b.solid && b.y1 > 1 && (b.y0 < 80 || level.tiers?.includes(b.y0))).sort((a, b) => a.y1 - b.y1), tall = bs.filter(b => b.y1 > WALL), flat = b => up && b.side === 4 && b.y1 <= up && b.max[0] - b.min[0] > 60; // stairs and terraces are drawn by height, the rest as something in the way
+    for (const b of bs) if (b.y1 <= WALL) { path(b); g.fillStyle = b.ramp || flat(b) || b.pts.length === 4 && b.y1 % 16 === 0 && b.y1 <= 96 && b.min[1] >= 0 && b.side === 4 ? `rgb(${184 + b.y1 * .55},${154 + b.y1 * .6},${108 + b.y1 * .65})` : '#6d5638'; g.fill(); }
     g.strokeStyle = '#f7ecd9'; g.lineWidth = 16; g.lineJoin = 'round'; for (const b of tall) { path(b); g.stroke(); }
     g.fillStyle = '#17424a'; for (const b of tall) { path(b); g.fill(); }
     return c;
