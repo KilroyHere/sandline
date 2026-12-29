@@ -152,7 +152,7 @@ ${panel('settings', 'Settings', `
   ${slider('crosshair.size', 'Length', 0, 20, 1)}${slider('crosshair.gap', 'Gap', 0, 16, 1)}${slider('crosshair.thick', 'Thickness', 1, 6, 1)}
   ${toggle('crosshair.dot', 'Centre dot')}${toggle('crosshair.dynamic', 'Opens up when you move or fire')}
   <h3>Game</h3>${toggle('autoHop', 'Hold Space to keep hopping')}${toggle('hitMarks', 'Hit markers and kill messages')}${toggle('minimap', 'Show radar')}${toggle('showFps', 'Show frame rate and ping')}`)}
-${panel('controls', 'Controls', `<dl class="keys">${key('Move', 'W', 'A', 'S', 'D')}${key('Aim', 'Mouse')}${key('Fire', 'Left click')}${key('Scope or stab', 'Right click')}${key('Jump', 'Space')}${key('Crouch', 'C', 'Ctrl')}${key('Walk quietly', 'Shift')}${key('Reload', 'R')}${key('Pick up or swap a gun', 'E')}${key('Drop your gun', 'X')}${key('Weapons', '1-3', 'Wheel')}${key('Last weapon', 'Q')}${key('HE grenade', '4')}${key('Flashbang', '5')}${key('Smoke', '6')}${key('Next grenade', 'G')}${key('Inspect', 'F')}${key('Plant or defuse', 'E')}${key('Loadout or buy', 'B')}${key('Scores', 'Tab')}${key('Chat', 'T')}${key('Menu', 'Esc')}</dl>
+${panel('controls', 'Controls', `<dl class="keys">${key('Move', 'W', 'A', 'S', 'D')}${key('Aim', 'Mouse')}${key('Fire', 'Left click')}${key('Scope or stab', 'Right click')}${key('Jump', 'Space')}${key('Crouch', 'C', 'Ctrl')}${key('Walk quietly', 'Shift')}${key('Reload', 'R')}${key('Pick up or swap a gun', 'E')}${key('Drop your gun', 'X')}${key('Weapons', '1-3', 'Wheel')}${key('Console', '`')}${key('Last weapon', 'Q')}${key('HE grenade', '4')}${key('Flashbang', '5')}${key('Smoke', '6')}${key('Next grenade', 'G')}${key('Inspect', 'F')}${key('Plant or defuse', 'E')}${key('Loadout or buy', 'B')}${key('Scores', 'Tab')}${key('Chat', 'T')}${key('Menu', 'Esc')}</dl>
   <p class="tip">A mouse is best. On a trackpad, hold <kbd>V</kbd> to fire while you aim.</p>`)}
 <section id="load" role="dialog" aria-label="Loadout" hidden><header><h2>Loadout</h2><p>Press a number to pick, <kbd>B</kbd> to close</p></header><div class="grid">${[0, 1, 2, 3].map(w => gunCard(w, w + 1)).join('')}</div><div class="grid two">${[4, 5].map(w => gunCard(w, w + 1)).join('')}</div></section>
 <div id="stat" role="status" hidden></div>`;
@@ -268,7 +268,7 @@ export function createUI(handlers = {}) {
   chatIn.addEventListener('keydown', e => { if (chatOpening && e.repeat) e.preventDefault(); else chatOpening = false; });
   chatIn.addEventListener('beforeinput', e => { if (chatOpening) e.preventDefault(); });
   chatIn.addEventListener('blur', () => { if (doc.hasFocus()) closeChat(); });
-  const isTyping = () => chatOpen || doc.activeElement === nameEl || doc.activeElement === joinEl;
+  const isTyping = () => chatOpen || !!H.busy?.() || doc.activeElement === nameEl || doc.activeElement === joinEl;
 
   // ---------- HUD parts ----------
   const hpBox = $('#vit'), hpT = $('.hp .big'), hpB = $('.hp .bar i'), arT = $('.ar .big'), arB = $('.ar .bar i'), low = $('#low');
@@ -365,6 +365,8 @@ export function createUI(handlers = {}) {
   const teamCls = t => t === 1 ? 't1' : t === 2 ? 't2' : '';
 
   const api = {
+    /** Change one setting from outside the menu, within its limits. */
+    set(k, v) { const [a, b] = k.split('.'), lim = b ? XLIMITS[b] : LIMITS[a]; put(k, lim ? clamp(v, ...lim) : v); changed(); },
     settings: S, root, canvas: doc.getElementById('view'), radarCanvas: radar,
     loading(f, label) {
       if (!loading) return; if (f < 1) { loading.classList.remove('done'); loading.inert = false; }

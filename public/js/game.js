@@ -1,6 +1,6 @@
 // Match simulation. Each client owns its own player; the host client also owns the bots and the match clock.
 // Shooters decide hits on what they saw, victims apply the damage, so gunfire feels instant at any ping.
-import { step, newBody, TICK } from './physics.js';
+import { step, newBody, TICK, MOVE } from './physics.js';
 import { WEAPONS, Arsenal } from './weapons.js';
 import { bullet, melee, applyArmor, stepNade, blast, smokeBlocks, NADE } from './combat.js';
 import { Nav, BotBrain } from './bots.js';
@@ -9,7 +9,7 @@ import { PlayerModel, gunGeometry } from './models.js';
 import { Punch } from './punch.js';
 import { BombMode } from './bomb.js';
 import { Drops } from './drops.js';
-import { T } from './rounds.js';
+import { T, packGear } from './rounds.js';
 import * as THREE from './vendor/three.module.min.js';
 
 const F = { ground: 1, duck: 2, walk: 4, reload: 8, alive: 16, scoped: 32, protect: 64, use: 128 };
@@ -23,6 +23,8 @@ const v3 = new THREE.Vector3(), num = (v, d = 0) => (Number.isFinite(v) ? v : d)
 const wrap = a => { a %= 6.283185307; return a > Math.PI ? a - 6.283185307 : a < -Math.PI ? a + 6.283185307 : a; };
 const lerpA = (a, b, f) => a + wrap(b - a) * f;
 const text = (s, n) => String(s ?? '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202f\u2060-\u206f]/g, '').slice(0, n);
+
+const GRAVITY = MOVE.gravity, STILL = { f: 0, s: 0, yaw: 0, pitch: 0 }, still = e => { STILL.yaw = e.yaw; STILL.pitch = e.pitch; return STILL; };
 
 class Entity {
   constructor(id, name, kind) {
@@ -49,6 +51,31 @@ export class Game {
     this.cam = { x: 0, y: 80, z: 0, yaw: 0, pitch: 0 }; this.punch = new Punch(); A.setOccluder?.((x, y, z) => this.occ(x, y, z)); this.bomb = new BombMode(this); this.drops = new Drops(this);
   }
   makeModel() { const m = new PlayerModel(this.R.actorMaterial); m.root.visible = false; m.groundAt = (x, y, z) => this.ground(x, y, z); this.R.scene.add(m.root); return m; }
+
+  // ---------- console ----------
+  // What the console may bend. Only a match without other people has any of it, and every match starts straight.
+  get sandbox() { return this.active && this.offline; }
+  straighten() { this.cheats = { god: false, noclip: false, ammo: 0, stop: false, speed: 1 }; MOVE.gravity = GRAVITY; }
+  place(x, y, z) { const b = this.me.body, p = this.me.prev; b.x = p.x = x; b.y = p.y = y + .1; b.z = p.z = z; b.vx = b.vy = b.vz = b.smooth = 0; this.me.x = x; this.me.y = y; this.me.z = z; }
+  /** Out of noclip: he drops where he is if the town's floor is below him. In a wall, on a roof or outside, back to the nearest street. */
+  land() {
+    const b = this.me.body, n = this.nav, i = n.nearest(b.x, Math.min(b.y, 200), b.z), r = this.world.trace(b.x, b.y + 37, b.z, b.x, b.y - 4000, b.z, 16, 36, 16), floor = b.y + 1 - r.f * 4037;
+    if (r.startSolid || r.f >= 1 || Math.hypot(n.x[i] - b.x, n.z[i] - b.z) > 80 || Math.abs(n.y[i] - floor) > 40) this.place(n.x[i], n.y[i], n.z[i]); else b.vx = b.vy = b.vz = 0; // straight down, not over the wall
+  }
+  fly(b, c, dt) {
+    const cp = Math.cos(this.me.pitch), f = c.f * cp, s = Math.sin(c.yaw), k = Math.cos(c.yaw), v = c.walk ? 200 : 700; b.vx = (-s * f + k * c.s) * v; b.vz = (-k * f - s * c.s) * v; b.vy = (c.f * Math.sin(this.me.pitch) + (c.jump ? 1 : 0) - (c.duck ? 1 : 0)) * v;
+    b.x = clamp(b.x + b.vx * dt, -4000, 4000); b.y = clamp(b.y + b.vy * dt, -500, 3000); b.z = clamp(b.z + b.vz * dt, -4000, 4000); b.ground = b.duck = b.jumped = false; b.duckAmt = b.landed = b.smooth = 0; b.eye = MOVE.eyeStand;
+  }
+  grant(w) { // the shop without the till: guns 0 to 5, grenades 7 to 9, vest 10, with helmet 11, kit 12, health 13
+    const me = this.me, g = me.gun, p = this.match.mode === 3 ? this.bomb.rules.purse(me.id) : null;
+    if (w < 6) { const old = g.slots[w < 4 ? 0 : 1]; if (old >= 0 && old !== w) g.release(old); g.take(w, WEAPONS[w].mag, WEAPONS[w].reserve); if (p) { if (w < 4) p.primary = w; else p.secondary = w; } }
+    else if (w < 10) { g.mag[w] = 1; if (p) p.nades |= 1 << w - 7; } else if (w === 12) { me.kit = true; if (p) p.kit = true; } else if (w === 13) me.hp = 100;
+    else { me.armor = 100; if (w === 11) me.helmet = true; if (p) { p.armor = 100; p.helmet ||= w === 11; } } if (p) me.gear = packGear(p);
+  }
+  restart() {
+    for (const c of this.corpses) this.retire(c.model); this.corpses.length = this.nades.length = this.smokes.length = 0; this.R.fx.smokeClear?.();
+    this.newMatch(); for (const e of [...this.list]) if (e.owned) this.spawn(e); this.view.setVisible(true); this.balance(); this.sim?.reset();
+  }
 
   // ---------- session ----------
   async start({ net, code, name, gameMode, bots, difficulty, loadout, watch = false }) {
@@ -78,6 +105,7 @@ export class Game {
     return true;
   }
   stop() {
+    this.straighten();
     if (this.net) { this.net.onState = this.net.onLeave = () => {}; this.net.leave(); }
     for (const e of [...this.list]) this.remove(e);
     for (const c of this.corpses) this.retire(c.model); this.corpses.length = 0; this.world.smokes = this.smokes = []; this.world.dyn = []; this.R.fx.smokeClear?.(); this.active = false; this.net = null; this.frameAt = undefined; this.me = this.spec = this.held = null; this.watching = false; this.peers.clear(); this.nades.length = 0; this.match = null; this.host = false; for (const m of this.nadeMeshes) m.visible = false; this.view.setVisible(false); this.bomb.stop(); this.drops.clear();
@@ -179,12 +207,12 @@ export class Game {
     }
     return best || NAV[0];
   }
-  spawn(e) {
+  spawn(e, primary = -1, secondary = -1) {
     const n = this.pickSpawn(e); Object.assign(e.body, newBody(n[0], n[1] + .5, n[2])); e.prev.x = e.x = e.rx = n[0]; e.prev.y = e.y = e.ry = n[1]; e.prev.z = e.z = e.rz = n[2]; e.prev.eye = e.eye = 64; e.prev.yaw = undefined;
     // face the longest view
     let far = 0, yaw = 0; for (let i = 0; i < 12; i++) { const a = i * .5236, f = this.world.trace(n[0], n[1] + 60, n[2], n[0] - Math.sin(a) * 2000, n[1] + 60, n[2] - Math.cos(a) * 2000).f; if (f > far) { far = f; yaw = a; } }
     e.yaw = yaw; e.pitch = 0; e.hp = 100; e.armor = 100; e.alive = true; e.life = (e.life + 1) & 1023; e.protectUntil = this.time + PROTECT; e.protect = true; e.spawnedAt = this.time; e.stride = 0; e.lightAt = 0;
-    e.blind = 0; e.gun.endless = e.kind === 'bot' || this.match.mode < 2; e.gun.give(e.loadout.primary, e.loadout.secondary); if (this.match.mode === 3) this.bomb.outfit(e, true); e.weapon = e.gun.cur; this.leaveBody(e); e.dead = 0;
+    e.blind = 0; e.gun.endless = e.kind === 'bot' || this.match.mode < 2; e.gun.give(primary < 0 ? e.loadout.primary : primary, secondary < 0 ? e.loadout.secondary : secondary); if (this.match.mode === 3) this.bomb.outfit(e, true); e.weapon = e.gun.cur; this.leaveBody(e); e.dead = 0;
     if (e.brain) e.brain.reset();
     if (e.kind === 'me') { this.punch.reset(); this.view.setTeam(e.team); this.view.equip(e.weapon); this.ui.death(null); this.A.play('respawn'); this.R.setFov(this.fov()); this.killer = null; }
   }
@@ -192,6 +220,7 @@ export class Game {
   frozen() { return this.match.mode >= 2 && this.match.rs === 0; } // after a round is won you can still move and shoot
   setLoadout(l) {
     const me = this.me; if (!me) return; me.loadout = l; if (this.match?.mode === 3) return; // guns are bought
+    me.wants = true;
     if (me.alive && (this.time - me.spawnedAt < 12 || me.protect || this.frozen())) { me.gun.give(l.primary, l.secondary); this.view.equip(me.gun.cur); }
   }
 
@@ -265,6 +294,7 @@ export class Game {
     if (t.owned) this.damage(t, src, dmg, part, w, dx, dy, dz); else this.push([EV.hit, src.id, t.id, dmg, part, w, t.life, Math.round(dx * 100), Math.round(dy * 100), Math.round(dz * 100)], 1.5);
   }
   damage(t, src, raw, part, w, dx = 0, dy = 0, dz = 0) {
+    if (t === this.me && this.cheats.god) return;
     if (!t.alive || t.protect || this.match?.phase || this.frozen()) return; const covered = part !== 3 && !(this.match.mode === 3 && part === 0 && !t.helmet), padded = covered && t.armor > 0, lost = applyArmor(t, raw, w, covered);
     this.flinchBody(t, part, dx, dy, dz, w, raw);
     t.body.tag = Math.min(t.body.tag, w === 2 ? .35 : .55); const shove = w > 6 ? raw * 3.2 : raw * .25; t.body.vx += dx * shove; t.body.vz += dz * shove; if (w > 6 && raw > 30) { t.body.vy = Math.max(t.body.vy, 150); t.body.ground = false; }
@@ -394,7 +424,7 @@ export class Game {
     if (me.alive) {
       const p = me.prev, b = me.body; p.x = b.x; p.y = b.y + b.smooth; p.z = b.z; p.eye = b.eye;
       const c = me.cmd; c.yaw = me.yaw; c.max = me.gun.maxSpeed; if (!live) { c.f = c.s = 0; c.jump = c.fire = c.fire2 = false; } if (this.match.mode === 3) this.bomb.hands(me, c, live);
-      step(W, b, c, dt, me); this.separate(me, dt); this.after(me, c, dt); me.gun.update(dt, c, b); c.reload = false;
+      if (this.cheats.noclip) this.fly(b, c, dt); else { step(W, b, c, dt, me); this.separate(me, dt); } this.after(me, c, dt); me.gun.update(dt, c, b); c.reload = false; if (this.cheats.ammo) this.topUp(me.gun);
       me.x = b.x; me.y = b.y; me.z = b.z; me.eye = b.eye;
     } else if (!this.match.phase && this.time > me.respawn) { this.spawn(me); this.view.setVisible(true); }
     if (this.match.mode === 3 && this.host) this.bomb.think(live); this.drops.tick();
@@ -404,7 +434,7 @@ export class Game {
       const b = e.body, h = dt * 2, p = e.prev; p.x = b.x; p.y = b.y + b.smooth; p.z = b.z; p.eye = b.eye; p.yaw = e.yaw; p.pitch = e.pitch; e.stamp = this.time;
       this.enemies.length = 0; if (live) for (const o of this.list) if (o.alive && this.isFoe(e, o)) this.enemies.push(o); this.allies.length = 0; if (this.match.mode) for (const o of this.list) if (o !== e && o.alive && o.team === e.team) this.allies.push(o);
       const s = e.see; s.yaw = e.yaw; s.pitch = e.pitch; s.weapon = e.gun.cur; s.ammo = e.gun.mag[e.gun.cur]; s.reloading = !!e.gun.reloading; s.hp = e.hp; s.blind = e.blind = Math.max(0, e.blind - h); s.mode = Math.min(2, this.match.mode); s.timeLeft = this.match.mode === 3 ? 99 : this.match.left; s.job = this.match.mode === 3 ? live && !(e.job?.on && e.job.urgent) && this.drops.fetch(e) || (e.job?.on ? e.job : null) : undefined; s.allies = this.allies; s.world = W; s.nades = e.nadeCount ??= { 7: 1, 8: 1, 9: 1 }; for (let k = 7; k < 10; k++) s.nades[k] = e.gun.mag[k]; s.primary = e.gun.slots[0]; s.secondary = e.gun.slots[1]; s.punchP = e.gun.pattern(1) * .0174533; s.punchY = -e.gun.pattern(0) * .0174533;
-      const c = e.brain.think(s, this.enemies, h, this.time); e.yaw = c.yaw; e.pitch = clamp(c.pitch, -1.5, 1.5); c.max = e.gun.maxSpeed; if (!live) { c.f = c.s = 0; c.fire = false; } e.use = !!c.use && live;
+      const c = this.cheats.stop ? still(e) : e.brain.think(s, this.enemies, h, this.time); e.yaw = c.yaw; e.pitch = clamp(c.pitch, -1.5, 1.5); c.max = e.gun.maxSpeed; if (!live) { c.f = c.s = 0; c.fire = false; } e.use = !!c.use && live;
       step(W, b, c, h, e); this.separate(e, h); e.x = b.x; e.y = b.y; e.z = b.z; e.eye = b.eye; this.after(e, c, h);
       if (c.weapon !== undefined && c.weapon !== e.gun.cur) e.gun.select(c.weapon);
       const a = e.cmdA; a.fire = !!c.fire && live; a.reload = !!c.reload; a.scope = !!c.scope; e.gun.update(h, a, b);
@@ -414,6 +444,7 @@ export class Game {
     for (let i = W.smokes.length - 1; i >= 0; i--) { const s = W.smokes[i]; s.age += dt; s.density = s.age < 1 ? s.age : s.age > 15 ? 1 - (s.age - 15) / 3 : 1; if (s.age > 18) W.smokes.splice(i, 1); }
     this.clock();
   }
+  topUp(g) { if (this.cheats.ammo === 1 && g.cur < 6) g.mag[g.cur] = g.def.mag; if (!g.throwing) for (let k = 7; k < 10; k++) g.mag[k] = 1; g.refill(); }
   separate(e, dt) { // bodies are solid; this only eases apart two that already overlap after a spawn or lag
     const b = e.body; for (const o of this.list) { if (o === e || !o.alive) continue; const dx = b.x - o.x, dz = b.z - o.z; if (Math.abs(dx) < 32 && Math.abs(dz) < 32 && Math.abs(b.y - o.y) < 70) { const d = Math.hypot(dx, dz), k = 1400 * dt; b.vx += (d > .1 ? dx / d : 1) * k; b.vz += (d > .1 ? dz / d : 0) * k; } }
   }
@@ -421,7 +452,7 @@ export class Game {
     const b = e.body, own = e === this.eyes; e.vx = b.vx; e.vy = b.vy; e.vz = b.vz; e.ground = b.ground; e.duckAmt = b.duckAmt; e.walk = !!c.walk || b.duck; e.reloading = !!e.gun.reloading; e.weapon = e.gun.cur;
     if (e.protect && this.time > e.protectUntil) e.protect = false;
     if (b.jumped) this.A.jump(e.x, e.y, e.z, own); if (b.landed > 60 && own) this.dip = Math.min(7, b.landed * .014); if (b.landed > 180) { this.A.land(e.x, e.y, e.z, own, b.landed); if (b.landed > 250) this.R.fx.dust(e.x, e.y + 1, e.z); this.noise(e, .4); }
-    if (b.landed > 580) { const q = (b.landed - 580) * .25; e.hp = Math.max(1, e.hp - Math.floor(q)); }
+    if (b.landed > 580 && !(own && this.cheats.god)) { const q = (b.landed - 580) * .25; e.hp = Math.max(1, e.hp - Math.floor(q)); }
     if (e.magdrop && this.time > e.magdrop) { e.magdrop = 0; if (e.gun.reloading) this.sim?.dropMag(e.weapon, e.x - Math.sin(e.yaw) * 14, e.y + e.eye - 16, e.z - Math.cos(e.yaw) * 14, e.vx, -20, e.vz); }
     if (e.magin && this.time > e.magin) { e.magin = 0; if (e.gun.reloading) this.A.play('magin', own ? undefined : { x: e.x, y: e.y + 50, z: e.z, gain: .7 }); }
     if (e.boltAt && this.time > e.boltAt) { e.boltAt = 0; if (e.gun.reloading) this.A.play('bolt', own ? undefined : { x: e.x, y: e.y + 50, z: e.z, gain: .7 }); }
@@ -433,7 +464,7 @@ export class Game {
   }
   clock() {
     const m = this.match; m.left = Math.max(0, m.end - this.time); if (m.mode === 3) this.bomb.tick(TICK); if (!this.host) return;
-    if (m.phase) { if (m.left <= 0) { this.newMatch(); for (const e of [...this.list]) if (e.owned) this.spawn(e); this.view.setVisible(true); this.balance(); this.sim?.reset(); } return; }
+    if (m.phase) { if (m.left <= 0) this.restart(); return; }
     if (m.mode === 2) return this.rounds(m); if (m.mode === 3) return this.bomb.rounds(m);
     const [a, b] = this.scores(); if (m.left <= 0 || a >= m.limit || b >= m.limit) this.endMatch();
   }
@@ -450,7 +481,9 @@ export class Game {
   newRound() {
     if (this.match.mode === 3) this.bomb.swap();
     for (const c of this.corpses) this.retire(c.model); this.corpses.length = 0; this.sim?.reset(); this.nades.length = 0; this.smokes.length = 0; this.R.fx.smokeClear?.(); this.drops.clear();
-    for (const e of [...this.list]) if (e.owned) { this.spawn(e); e.protect = false; } this.view.setVisible(true); if (!this.watching) this.spec = null; if (this.match.mode === 3) this.bomb.begin();
+    // Elimination: whoever lived keeps the guns in his hands. An empty slot, and everybody who died, gets the chosen loadout;
+    // so does someone who has picked another one in the menu since.
+    for (const e of [...this.list]) if (e.owned) { const [a, b] = this.match.mode === 2 && e.alive && !e.wants ? e.gun.slots : [-1, -1]; this.spawn(e, a, b); e.protect = e.wants = false; } this.view.setVisible(true); if (!this.watching) this.spec = null; if (this.match.mode === 3) this.bomb.begin();
   }
   roundCall() {
     if (this.match.mode === 3) return this.bomb.call();

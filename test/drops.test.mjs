@@ -47,3 +47,15 @@ test('a bot with a pistol goes and gets the rifle it can see', async () => {
   const { g, run } = await solo({ gameMode: 'bomb', bots: 1 }); g.match.end = g.time + .2; run(.4); const e = g.list.find(q => q.kind === 'bot'), p = g.bomb.rules.purse(e.id); p.primary = -1; e.gun.release(e.gun.slots[0], true); assert.ok(g.match.rs === 1); Object.assign(e.body, { x: OPEN[0], y: 0, z: OPEN[1], vx: 0, vz: 0 }); e.x = OPEN[0]; e.y = 0; e.z = OPEN[1]; put(g, -1300, 0);
   g.bomb.rules.purse('me').primary = 0; g.drops.put(g.me, 0, 30, 90, OPEN[0] - 250, 0, OPEN[1], 0); assert.ok(g.drops.fetch(e), 'it wants it'); for (let i = 0; i < 12 && e.gun.slots[0] < 0; i++) run(.5); assert.equal(e.gun.slots[0], 0); assert.equal(p.primary, 0); run(1); assert.equal(e.gun.cur, 0, 'and uses it'); g.stop();
 });
+test('elimination: the gun you hold when you survive is yours in the next round; the dead, and whoever chose anew, get the loadout', async () => {
+  const { g, run } = await solo({ gameMode: 'elim', bots: 1 }), me = g.me, next = () => { g.match.rs = 2; g.match.end = g.time; run(.1); assert.equal(g.match.rs, 0); assert.ok(me.alive); };
+  const find = w => { g.drops.list.push({ id: ++g.drops.last, w, mag: 3, res: 9, x: me.x, y: me.y, z: me.z, yaw: 0, by: 'x', at: g.time - 5 }); g.drops.grant(me, g.drops.last); };
+  find(2); find(4); assert.deepEqual([...me.gun.slots].slice(0, 2), [2, 4]); next(); assert.deepEqual([...me.gun.slots].slice(0, 2), [2, 4]); assert.equal(me.gun.mag[2], 5, 'with fresh rounds'); next(); assert.equal(me.gun.slots[0], 2, 'and the round after');
+  g.drops.throwAway(me); next(); assert.equal(me.gun.slots[0], 0, 'nobody starts without a rifle'); find(2); g.sitOut(me); next(); assert.deepEqual([...me.gun.slots].slice(0, 2), [0, 5], 'the dead start over');
+  find(2); me.spawnedAt = -99; g.match.rs = 1; g.match.end = g.time + 50; g.setLoadout({ primary: 3, secondary: 5 }); assert.equal(me.gun.slots[0], 2, 'not in the middle of a round'); next(); assert.equal(me.gun.slots[0], 3); g.stop();
+});
+test('bomb defusal: a guest who survives keeps the gun he picked up', async () => {
+  const { hub, a, b, cs, R } = await pair(), h = a.g, m = b.g.me, wait = s => go(hub, cs, s); h.match.end = h.time; wait(.5); m.pitch = -.6; assert.equal(m.gun.slots[0], -1);
+  h.drops.list.push({ id: ++h.drops.last, w: 2, mag: 5, res: 30, x: Math.round(m.x), y: Math.round(m.y), z: Math.round(m.z), yaw: 0, by: 'x', at: h.time - 5 }); wait(1.5); assert.equal(m.gun.slots[0], 2); assert.equal(R.purse(m.id).primary, 2);
+  h.match.rs = 2; h.match.end = h.time; wait(1); assert.equal(b.g.match.round, 2); assert.ok(m.alive); assert.deepEqual([m.gun.slots[0], R.purse(m.id).primary], [2, 2]); a.g.stop(); b.g.stop();
+});

@@ -8,11 +8,17 @@ import { ViewModel, prebuildPlayers } from './models.js';
 import { connect, every } from './net.js';
 import { Input } from './input.js';
 import { Game } from './game.js';
+import { createCommands, createConsole } from './console.js';
 
 const A = createAudio(); let R, game, net, input, view, world, state = 'loading', busy = false;
 const ui = createUI({
   onPlay: play, onResume: () => { A.unlock(); input.lock(); }, onLeave: leave, onLoadout: l => { game?.setLoadout({ ...l }); if (state === 'game') { ui.loadout(false); relock(); } },
-  onBuy: item => { const no = game?.bomb.request(item); A.play(no ? 'dry' : 'magin'); }, onSettings: apply, onChat: s => { game?.chat(s); if (state === 'game' && !input.locked) relock(); }, onHover: () => A.play('hover'), onClick: () => { A.unlock(); A.play('click'); },
+  onBuy: item => { const no = game?.bomb.request(item); A.play(no ? 'dry' : 'magin'); }, onSettings: apply, onChat: s => { game?.chat(s); if (state === 'game' && !input.locked) relock(); }, onHover: () => A.play('hover'), onClick: () => { A.unlock(); A.play('click'); }, busy: () => con?.open,
+});
+const commands = createCommands({ game: () => game, ui, leave: () => leave(), clear: () => con.clear() });
+const con = createConsole(ui.root, {
+  ready: () => state !== 'loading' && !busy, run: s => commands.run(s), match: s => commands.match(s), opened: () => { input.clear(); if (ui.loadoutOpen) { choosing = false; ui.loadout(false); } }, // the shop would take the digits
+  closed: () => { if (state === 'game' && !choosing && !input.locked) relock(); }, // the pointer stays caught while typing, unless Esc let it go
 });
 function apply(s) { A.setVolume(s.volume); if (!R) return; R.setQuality(s.quality); R.setFov(game.me ? game.fov() : 62); }
 
@@ -77,6 +83,7 @@ function key(k) {
   else if (k === 'KeyF') { if (!g.reloading && !g.scope) view.inspect(); } else if (k === 'KeyB') { if (game.match.mode === 3 && !game.bomb.open()) return; choosing = true; ui.loadout(true); input.unlock(); }
 }
 function readInput(dt) {
+  if (con.open) input.clear();
   const me = game.me, g = me.gun, s = ui.settings, zoom = g.scope ? Math.tan(WEAPONS[2].zoom[g.scope - 1] * Math.PI / 360) / Math.tan(s.fov * Math.PI / 360) * s.zoomSens : 1, k = s.sens * .022 * Math.PI / 180 * zoom;
   const dx = input.dx * k, dy = input.dy * k; input.dx = input.dy = 0; vm.lookDX = dx; vm.lookDY = dy;
   const press = input.fire ? 1 : input.fire2 ? -1 : 0; if (!me.alive && game.spec && press && !clicked) game.spec = game.nextSpec(game.spec, press); clicked = press !== 0;
@@ -93,7 +100,7 @@ const hud = { hp: 0, armor: 0, ammo: 0, reserve: 0, weapon: 0, slots: null, nade
 const SHOTS = [[-1040, 150, 130, -760, 130, 60, 200, 90, -90], [-600, 190, -640, -420, 150, -700, 120, 70, -1010], [1040, 170, -100, 800, 190, -60, 100, 60, 0], [-1350, 120, 900, -1180, 110, 760, -200, 150, 500]];
 let ready = null, paceAt = 0, last = 0, radarAt = 0, clicked = false;
 function loop(t) {
-  requestAnimationFrame(loop); if (R.pace.skip()) return; const gap = (t - last) / 1000, dt = Math.min(.1, Math.max(.0005, gap)); last = t; const cam = R.camera;
+  requestAnimationFrame(loop); if (R.pace.skip()) return; const gap = (t - last) / 1000, dt = Math.min(.1, Math.max(.0005, gap)) * (game.cheats?.speed ?? 1); last = t; const cam = R.camera;
   if (game.active && game.me && game.match) {
     if (choosing && !ui.loadoutOpen && !input.locked) relock();
     readInput(dt); if (!(game.offline && state === 'paused')) game.frame(dt); if (!game.active) return;

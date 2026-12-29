@@ -316,3 +316,12 @@ kbd { display: inline-block; min-width: 1.7em; padding: .1em .45em; border-radiu
 /* Share button supplied by claude.ai when the game is hosted there; empty elsewhere. */
 claude-share { --claude-height: 38px; --claude-color: #f7ecd9; --claude-background: #14363b; --claude-radius: 2px; }
 claude-share:empty:not(:defined) { display: none; }
+
+/* ---------- console ---------- */
+#con { position: absolute; z-index: 9; left: 0; right: 0; top: 0; height: 46%; display: flex; flex-direction: column; background: rgba(11, 37, 41, .95); border-bottom: 3px solid var(--hot); pointer-events: auto; font: 500 max(13px, .9rem)/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+#con .log { flex: 1; min-height: 0; overflow-y: auto; padding: 1rem 1.5rem .5rem; user-select: text; -webkit-user-select: text; outline: none; }
+#con p { white-space: pre-wrap; overflow-wrap: anywhere; } #con .dim { color: var(--paper-2); } #con .cmd { color: var(--sand); } #con .bad { color: #ff9478; }
+#con form { display: flex; gap: .7rem; align-items: center; padding: .55rem 1.5rem; background: var(--plate-2); color: var(--sand); }
+#con input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--paper); user-select: text; -webkit-user-select: text; } #con input:focus-visible { outline: none; } #con input::placeholder { color: var(--paper-2); }
+#con ul { position: absolute; left: 0; top: calc(100% + 3px); min-width: 24rem; max-width: 100%; padding: .4rem 0; background: var(--plate); color: var(--paper-2); }
+#con li { padding: .1rem 1.5rem; } #con li b { color: var(--paper); margin-right: 1rem; } #con li:first-child { background: var(--plate-2); }

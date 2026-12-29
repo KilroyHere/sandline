@@ -16,6 +16,10 @@ Press **Watch bots play** in the menu to see a match through the bots' eyes, wit
 
 In round modes, dying shows the same view through a living teammate's eyes.
 
+## Console
+
+Press the backtick key (left of 1) to open it, in the menu or in a match. `help` lists everything, Tab completes. Settings such as `sensitivity 1.5` or `cl_crosshairsize 4`, `say` and `status` work anywhere. `noclip`, `god`, `give awp`, `bot_add`, `bot_stop`, `sv_gravity`, `host_timescale` and the other cheats work only in **Practice vs bots**, never in a match with other people.
+
 ## Play with friends
 
 ```bash

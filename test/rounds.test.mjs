@@ -140,7 +140,7 @@ test('the dead lie for less than fifteen seconds, and never into the next round'
 test('bots alone: they plant, defuse sometimes, and both sides win rounds', async () => {
   const sum = { rounds: 0, att: 0, plants: 0, defused: 0, boom: 0 }; let ms = 0, n = 0;
   for (let k = 0; k < 6; k++) {
-    const { g } = client(new Hub(), 'x'); await g.start({ net: null, name: 'x', gameMode: 'bomb', bots: 8, difficulty: k % 4, loadout: { primary: 0, secondary: 5 } }); g.list.splice(g.list.indexOf(g.me), 1); g.me.alive = false; g.me.respawn = Infinity; g.n = 0; let rs = 0, was = 0, sb = 0; const t0 = performance.now();
+    const { g } = client(new Hub(), 'x'); await g.start({ net: null, name: 'x', gameMode: 'bomb', bots: 8, difficulty: k % 4, loadout: { primary: 0, secondary: 5 } }); g.list.splice(g.list.indexOf(g.me), 1); g.me.alive = false; g.me.respawn = Infinity; g.n = 0; g.list.forEach((e, i) => { e.team = 1 + i % 2; g.spawn(e); }); let rs = 0, was = 0, sb = 0; const t0 = performance.now();
     for (let i = 0; i < 128 * 60 * 30 && !g.match.phase; i++) { g.tick(++g.n); n++; const m = g.match, b = g.bomb.rules.bomb; if (b.state !== was) { was = b.state; if (was === B.planted) sum.plants++; else if (was === B.defused) sum.defused++; else if (was === B.exploded) sum.boom++; } if (m.rs !== rs) { rs = m.rs; if (rs === 2) { sum.rounds++; if (m.sb > sb) sum.att++; } if (rs === 1) sb = m.sb; } }
     ms += performance.now() - t0; assert.equal(g.match.phase, 1, 'the match ends'); assert.ok(g.match.sa === 7 || g.match.sb === 7 || g.match.round === 12); g.stop();
   }
