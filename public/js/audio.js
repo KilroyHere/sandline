@@ -606,7 +606,7 @@ const D = {
   hover: { g: .12, ui: 1, prio: 1, max: 2, make: simple(.045, .6, function* (o) { yield* tone(o, { a: .001, d: .006, f: 1700, f1: 1500, g: 1 }); }) },
   chat: { g: .25, ui: 1, make: simple(.2, .7, function* (o) { yield* tone(o, { a: .002, d: .022, f: 880, g: .7 }); yield* tone(o, { t: .05, a: .002, d: .025, f: 1318.5, g: .7 }); }) },
 };
-const SHOT_GAIN = [.64, .66, 1.3, .6, .78, .44], FAR_GAIN = [.8, .52, 1.2, .34, .85];     // far: measured so that a shot is as loud at any distance as its near sound alone was
+const SHOT_GAIN = [.64, .66, 1.3, .6, .78, .54], FAR_GAIN = [.8, .52, 1.2, .34, .85];     // far: measured so that a shot is as loud at any distance as its near sound alone was
 SHOT_GAIN[W.NOVA] = .98; SHOT_GAIN[W.SCOUT] = .78; SHOT_GAIN[W.GLOCK] = .6; SHOT_GAIN[W.GALIL] = .66; FAR_GAIN[W.NOVA] = 1.05; FAR_GAIN[W.SCOUT] = .82; FAR_GAIN[W.GLOCK] = .4; FAR_GAIN[W.GALIL] = .66;
 GUNS.forEach((G, w) => {
   D['shot' + w] = w === 5
