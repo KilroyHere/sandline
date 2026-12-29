@@ -2,6 +2,20 @@
 
 A first-person shooter that runs in the browser: Source-style movement, spray patterns, ten weapons, rigid-body physics, bots and online multiplayer. Modes: free for all, team deathmatch, round-based elimination and bomb defusal with money and a buy menu (B to buy, hold E to plant or defuse).
 
+![Watching a bot win a fight in team deathmatch](docs/fight.jpg)
+
+| | |
+|---|---|
+| ![Through the sniper scope](docs/scope.jpg) | ![Planting the bomb](docs/bomb.jpg) |
+
+![The main menu](docs/menu.jpg)
+
+## Watch the bots
+
+Press **Watch bots play** in the menu to see a match through the bots' eyes, with their gun, recoil, scope, health, money and radar. Click for the next bot, right click for the previous one. The bar at the bottom says what the bot is doing: on the move, holding an angle, hunting, fighting. Mode, number of bots and difficulty come from the menu, and one more bot takes your place. These matches run on your computer only.
+
+In round modes, dying shows the same view through a living teammate's eyes.
+
 ## Play with friends
 
 ```bash
@@ -13,6 +27,12 @@ npm start
 
 Open the address it prints. Anyone on the same network can open the second address. Press **Play** to share the public match, or **Private match** for a code.
 For play over the internet, run `server.js` on any Node host that supports WebSockets (set `PORT` if needed), served over https.
+
+To let a friend in from this computer for an evening, install [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/) and run this next to `npm start`. It prints a public https address that works until you stop it.
+
+```bash
+cloudflared tunnel --url http://localhost:3000
+```
 
 The same `public/` folder also runs as a Claude artifact, where multiplayer uses the page's live room and needs no server.
 
