@@ -1,5 +1,6 @@
 // Match simulation. Each client owns its own player; the host client also owns the bots and the match clock.
 // Shooters decide hits on what they saw, victims apply the damage, so gunfire feels instant at any ping.
+import { stepLength } from './models/anim.js';
 import { step, newBody, TICK, MOVE } from './physics.js';
 import { WEAPONS, Arsenal, W, isPrimary, isGun, isNade, slotOf, weaponId } from './weapons.js';
 import { bullet, pellets, shotAngle, melee, applyArmor, stepNade, blast, smokeBlocks, NADE } from './combat.js';
@@ -12,6 +13,9 @@ import { Drops } from './drops.js';
 import { T, packGear } from './rounds.js';
 import * as THREE from './vendor/three.module.min.js';
 
+const POWER = [1, .95, 2.4, .6, 1.1, .6, .5]; // what a round of each weapon does to a body and its blood, for the eye only
+POWER[W.NOVA] = 2.2; POWER[W.SCOUT] = 1.7; POWER[W.GLOCK] = .55; POWER[W.GALIL] = .95;
+const HOLD = .08, EASE = .08;                  // s the lens stays up after a scoped shot, and s the zoom takes to let go
 const F = { ground: 1, duck: 2, walk: 4, reload: 8, alive: 16, scoped: 32, protect: 64, use: 128 };
 const EV = { shot: 0, hit: 1, die: 2, nade: 3, chat: 4, buy: 5, drop: 6, take: 7, got: 8 };
 const BUY = T.freeze, FREEZE = 5, ROUND = 100, AFTER = 4, CORPSES = 8, LIE = 13, GONE = 14.5, /* seconds after death: a body starts to fade, and is gone */ LIFT = [63, 50, 36, 16]; // height of each body part
@@ -24,8 +28,8 @@ const wrap = a => { a %= 6.283185307; return a > Math.PI ? a - 6.283185307 : a <
 const lerpA = (a, b, f) => a + wrap(b - a) * f;
 const text = (s, n) => String(s ?? '').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202f\u2060-\u206f]/g, '').slice(0, n);
 
-// How hard a bullet knocks about whatever it finds, a pellet too, and how hard the shot throws whoever it kills.
-const PUSH = [1, .95, 2.4, .5, .9, .4], FALL = [1, .95, 2.4, .6, 1.1, .6, .5]; PUSH[W.NOVA] = .3; PUSH[W.SCOUT] = 1.7; PUSH[W.GLOCK] = .4; PUSH[W.GALIL] = .95; FALL[W.NOVA] = 2.6; FALL[W.SCOUT] = 1.7; FALL[W.GLOCK] = .55; FALL[W.GALIL] = .95;
+// How hard a bullet knocks about whatever it finds, a pellet too.
+const PUSH = [1, .95, 2.4, .5, .9, .4]; PUSH[W.NOVA] = .3; PUSH[W.SCOUT] = 1.7; PUSH[W.GLOCK] = .4; PUSH[W.GALIL] = .95;
 const PUMP = []; PUMP[W.NOVA] = .32; PUMP[W.SCOUT] = .68; // guns worked by hand throw the case out when the action opens, seconds after the shot
 const GRAVITY = MOVE.gravity, STILL = { f: 0, s: 0, yaw: 0, pitch: 0 }, still = e => { STILL.yaw = e.yaw; STILL.pitch = e.pitch; return STILL; };
 
@@ -245,7 +249,7 @@ export class Game {
       dry: () => own('dry'), load: () => mine() ? A.play('shellin') : at('shellin', .7),
       reload: (w, s, n) => { if (mine()) view.reload(s, n); if (n) { e.magdrop = e.magin = 0; e.boltAt = n === WEAPONS[w].mag ? this.time + s - .25 : 0; return; } own('magout'); e.magdrop = this.time + s * .28; e.magin = this.time + s * .6; e.boltAt = this.time + s * .86; },
       draw: w => { e.weapon = w; e.magdrop = e.magin = e.boltAt = 0; if (mine()) { view.cancelReload(); view.equip(w); A.play('draw'); } else if (!isNade(w)) at('draw', .6); },
-      scope: l => { e.scoped = l > 0; if (mine()) { this.R.setFov(this.fov()); if (l) A.play('scope'); } else if (l) at('scope', .8); },
+      scope: l => { e.scoped = l > 0; if (mine()) { if (l || !(this.glass > 0)) { this.glass = 0; this.R.setFov(this.fov()); } if (l) A.play('scope'); } else if (l) at('scope', .8); },
     };
   }
   fire(e, w, yaw, pitch) {
@@ -257,6 +261,7 @@ export class Game {
   // Rules first, looks second: damage, score and the sound of the shot never wait for an effect, and a broken effect stays an effect.
   cast(e, w, yaw, pitch, real) {
     const cp = Math.cos(pitch), dx = -Math.sin(yaw) * cp, dy = Math.sin(pitch), dz = -Math.cos(yaw) * cp, mine = e === this.eyes, { R, A } = this; this.shooter = e;
+    if (mine && e.scoped) { this.glass = HOLD + EASE; this.glassFov = this.fov(); this.glassLevel = e.gun?.scope || 1; }
     if (!mine) e.model.fire(); if (mine) this.view.muzzleWorld(R.camera, v3); else e.model.muzzleWorld(v3);
     const mx = v3.x, my = v3.y, mz = v3.z; this.shot = { e, w, real, mx, my, mz, mine }; this.path.hit = this.onBullet ??= (...a) => this.struck(...a);
     A.shot(w, mx, my, mz, mine, mine ? 0 : this.occ(mx, my, mz) * .55); // gunfire carries through walls better than footsteps
@@ -277,11 +282,11 @@ export class Game {
     h.by[part] += dmg; const o = part * 6; h.at[o] = x; h.at[o + 1] = y; h.at[o + 2] = z; h.at[o + 3] = dx; h.at[o + 4] = dy; h.at[o + 5] = dz;
   }
   struck(t, dmg, part, x, y, z, dx, dy, dz) {
-    const s = this.shot, l = t.last; l.x = x - (t.rx ?? t.x); l.y = y - (t.ry ?? t.y); l.z = z - (t.rz ?? t.z); l.at = this.time; if (s.real) this.dealt(s.e, t, dmg, part, s.w, dx, dy, dz); this.R.fx.blood(x, y, z, dx, dy, dz, part === 0); if (t.kind !== 'me') this.A.play('flesh', { x, y, z, gain: .8 });
+    const s = this.shot, l = t.last; l.x = x - (t.rx ?? t.x); l.y = y - (t.ry ?? t.y); l.z = z - (t.rz ?? t.z); l.at = this.time; if (s.real) this.dealt(s.e, t, dmg, part, s.w, dx, dy, dz); const own = s.e === this.eyes; this.R.fx.blood(x, y, z, dx, dy, dz, part === 0, POWER[s.w] ?? 1); if (t.kind !== 'me') this.A.play(own && part ? 'thwack' : 'flesh', { x, y, z, near: own, gain: own ? clamp(.75 + dmg / 200, .8, 1.3) : .8 });
     const r = this.world.trace(x, y, z, x + dx * 90, y + dy * 90, z + dz * 90); if (r.f < 1 && !r.startSolid) this.R.fx.splat?.(x + dx * 90 * r.f, y + dy * 90 * r.f, z + dz * 90 * r.f, r.nx, r.ny, r.nz);
     if (t.alive) { this.flinchBody(t, part, dx, dy, dz, s.w, dmg); if (t.kind !== 'me' && !t.protect) this.A.pain?.(t.id, dmg, t.x, t.y + 62, t.z); }
   }
-  flinchBody(t, part, dx, dy, dz, w, dmg) { const l = t.last; l.part = part; l.dx = dx; l.dy = dy; l.dz = dz; l.w = w; if (t.kind !== 'me') t.model.hit?.(part, dx, dz, clamp(dmg / 40, .3, 1.6)); }
+  flinchBody(t, part, dx, dy, dz, w, dmg) { const l = t.last; l.part = part; l.dx = dx; l.dy = dy; l.dz = dz; l.w = w; if (t.kind !== 'me') t.model.hit?.(part, dx, dz, clamp(dmg / 40, .3, 2.1)); }
   impact(x, y, z, nx, ny, nz, m, exit) { this.R.fx.impact(x, y, z, nx, ny, nz, m, exit); if (!exit && !(this.shot?.pellet > 1) && dist(x, y, z, this.cam) < 1500) this.A.play(SURF[m], { x, y, z }); }
   leg(x0, y0, z0, x1, y1, z1, dx, dy, dz, n) {
     const s = this.shot, L = Math.hypot(x1 - x0, y1 - y0, z1 - z0); this.sim?.bullet(x0, y0, z0, dx, dy, dz, L, PUSH[s.w] ?? .5); if (s.pellet % 3) return; // one streak for three pellets
@@ -306,7 +311,7 @@ export class Game {
   dealt(src, t, dmg, part, w, dx = 0, dy = 0, dz = 0) {
     if (t.protect) return; dmg = Math.round(dmg * 10) / 10;
     if (src === this.eyes && this.isFoe(src, t)) { // the world tells you that you hit: blood, a flinch, the thud, the ring of a helmet. Markers are a setting
-      if (part === 0) this.A.play('headshot', { x: t.x, y: t.y + LIFT[0], z: t.z }); if (this.ui.settings.hitMarks) { this.ui.hitmarker(part === 0, false); if (part) this.A.play('hit'); }
+      if (part === 0) this.A.play('headshot', { x: t.x, y: t.y + LIFT[0], z: t.z, near: true }); if (this.ui.settings.hitMarks) { this.ui.hitmarker(part === 0, false); if (part) this.A.play('hit'); }
     }
     if (t.owned) this.damage(t, src, dmg, part, w, dx, dy, dz); else this.push([EV.hit, src.id, t.id, dmg, part, w, t.life, Math.round(dx * 100), Math.round(dy * 100), Math.round(dz * 100)], 1.5);
   }
@@ -329,7 +334,7 @@ export class Game {
     t.alive = false; t.hp = 0; t.dead = this.time; t.slayer = src; if (src !== t && src.owned) { src.kills++; if (this.match.mode !== 3) src.gun.refill(); }
     if (this.host && this.match.mode === 3) this.bomb.rules.kill(t.id, this.isFoe(src, t) ? src.id : '', w, this.match.round);
     const mine = src === this.eyes && src !== t;
-    if (mine && this.ui.settings.hitMarks) { this.ui.hitmarker(!!head, true); this.A.play('kill'); } this.A.die?.(t.id, !!head, t.x, t.y + 50, t.z);
+    if (mine && this.ui.settings.hitMarks) { this.ui.hitmarker(!!head, true); this.A.play('kill'); } this.A.die?.(t.id, !!head, t.x, t.y + 50, t.z, undefined, mine);
     this.ui.kill({ killer: src === t ? '' : src.name, victim: t.name, weapon: w, head: !!head, mine, teamK: src.team, teamV: t.team });
     const dx = t.x - src.x, dz = t.z - src.z, l = Math.hypot(dx, dz) || 1; this.collapse(t, w, dx / l, dz / l, !!head);
   }
@@ -337,7 +342,7 @@ export class Game {
     this.syncModel(t); const m = t.model, L = t.last, x = t.rx ?? t.x, y = t.ry ?? t.y, z = t.rz ?? t.z, sim = this.sim, nade = isNade(w);
     if (t.kind === 'me') { m.root.visible = true; this.poseModel(t, .016); } // my own body has not been drawn until now
     if (!sim) { m.die(dx, dz, head); return; }
-    const taken = sim.ragdoll(m, { vx: t.vx, vy: t.vy, vz: t.vz, dx: L.dx || dx, dy: L.dy, dz: L.dz || dz, part: L.part, ...(this.time - L.at < .25 && !nade ? { x: x + L.x, y: y + L.y, z: z + L.z } : { x, y: y + LIFT[L.part] - 18 * t.duckAmt * .7, z }), power: nade ? 2.5 : FALL[w] ?? 1, blast: nade }); m.taken = taken !== false; if (!m.taken) { m.die(dx, dz, head); return; }
+    const taken = sim.ragdoll(m, { vx: t.vx, vy: t.vy, vz: t.vz, dx: L.dx || dx, dy: L.dy, dz: L.dz || dz, part: L.part, ...(this.time - L.at < .25 && !nade ? { x: x + L.x, y: y + L.y, z: z + L.z } : { x, y: y + LIFT[L.part] - 18 * t.duckAmt * .7, z }), power: nade ? 2.5 : POWER[w] ?? 1, blast: nade }); m.taken = taken !== false; if (!m.taken) { m.die(dx, dz, head); return; }
     m.setGunVisible?.(false); if (t.weapon === 6) sim.dropGun(t.weapon, x - Math.sin(t.yaw) * 14, y + 48 - 14 * t.duckAmt, z - Math.cos(t.yaw) * 14, t.yaw, t.pitch, t.vx * .8, 30, t.vz * .8);
   }
   throwNade(e, o, kind = 7) { if (this.nades.length >= 6) this.nades.shift(); this.nades.push({ kind, id: ++this.nadeId, age: 0, x: num(o[0]), y: num(o[1]), z: num(o[2]), vx: clamp(num(o[3]), -1500, 1500), vy: clamp(num(o[4]), -1500, 1500), vz: clamp(num(o[5]), -1500, 1500), fuse: NADE.fuse, by: e, team: e.team, spin: 0 }); }
@@ -475,9 +480,11 @@ export class Game {
     if (e.boltAt && this.time > e.boltAt) { e.boltAt = 0; if (e.gun.reloading) this.A.play(e.gun.def.shells ? 'pump' : 'bolt', own ? undefined : { x: e.x, y: e.y + 50, z: e.z, gain: .7 }); }
     this.steps(e, dt);
   }
+  /** How far the present step has come, 0..1, or -1 when it makes no sound: legs and view keep time with what is heard. */
+  stepOf(e) { const v = Math.hypot(e.vx, e.vz); return e.ground && v >= 145 && !e.walk ? Math.min(1, e.stride / stepLength(v)) : -1; }
   steps(e, dt) {
     const v = Math.hypot(e.vx, e.vz); if (!e.ground || v < 145 || e.walk) { if (v < 60) e.stride = 40; return; }
-    if ((e.stride += v * dt) > 88) { e.stride = 0; const r = this.world.trace(e.x, e.y + 8, e.z, e.x, e.y - 12, e.z); this.A.step(r.brush ? r.brush.top : 0, e.x, e.y, e.z, e === this.eyes, 1, e === this.eyes ? 0 : this.occ(e.x, e.y + 20, e.z)); this.noise(e, .4); }
+    if ((e.stride += v * dt) > stepLength(v)) { e.stride = 0; const r = this.world.trace(e.x, e.y + 8, e.z, e.x, e.y - 12, e.z); this.A.step(r.brush ? r.brush.top : 0, e.x, e.y, e.z, e === this.eyes, 1, e === this.eyes ? 0 : this.occ(e.x, e.y + 20, e.z)); this.noise(e, .4); }
   }
   clock() {
     const m = this.match; m.left = Math.max(0, m.end - this.time); if (m.mode === 3) this.bomb.tick(TICK); if (!this.host) return;
@@ -540,7 +547,7 @@ export class Game {
     if (me.alive) { this.spec = null; c.x = p.x + (b.x - p.x) * f; c.y = p.y + (b.y + b.smooth - p.y) * f + p.eye + (b.eye - p.eye) * f; c.z = p.z + (b.z - p.z) * f; c.y -= this.dipNow; c.yaw = me.yaw; c.pitch = me.pitch; me.rx = c.x; me.ry = b.y; me.rz = c.z; }
     else if ((this.watching || this.match.mode >= 2 && this.time - Math.max(me.dead, 0) > 2.2) && this.watch(dt)) { /* camera handled */ }
     else this.fallen(me, this.killer, dt);
-    this.punch.step(dt); this.models(dt, now); this.nadeDraw(dt); this.drops.draw(); this.bomb.draw(); if (this.sim) { this.sim.players(this.list); this.sim.step(dt); }
+    this.punch.step(dt); this.unscope(dt); this.models(dt, now); this.nadeDraw(dt); this.drops.draw(); this.bomb.draw(); if (this.sim) { this.sim.players(this.list); this.sim.step(dt); }
   }
   // The view of someone who has just died: sink to the ground and turn to the killer.
   fallen(e, k, dt) {
@@ -608,10 +615,16 @@ export class Game {
   }
   poseModel(e, dt) {
     const S = this.pose ??= { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, ground: true, duckAmt: 0, reloading: false, alive: true, protect: false };
-    S.x = e.rx ?? e.x; S.y = e.kind === 'me' ? e.y : e.ry ?? e.y; S.z = e.rz ?? e.z; S.yaw = e.yaw; S.pitch = e.pitch; S.vx = e.vx; S.vz = e.vz; S.ground = e.ground; S.duckAmt = e.duckAmt; S.reloading = e.reloading; S.alive = e.alive; S.hp = e.hp; S.protect = e.protect; e.model.update(dt, S); if (e.alive) e.hull = e.model.hull(e.hull);
+    S.x = e.rx ?? e.x; S.y = e.kind === 'me' ? e.y : e.ry ?? e.y; S.z = e.rz ?? e.z; S.yaw = e.yaw; S.pitch = e.pitch; S.vx = e.vx; S.vz = e.vz; S.ground = e.ground; S.duckAmt = e.duckAmt; S.reloading = e.reloading; S.alive = e.alive; S.hp = e.hp; S.protect = e.protect; S.stride = this.stepOf(e); e.model.update(dt, S); if (e.alive) e.hull = e.model.hull(e.hull);
   }
   floorY(e) { if (e.ground) return e.ry ?? e.y; const r = this.world.trace(e.x, e.y + 10, e.z, e.x, e.y - 200, e.z); return e.y + 10 - 210 * r.f; }
   nadeDraw(dt) { for (let i = 0; i < 6; i++) { const m = this.nadeMeshes[i], g = this.nades[i]; m.visible = !!g; if (!g) continue; m.geometry = this.nadeGeo[g.kind]; m.position.set(g.x, g.y, g.z); g.spin += dt * Math.min(14, Math.hypot(g.vx, g.vz) * .03); m.rotation.set(g.spin, g.spin * .7, 0); } }
+  // The eye stays at the lens for an instant after the shot, or you would never see what it did. Looks only: the gun is out of its scope at once.
+  get lens() { return this.glass > EASE; }
+  unscope(dt) {
+    if (!(this.glass > 0)) return; this.glass = this.eyes?.alive ? Math.max(0, this.glass - dt) : 0; if (this.lens) return;
+    const u = 1 - this.glass / EASE, to = this.fov(); this.R.setFov(this.glassFov + (to - this.glassFov) * u * u * (3 - 2 * u));
+  }
   fov() { // settings use the familiar 4:3 horizontal number
     const e = this.me && this.eyes, l = !e?.alive ? 0 : e.gun ? e.gun.scope : e.scoped ? 1 : 0, h = l ? (WEAPONS[e.weapon].zoom ?? WEAPONS[2].zoom)[l - 1] : this.ui.settings.fov; return 2 * Math.atan(Math.tan(h * Math.PI / 360) * .75) * 180 / Math.PI;
   }

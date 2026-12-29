@@ -24,6 +24,9 @@ export class Spring {
 /** Fraction to move towards a goal in dt at the given rate; the exponential makes it dt-independent. */
 export const approach = (rate, dt) => 1 - Math.exp(-rate * dt);
 export const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
+/** Inches from one footfall to the next foot's. The legs, the footsteps you hear and the bob of your own gun all go by this.
+ *  A run at 215 is 1.55 full strides a second, as for a real runner of that speed; a walk is short and nearly flat-footed. */
+export const stepLength = speed => 20 + speed * 0.15 + 17 * clamp((speed - 70) / 150, 0, 1);
 export const smooth = t => t * t * (3 - 2 * t);
 export const angleDelta = a => { a = (a + Math.PI) % (Math.PI * 2); return (a < 0 ? a + Math.PI * 2 : a) - Math.PI; };
 

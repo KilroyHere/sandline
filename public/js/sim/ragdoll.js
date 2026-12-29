@@ -108,7 +108,7 @@ export class Ragdoll {
   /** The killing blow. */
   strike(o, torso) {
     const { by, parts } = this, { dx = 0, dy = 0, dz = 0, part: zone = 1, blast } = o, power = o.power ?? 1, rnd = () => Math.random() - .5;
-    const fall = FALL[zone] || FALL[1]; this.limp = blast ? .4 : fall.rest; this.legs = blast ? .4 : fall.legs; this.stand = blast ? 0 : fall.stand; this.weak = null; this.whip = !blast && fall.whip ? WHIP : 0;
+    const fall = FALL[zone] || FALL[1]; this.limp = blast ? .4 : fall.rest; this.legs = blast ? .4 : fall.legs; this.stand = blast ? 0 : fall.stand / Math.max(1, power); this.weak = null; this.whip = !blast && fall.whip ? WHIP : 0;
     if (blast) {
       const k = clamp(power, .2, 1.6), l = Math.hypot(dx, dz) || 1, X = dx / l, Z = dz / l;
       // Thrown as a whole, turning: the trunk catches more of the wave than the feet, which are left behind.
@@ -126,7 +126,7 @@ export class Ragdoll {
     const J = Math.min(ROUND * power, hit.d.mass * (zone === 0 ? 3.4 : 2.6)), c = hit.body.worldCom(), q = has ? nearestOn(hit, o.x, o.y, o.z) : c;
     hit.body.applyImpulseAtPoint({ x: dx * J, y: dy * J, z: dz * J }, { x: c.x + (q.x - c.x) * .6, y: c.y + (q.y - c.y) * .6, z: c.z + (q.z - c.z) * .6 }, true);
     // What moves people is mostly their own recoil from the wound; heavier rounds only add to it.
-    const force = .7 + .3 * Math.min(power, 2.4);
+    const force = .7 + .3 * Math.min(power, 2.4) + .2 * clamp(power - 1.2, 0, 1.2);
     for (const p of parts) if (!p.limb) { const k = p.d.mass * force * (fall[p.kind] ?? fall.chest); p.body.applyImpulse({ x: dx * k + rnd() * p.d.mass * .22, y: 0, z: dz * k + rnd() * p.d.mass * .22 }, true); }
     if (this.whip && by.head) { // the head turns about the neck, away from the shot, faster than anything else moves
       const w = by.head.body.angvel(), k = fall.whip * force; by.head.body.setAngvel({ x: w.x + dz * k, y: w.y + rnd() * 5, z: w.z - dx * k }, true); by.head.fold = by.head.start;

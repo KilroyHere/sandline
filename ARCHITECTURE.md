@@ -24,7 +24,7 @@ what the rules read from the map: decoration may change freely, solid brushes an
 Lead owns: `weapons.js`, `combat.js`, `game.js`, `main.js`.
 
 ## Shared ids
-Weapon index `W`: 0 AK-47, 1 M4, 2 AWP, 3 MP9, 4 Deagle, 5 USP, 6 Knife, 7 HE grenade.
+Weapon index `W`: 0 AK-47, 1 M4, 2 AWP, 3 MP9, 4 Deagle, 5 USP, 6 Knife, 7 HE grenade, 8 flashbang, 9 smoke, 14 Nova, 15 Scout, 16 Glock, 17 Galil. 10 to 13 are shop items (vest, helmet, kit, health), so tables by weapon have holes: loop over `WEAPON_IDS` / `GUN_IDS` and ask `isPrimary`, `isPistol`, `isGun`, `isNade`, `slotOf` from weapons.js. A new gun needs a row in weapons.js and in every table that names `W.NOVA`.
 Teams: 0 none (free for all), 1 blue, 2 orange. Flags bitfield: 1 ground, 2 duck, 4 walk, 8 reloading, 16 alive, 32 scoped, 64 spawn-protected.
 
 ## render.js + textures.js + effects.js  (agent: render)

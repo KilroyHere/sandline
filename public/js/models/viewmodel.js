@@ -8,7 +8,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { gunGeometry } from './guns.js';
 import { W, WEAPONS, WEAPON_IDS, isGun, isNade } from '../weapons.js';
 import { handGeometry, sleeveGeometry, HandMorph } from './hands.js';
-import { Spring, Track, approach, clamp } from './anim.js';
+import { Spring, Track, approach, clamp, stepLength } from './anim.js';
 
 const RAD = Math.PI / 180;
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3(), _m = new THREE.Matrix4();
@@ -367,7 +367,8 @@ export class ViewModel {
     const speed = s.speed || 0, ground = !!s.ground, vy = s.vy || 0;
     // Figure-eight walk bob, driven by distance so it stays in step with the feet.
     this.stride += ((ground ? clamp(speed / 250, 0, 1.1) : 0) - this.stride) * approach(9, dt);
-    this.phase += dt * speed * (Math.PI * 2 / 118);
+    this.phase += dt * speed * Math.PI / stepLength(speed);
+    if (s.step >= 0) { let e = s.step - (this.phase / Math.PI + 0.5) % 1; e -= Math.round(e); this.phase += e * Math.PI * approach(5, dt); } // lowest as the foot comes down
     const bob = this.stride * (s.scoped ? 0.2 : 1), ph = this.phase;
     const bobX = Math.sin(ph) * 0.42 * bob, bobY = (Math.cos(ph * 2) * 0.2 - 0.12) * bob, bobZ = Math.sin(ph * 2) * 0.12 * bob;
     // Sway: the gun lags the view. Look deltas are smoothed into a rate first so uneven mouse events don't jitter.
