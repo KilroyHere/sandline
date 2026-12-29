@@ -1,8 +1,8 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { World, newBody, step, TICK, MOVE } from '../public/js/physics.js';
-import { buildMap, buildGeometry } from '../public/js/map.js';
-import { NAV, LIGHT } from '../public/js/baked.js';
+import { buildGeometry } from '../public/js/map.js'; import { loadMap } from '../public/js/maps/index.js';
 const slab = (x0, z0, x1, z1, y0, y1) => ({ min: [x0, y0, z0], max: [x1, y1, z1], planes: [1, 0, 0, x1, -1, 0, 0, -x0, 0, 1, 0, y1, 0, -1, 0, -y0, 0, 0, 1, z1, 0, 0, -1, -z0] });
+const town = await loadMap('town'), { NAV, LIGHT } = town.baked;
 const flat = (...more) => new World([slab(-9000, -9000, 9000, 9000, -32, 0), ...more]);
 const cmd = o => ({ f: 0, s: 0, yaw: 0, jump: false, duck: false, walk: false, max: 250, autoHop: false, ...o });
 const run = (w, p, c, t) => { for (let i = 0; i < t / TICK; i++) step(w, p, typeof c === 'function' ? c(i, p) : c, TICK); return p; };
@@ -35,7 +35,7 @@ test('steps 18 up, blocked by 19; 64 crate needs a crouch jump', () => {
   for (const c of [true, false]) { const w = flat(slab(60, -500, 600, 500, 0, 64)), p = run(w, ready(w, 40), i => cmd({ s: 1, jump: i < 3, duck: c && i > 10 && i < 80 }), 1.2); assert.equal(p.y > 60, c, 'duck ' + c + ' y ' + p.y); }
 });
 test('no tunnelling or getting stuck: 60 random runs on the real map', () => {
-  const w = new World(buildMap()); let s = 7; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647; let far = 0;
+  const w = new World(town.build(), town); let s = 7; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647; let far = 0;
   for (let k = 0; k < 60; k++) {
     const n = NAV[Math.floor(rnd() * NAV.length)], p = newBody(n[0], n[1] + 1, n[2]); let yaw = rnd() * 6, c = cmd();
     for (let i = 0; i < 128 * 15; i++) { if (i % 50 === 0) c = cmd({ f: rnd() > .2 ? 1 : 0, s: Math.round(rnd() * 2 - 1), jump: rnd() > .6, duck: rnd() > .7, autoHop: true }); yaw += (rnd() - .5) * .1; c.yaw = yaw; step(w, p, c, TICK); assert.ok(Number.isFinite(p.x) && p.y > -1 && Math.abs(p.x) < 1537 && Math.abs(p.z) < 1153, JSON.stringify(p)); }
@@ -44,5 +44,5 @@ test('no tunnelling or getting stuck: 60 random runs on the real map', () => {
   }
   assert.ok(far > 45, far + ' moved');
 });
-test('baked light matches the current geometry', () => { const B = buildMap(); assert.equal(Buffer.from(LIGHT, 'base64').length, buildGeometry(B, new World(B)).pos.length); });
-test('simulation is cheap', () => { const w = new World(buildMap()), p = newBody(NAV[0][0], NAV[0][1] + 1, NAV[0][2]), t = performance.now(); run(w, p, i => cmd({ f: 1, yaw: i * .01, jump: i % 90 === 0 }), 60); const us = (performance.now() - t) / 7680 * 1000; console.log('  tick cost', us.toFixed(1), 'us'); assert.ok(us < 200); });
+test('baked light matches the current geometry', () => { const B = town.build(); assert.equal(Buffer.from(LIGHT, 'base64').length, buildGeometry(B, new World(B), town.bounds).pos.length); });
+test('simulation is cheap', () => { const w = new World(town.build(), town), p = newBody(NAV[0][0], NAV[0][1] + 1, NAV[0][2]), t = performance.now(); run(w, p, i => cmd({ f: 1, yaw: i * .01, jump: i % 90 === 0 }), 60); const us = (performance.now() - t) / 7680 * 1000; console.log('  tick cost', us.toFixed(1), 'us'); assert.ok(us < 200); });

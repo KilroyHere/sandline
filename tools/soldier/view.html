@@ -6,11 +6,11 @@
 // The soldier in the real renderer and map, posed exactly. Serve the repository root and open this page, then from the console:
 //   view({ team, weapon, angle, dist, look, eye, pose, frames })   pose: any field of PlayerModel.update's state
 import { World } from '../../public/js/physics.js';
-import { buildMap } from '../../public/js/map.js';
+import { loadMap } from '../../public/js/maps/index.js';
 import { createRenderer } from '../../public/js/render.js';
 import { PlayerModel, prebuildPlayers } from '../../public/js/models.js';
 
-const canvas = document.getElementById('c'), world = new World(buildMap()), R = await createRenderer(canvas, world, () => {});
+const town = await loadMap('town'); const canvas = document.getElementById('c'), world = new World(town.build(), town), R = await createRenderer(canvas, world, () => {});
 R.setQuality('high'); R.resize(); addEventListener('resize', () => R.resize()); prebuildPlayers();
 const crew = Array.from({ length: 10 }, () => { const m = new PlayerModel(R.actorMaterial); R.scene.add(m.root); m.root.visible = false; return m; });
 /** teams: one soldier per entry, side by side. Runs `frames` steps of 1/60 s so motion settles, then draws once. */

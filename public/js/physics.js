@@ -11,10 +11,15 @@ export const MOVE = {
 const EPS = 1 / 32, CELL = 128;
 
 export class World {
-  constructor(brushes) {
-    this.brushes = brushes.filter(b => b.solid !== false);
-    this.grid = new Map(); this.stamp = 0;
+  constructor(brushes, map = null) {
     this.dyn = []; this.self = null; // other players, solid to hull sweeps but not to bullets
+    this.r = { f: 1, nx: 0, ny: 0, nz: 0, brush: null, startSolid: false, leave: 1 }; this.load(brushes, map);
+  }
+
+  // Everybody who holds this world keeps holding it when the map changes. map: from maps/index.js, for those who need more than walls.
+  load(brushes, map = null) {
+    this.map = map; this.brushes = brushes.filter(b => b.solid !== false); this.fences = brushes.filter(b => b.fence);
+    this.grid = new Map(); this.stamp = 0;
     for (const b of this.brushes) {
       b.mark = 0;
       for (let x = Math.floor((b.min[0] - 17) / CELL); x <= Math.floor((b.max[0] + 17) / CELL); x++)
@@ -24,7 +29,6 @@ export class World {
           c.push(b);
         }
     }
-    this.r = { f: 1, nx: 0, ny: 0, nz: 0, brush: null, startSolid: false, leave: 1 };
   }
 
   // Sweep a box (half extents hx,hy,hz about its centre) from s to e. Returns a shared result object.
@@ -48,6 +52,7 @@ export class World {
       const t = Math.min(mx, mz); if (t > 1 || t > r.f + 0.0001) break;
       if (mx < mz) { mx += ddx; cx += ix; } else { mz += ddz; cz += iz; }
     }
+    if (hy > 20) for (let i = 0; i < this.fences.length; i++) this.clip(this.fences[i], sx, sy, sz, ex, ey, ez, hx, hy, hz, r); // only people are fenced in
     if (hx > 0 && this.dyn.length) this.bodies(sx, sy, sz, ex, ey, ez, hx, hy, hz, r);
     return r;
   }

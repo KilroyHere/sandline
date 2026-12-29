@@ -6,16 +6,16 @@
 // Click shoots, 1-4 drop a soldier ahead (chest, head, legs, running), G grenade, B gun + magazine, R reset. ?mock=1 forces the stand-in soldier.
 import * as THREE from '../public/js/vendor/three.module.min.js';
 import { World } from '../public/js/physics.js';
-import { buildMap } from '../public/js/map.js';
+import { loadMap } from '../public/js/maps/index.js';
 import { createRenderer } from '../public/js/render.js';
 import { createSim } from '../public/js/sim.js';
 import { MockSoldier } from './sim-mock.mjs';
-const q = new URLSearchParams(location.search), models = q.has('mock') ? {} : await import('../public/js/models.js').catch(e => (console.warn('real soldier unavailable', e.message), {})), brushes = buildMap(), world = new World(brushes), c = document.getElementById('c'), R = await createRenderer(c, world, () => {}, { debug: q.has('debug') }); if (q.get('q')) R.setQuality(q.get('q'));
+const town = await loadMap('town'); const q = new URLSearchParams(location.search), models = q.has('mock') ? {} : await import('../public/js/models.js').catch(e => (console.warn('real soldier unavailable', e.message), {})), brushes = town.build(), world = new World(brushes, town), c = document.getElementById('c'), R = await createRenderer(c, world, () => {}, { debug: q.has('debug') }); if (q.get('q')) R.setQuality(q.get('q'));
 if (!/instanceMatrix/.test(R.actorMaterial.vertexShader)) { // until the shared material can draw instances, use a copy that does
   const a = R.actorMaterial, m = a.clone(); m.uniforms = a.uniforms; m.defines = a.defines; m.onBeforeRender = (...x) => { a.onBeforeRender(...x); m.uniformsNeedUpdate = true; };
   m.vertexShader = a.vertexShader.replace('in vec3 position;', 'in vec3 position; in mat4 instanceMatrix; in vec3 instanceColor;').replace('modelMatrix * vec4(position, 1.)', 'instanceMatrix * vec4(position, 1.)').replace('mat3(modelMatrix)', 'mat3(instanceMatrix)').replace('vC = color', 'vC = color * instanceColor'); R.actorInstancedMaterial = m;
 }
-const sounds = [], S = await createSim({ R, brushes, onSound: (...a) => sounds.push(a) }), cam = R.camera, dir = new THREE.Vector3(), keys = {}; let yaw = -Math.PI / 2, pitch = 0;
+const sounds = [], S = await createSim({ R, brushes, map: town, onSound: (...a) => sounds.push(a) }), cam = R.camera, dir = new THREE.Vector3(), keys = {}; let yaw = -Math.PI / 2, pitch = 0;
 const real = !!models.PlayerModel?.prototype.setBoneWorld;
 const place = (x, y, z, a, b) => { cam.position.set(x, y, z); yaw = a; pitch = b; cam.rotation.set(b, a, 0); }, look = (x, y, z, X, Y, Z) => { const d = Math.hypot(X - x, Z - z); place(x, y, z, Math.atan2(-(X - x), -(Z - z)), Math.atan2(Y - y, d)); };
 const men = [];

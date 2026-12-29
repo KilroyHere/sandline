@@ -1,6 +1,6 @@
 // Menus and HUD. Builds its own DOM inside #ui; index.html only supplies the canvas and the loading screen.
 // hud() runs every frame, so it compares against the last values and touches the DOM only when something changed.
-import { buildMap, BOUNDS } from './map.js';
+import { MAPS, mapInfo, publicMatch } from './maps/index.js';
 import { WEAPONS } from './weapons.js';
 import { installSprite, weaponIcon, setWeaponIcon, iconHTML, wordmarkHTML } from './icons.js';
 import { createBombUI } from './bombui.js';
@@ -30,7 +30,7 @@ function loadSettings() {
     name: NAMES[Math.random() * NAMES.length | 0], sens: 2, zoomSens: 1, fov: 90, volume: .7, quality: 'auto',
     crosshair: { color: COLORS[0], size: 6, gap: 4, thick: 2, dot: false, dynamic: true },
     autoHop: true, invertY: false, showFps: false, minimap: true, hitMarks: false,
-    loadout: { primary: 0, secondary: 5 }, match: { gameMode: 'ffa', bots: 7, difficulty: 1 },
+    loadout: { primary: 0, secondary: 5 }, match: { gameMode: 'ffa', map: 'town', bots: 7, difficulty: 1 },
   };
   try {
     const s = JSON.parse(localStorage.getItem(STORE)) || {};
@@ -49,7 +49,7 @@ function loadSettings() {
   if (![0, 1, 2, 3].includes(d.loadout.primary)) d.loadout.primary = 0;
   if (![4, 5].includes(d.loadout.secondary)) d.loadout.secondary = 5;
   d.match.gameMode = MODES[d.match.gameMode] ? d.match.gameMode : 'ffa';
-  d.match.bots = clamp(d.match.bots | 0, 0, 9); d.match.difficulty = clamp(d.match.difficulty | 0, 0, 3);
+  d.match.map = mapInfo(d.match.map).id; d.match.bots = clamp(d.match.bots | 0, 0, 9); d.match.difficulty = clamp(d.match.difficulty | 0, 0, 3);
   return d;
 }
 
@@ -115,6 +115,7 @@ const HTML = `
       <label class="field"><span>Your name</span><input class="txt" id="name" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Pick a name"></label>
       <button type="submit" class="go"><b>PLAY</b><small id="sum"></small></button>
       <div>${seg('gameMode', 'Mode', MODE_IDS.map(m => [m, MODES[m][0]]))}<p id="modeline"></p></div>
+      <div>${seg('map', 'Map', MAPS.map(m => [m.id, m.name]))}<p id="mapline"></p></div>
       <div class="opt"><span class="lab">Bots</span>${seg('bots', 'Number of bots', [...Array(10).keys()].map(i => [i, i]), 'num')}</div>
       <div class="opt"><span class="lab">Bot difficulty</span>${seg('difficulty', 'Bot difficulty', [[0, 'Easy'], [1, 'Normal'], [2, 'Hard'], [3, 'Expert']])}</div>
       <div class="pair"><button type="button" class="btn" data-act="practice">Practice vs bots</button><button type="button" class="btn" data-act="watch">Watch bots play</button></div>
@@ -186,7 +187,7 @@ export function createUI(handlers = {}) {
     for (const e of $$('[data-gun]')) e.setAttribute('aria-pressed', +e.dataset.gun === S.loadout.primary || +e.dataset.gun === S.loadout.secondary);
     const m = S.match, n = m.bots;
     text($('#sum'), `${MODES[m.gameMode][0]}, ${n ? `up to ${n} ${['easy', 'normal', 'hard', 'expert'][m.difficulty]} bot${n > 1 ? 's' : ''}` : 'players only'}`);
-    text($('#modeline'), MODES[m.gameMode][1]);
+    text($('#modeline'), MODES[m.gameMode][1]); text($('#mapline'), mapInfo(m.map).line);
     xh.set(S.crosshair); prev.set(S.crosshair); prev2.set(S.crosshair);
     hudEl.classList.toggle('nomap', !S.minimap); $('#perf').hidden = !S.showFps;
   };
@@ -202,7 +203,7 @@ export function createUI(handlers = {}) {
     if (performance.now() < busy) return; busy = performance.now() + 700; // a double click is one match
     S.name = cleanName(nameEl.value) || S.name; nameEl.value = S.name; save();
     setCode(code); closePanel();
-    H.onPlay?.({ mode, code, name: S.name, gameMode: S.match.gameMode, bots: S.match.bots, difficulty: S.match.difficulty });
+    H.onPlay?.({ mode, code, name: S.name, gameMode: S.match.gameMode, map: S.match.map, bots: S.match.bots, difficulty: S.match.difficulty });
   };
   const showPanel = (id, from) => {
     if (openPanel === id) return closePanel(); closePanel(); openPanel = id; opener = from;
@@ -236,7 +237,7 @@ export function createUI(handlers = {}) {
     const d = b.dataset; if (!d.gun) H.onClick?.();
     if (d.act) act[d.act](b); else if (d.panel) showPanel(d.panel, b); else if (d.gun) pick(+d.gun); else if (d.tog) { put(d.tog, !get(d.tog)); changed(); }
     else if (d.col) { S.crosshair.color = d.col; changed(); } else if (d.join) play('join', d.join);
-    else if (d.v !== undefined) { const k = b.parentNode.dataset.seg; if (k === 'quality') { S.quality = d.v; changed(); } else { S.match[k] = k === 'gameMode' ? d.v : +d.v; paintSettings(); save(); } }
+    else if (d.v !== undefined) { const k = b.parentNode.dataset.seg; if (k === 'quality') { S.quality = d.v; changed(); } else { S.match[k] = k === 'gameMode' || k === 'map' ? d.v : +d.v; paintSettings(); save(); } }
   });
   let hovered = null;
   root.addEventListener('pointerover', e => { const b = e.target.closest?.('button'); if (b !== hovered) { hovered = b; if (b && !b.disabled) H.onHover?.(); } });
@@ -328,12 +329,12 @@ export function createUI(handlers = {}) {
   };
 
   // ---------- radar ----------
-  const radar = $('#radar'), ctx = radar.getContext('2d'), MAPS = .24, EX = BOUNDS.x + 96, EZ = BOUNDS.z + 96, RANGE = 980; let mapImg = null, rpx = 0;
+  const radar = $('#radar'), ctx = radar.getContext('2d'), SCALE = .24, RANGE = 980; let level = null, EX = 0, EZ = 0, mapImg = null, rpx = 0;
   const buildRadar = () => {
-    const c = doc.createElement('canvas'); c.width = Math.ceil(EX * 2 * MAPS); c.height = Math.ceil(EZ * 2 * MAPS); const g = c.getContext('2d');
+    if (!level) return null; const BOUNDS = level.bounds, MAPS = SCALE, c = doc.createElement('canvas'); c.width = Math.ceil(EX * 2 * MAPS); c.height = Math.ceil(EZ * 2 * MAPS); const g = c.getContext('2d');
     g.setTransform(MAPS, 0, 0, MAPS, EX * MAPS, EZ * MAPS); g.fillStyle = '#b89a6c'; g.fillRect(-BOUNDS.x, -BOUNDS.z, BOUNDS.x * 2, BOUNDS.z * 2);
     const path = b => { g.beginPath(); b.pts.forEach(([x, z], i) => i ? g.lineTo(x, z) : g.moveTo(x, z)); g.closePath(); };
-    const bs = buildMap().filter(b => b.solid && b.y1 > 1 && b.y0 < 80).sort((a, b) => a.y1 - b.y1), tall = bs.filter(b => b.y1 > 150);
+    const bs = level.build().filter(b => b.solid && b.y1 > 1 && b.y0 < 80).sort((a, b) => a.y1 - b.y1), tall = bs.filter(b => b.y1 > 150);
     for (const b of bs) if (b.y1 <= 150) { path(b); g.fillStyle = b.ramp || b.pts.length === 4 && b.y1 % 16 === 0 && b.y1 <= 96 && b.min[1] >= 0 && b.side === 4 ? `rgb(${184 + b.y1 * .55},${154 + b.y1 * .6},${108 + b.y1 * .65})` : '#6d5638'; g.fill(); }
     g.strokeStyle = '#f7ecd9'; g.lineWidth = 16; g.lineJoin = 'round'; for (const b of tall) { path(b); g.stroke(); }
     g.fillStyle = '#17424a'; for (const b of tall) { path(b); g.fill(); }
@@ -382,13 +383,15 @@ export function createUI(handlers = {}) {
       if (s === 'paused') $('#pause .go').focus({ preventScroll: true });
     },
     get screen() { return screen; },
+    /** The map that is loaded, from maps/index.js: the radar draws it. */
+    setMap(m) { level = m; EX = m.bounds.x + 96; EZ = m.bounds.z + 96; mapImg = null; (window.requestIdleCallback || setTimeout)(() => { mapImg ||= buildRadar(); }); },
     setMatch({ code } = {}) { setCode(cleanCode(code)); },
     setLobby(list = [], kind = '') {
       const ul = $('#live-list'), sig = kind + JSON.stringify(list); if (ul._s === sig) return; ul._s = sig;
       const focus = doc.activeElement?.dataset?.join; ul.textContent = '';
       for (const m of list.slice(0, 30)) {
         const n = Array.isArray(m.players) ? m.players.length : m.players | 0, li = doc.createElement('li'), b = doc.createElement('button'), c = doc.createElement('b'), p = doc.createElement('span'), j = doc.createElement('em'); b.type = 'button';
-        b.dataset.join = m.code; c.textContent = m.code; p.textContent = n === 1 ? '1 player' : n + ' players'; j.textContent = 'Join'; b.append(c, p, j); li.appendChild(b); ul.appendChild(li); if (focus === m.code) b.focus();
+        b.dataset.join = m.code; const q = publicMatch(m.code); c.textContent = q ? `${mapInfo(q.map).name}, ${MODES[q.mode][0].toLowerCase()}${q.n > 1 ? ' ' + q.n : ''}` : m.code; p.textContent = n === 1 ? '1 player' : n + ' players'; j.textContent = 'Join'; b.append(c, p, j); li.appendChild(b); ul.appendChild(li); if (focus === m.code) b.focus();
       }
       $('#live-note').textContent = kind === 'offline' ? 'You are offline. Play starts a match against bots.' : list.length ? (kind === 'local' ? 'Open in other tabs of this browser.' : '') : kind === 'local' ? 'Nothing running yet. Matches from other tabs of this browser show up here.' : 'Nobody is playing right now. Press Play and others can join you here.';
       $('#live-note').hidden = !$('#live-note').textContent; ul.hidden = !list.length;
@@ -484,8 +487,8 @@ export function createUI(handlers = {}) {
     get loadoutOpen() { return !loadEl.hidden || bomb.isOpen; },
     isTyping,
     drawRadar(px, pz, yaw, dots, marks) { // marks: site letters and the bomb, {x, z, label, on}
-      if (!S.minimap || screen !== 'game') return; if (!rpx) sizeRadar(); mapImg ||= buildRadar();
-      const R = rpx / 2, k = R / RANGE, c = Math.cos(yaw), s = Math.sin(yaw), m = k / MAPS;
+      if (!S.minimap || screen !== 'game') return; if (!rpx) sizeRadar(); mapImg ||= buildRadar(); if (!mapImg) return;
+      const MAPS = SCALE, R = rpx / 2, k = R / RANGE, c = Math.cos(yaw), s = Math.sin(yaw), m = k / MAPS;
       ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, rpx, rpx);
       ctx.setTransform(c * m, s * m, -s * m, c * m, R, R); ctx.drawImage(mapImg, -(px + EX) * MAPS, -(pz + EZ) * MAPS);
       ctx.setTransform(1, 0, 0, 1, R, R); const u = rpx / 100;
@@ -506,6 +509,5 @@ export function createUI(handlers = {}) {
   };
   let dMin = 0;
   paintSettings(); api.setLobby([], '');
-  (window.requestIdleCallback || setTimeout)(() => { mapImg ||= buildRadar(); });
   return api;
 }
