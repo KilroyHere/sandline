@@ -138,7 +138,7 @@ export class BombMode {
       else { show = planted || b.state === B.dropped && a; far = 9e3; k.wx = b.x; k.wy = b.y + 34; k.wz = b.z; k.hot = planted; }
       s.on = i < 2 || show; s.x = k.wx; s.z = k.wz; s.label = k.label; k.visible = 0; if (!show || g.match.phase) continue;
       const d = Math.hypot(k.wx - g.cam.x, k.wz - g.cam.z); if (d > far) continue; v3.set(k.wx, k.wy, k.wz).project(cam); if (v3.z > 1 || Math.abs(v3.x) > 1 || Math.abs(v3.y) > 1) continue;
-      k.x = (v3.x * .5 + .5) * w; k.y = (.5 - v3.y * .5) * ht; k.visible = i < 2 ? Math.min(1, Math.max(.45, 1.3 - d / 2600)) : 1;
+      k.x = (v3.x * .5 + .5) * w; k.y = (.5 - v3.y * .5) * ht; k.visible = (i < 2 ? Math.min(1, Math.max(.45, 1.3 - d / 2600)) : 1) * Math.min(1, Math.max(.12, Math.hypot(k.x - w / 2, k.y - ht / 2) / ht * 6)); // steps aside where you aim
     }
     h.marks = this.marks; return h;
   }

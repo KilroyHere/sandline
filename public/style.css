@@ -142,6 +142,7 @@ kbd { display: inline-block; min-width: 1.7em; padding: .1em .45em; border-radiu
 #slots .nd { flex-grow: 0; } #slots > div.spent { opacity: .45; }
 #slots > div.on { background: var(--paper); color: var(--ink); opacity: 1; } #slots > div.on b { color: var(--ink); }
 #top { left: 50%; top: 1.1rem; transform: translateX(-50%); display: grid; grid-template-columns: 6.2rem 6.2rem 6.2rem; height: 3.3rem; contain: layout; }
+#hud.bomb #top { grid-template-columns: 7.6rem 6.2rem 7.6rem; }
 #top > div { position: relative; display: flex; align-items: center; justify-content: center; gap: .55rem; }
 #top .s { font: 800 2.3rem/1 var(--display); }
 #top .s small { font: 700 var(--small)/1 var(--text); color: var(--paper-2); }
@@ -264,7 +265,7 @@ kbd { display: inline-block; min-width: 1.7em; padding: .1em .45em; border-radiu
 #shop button:hover:not(:disabled) { background: var(--plate-3); } #shop button i { display: flex; } #shop button .ic { height: 1.5rem; max-width: 6.4rem; } #shop em { font: 800 1.5rem/1 var(--display); }
 #shop button.own { background: var(--paper); color: var(--ink); opacity: 1; } #shop button.own kbd { background: var(--ink); color: var(--paper); } #shop button.own em { font: 700 1rem/1 var(--text); }
 #ui:not([data-screen=game]) #shop { display: none; }
-@media (max-width: 760px), (max-height: 470px) { #purse { left: 1rem; bottom: 4.6rem; height: 1.9rem; } #purse b { font-size: 1.4rem; } #duty { left: 1rem; bottom: 6.8rem; height: 1.7rem; } #shop { padding: .6rem .8rem; } #shop button { height: 1.9rem; } #shop p { display: none; } #duty { left: 1.5rem; bottom: 8.8rem; display: flex; height: 2rem; font-weight: 700; white-space: nowrap; } #hud:not(.bomb) #duty { display: none; }
+@media (max-width: 760px), (max-height: 470px) { #purse { left: 1rem; bottom: 4.6rem; height: 1.9rem; } #purse b { font-size: 1.4rem; } #duty { left: 1rem; bottom: 6.8rem; height: 1.7rem; } #hud.bomb #top { grid-template-columns: 7rem 5.4rem 7rem; } #shop { padding: .6rem .8rem; } #shop button { height: 1.9rem; } #shop p { display: none; } #duty { left: 1.5rem; bottom: 8.8rem; display: flex; height: 2rem; font-weight: 700; white-space: nowrap; } #hud:not(.bomb) #duty { display: none; }
 #duty > * { display: flex; align-items: center; padding: 0 .75rem; } #duty > [hidden] { display: none; } #duty span { background: rgba(11, 37, 41, .86); }
 #duty.t1 b { background: var(--blue); color: #06202e; } #duty.t2 b { background: var(--orange); color: #2e1a00; }
 #hud.bomb ~ #chat { bottom: 9rem; } }
@@ -307,7 +308,7 @@ kbd { display: inline-block; min-width: 1.7em; padding: .1em .45em; border-radiu
   #nav { top: .4rem; } #modeline { margin-top: .2rem; } .panel { top: 3.6rem; max-height: calc(100% - 4.4rem); } #live { bottom: 1rem; } #live-list { max-height: 9rem; }
 }
 @media (max-width: 560px), (max-height: 340px) {
-  #slots, #chat:not(.open), #vit .ar, #arm .wi, #conf, #feed li:nth-last-child(n + 3) { display: none; } #arm { width: 8rem; } #radar { width: 6rem; height: 6rem; } #perf { display: none; } #top { grid-template-columns: repeat(3, 4.6rem); } #top .s small { display: none; }
+  #slots, #chat:not(.open), #vit .ar, #arm .wi, #conf, #feed li:nth-last-child(n + 3) { display: none; } #arm { width: 8rem; } #radar { width: 6rem; height: 6rem; } #perf { display: none; } #top { grid-template-columns: repeat(3, 4.6rem); } #top .s small { display: none; } #hud.bomb #top { grid-template-columns: repeat(3, 4.6rem); }
 }
 @media (prefers-reduced-motion: reduce) { #blind { background: #8b8d89; }
   #ui *, #ui *::before, #ui *::after, #loading { animation: none !important; transition: none !important; } }

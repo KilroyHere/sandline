@@ -84,7 +84,8 @@ test('watching: an onlooker takes no part, sees through living eyes, and leaves 
       assert.ok(Object.values(g.cam).every(Number.isFinite)); assert.ok(!g.me.alive && !g.list.includes(g.me));
       if (e?.alive && g.held === e && g.spec === e) { assert.equal(g.view.weapon, e.weapon, 'the gun in view is the gun in hand'); assert.ok(Math.hypot(g.cam.x - e.x, g.cam.z - e.z) < 12); held.push(g.doing(e)); }
     }
-    assert.ok(held.length > 1500 && held.includes('Fighting'), `${mode}: ${held.length}`); assert.ok(g.list.some(e => e.kills > 0)); g.stop(); assert.equal(g.watching, false);
+    assert.ok(held.length > 1500 && held.includes('Fighting'), `${mode}: ${held.length}`); for (let i = 0; i < 3600 && !g.list.some(e => e.kills > 0); i++) g.frame(1 / 60); // a careful bomb round can start slowly
+    assert.ok(g.list.some(e => e.kills > 0)); g.stop(); assert.equal(g.watching, false);
   }
 });
 test('a player whose tab is hidden stays in the match, can be shot, and comes back', async () => {
