@@ -87,3 +87,10 @@ test('watching: an onlooker takes no part, sees through living eyes, and leaves 
     assert.ok(held.length > 1500 && held.includes('Fighting'), `${mode}: ${held.length}`); assert.ok(g.list.some(e => e.kills > 0)); g.stop(); assert.equal(g.watching, false);
   }
 });
+test('a player whose tab is hidden stays in the match, can be shot, and comes back', async () => {
+  const hub = new Hub(), a = client(hub, 'a1'), b = client(hub, 'b-two'); let p = a.g.start(opt(a, 'Ann', { bots: 0 })); await spin(hub, [a], 1100); await p; p = b.g.start(opt(b, 'Bo')); await spin(hub, [a, b], 1100); await p;
+  b.g.me.cmd.f = 1; let vanished = 0; const hide = ms => spin(hub, [a], ms, () => { b.g.idle(); if (b.g.asleep()) b.g.sendState(); if (!a.g.ents.has('b-two')) vanished++; });
+  await hide(1500); const x = b.g.me.x, z = b.g.me.z; await hide(1500); assert.equal(vanished, 0, 'still there'); assert.ok(Math.hypot(b.g.me.x - x, b.g.me.z - z) < 5, 'let go of the keys'); assert.equal(a.g.host, true);
+  const bo = a.g.ents.get('b-two'); assert.ok(bo.alive && !bo.protect); a.g.dealt(a.g.me, bo, 500, 1, 0, 0, 0, -1); await hide(700); assert.equal(b.g.me.deaths, 1, 'can be shot'); assert.equal(a.g.me.kills, 1); await hide(3000); assert.ok(b.g.me.alive && a.g.ents.get('b-two').alive, 'and respawns');
+  await spin(hub, [a, b], 500); assert.equal(b.g.idleAt >= 0, true); assert.deepEqual([a.g.host, b.g.host], [true, false]); a.g.stop(); b.g.stop();
+});

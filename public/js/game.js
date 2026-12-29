@@ -51,7 +51,7 @@ export class Game {
 
   // ---------- session ----------
   async start({ net, code, name, gameMode, bots, difficulty, loadout, watch = false }) {
-    this.stop(); this.active = true; this.watching = watch; this.net = net; this.offline = !net; this.time = 0; this.acc = 0; this.seq = 0; this.events = [];
+    this.stop(); this.active = true; this.watching = watch; this.net = net; this.idleAt = 0; this.offline = !net; this.time = 0; this.acc = 0; this.seq = 0; this.events = [];
     this.opts = { mode: gameMode === 'bomb' ? 3 : gameMode === 'elim' ? 2 : gameMode === 'tdm' ? 1 : 0, bots: clamp(bots | 0, 0, 9), diff: clamp(difficulty | 0, 0, 3) };
     const me = this.me = this.add(new Entity(net ? '' : 'me', text(name, 16) || 'Player', 'me'));
     me.body = newBody(); me.prev = { x: 0, y: 0, z: 0, eye: 64 }; me.loadout = loadout;
@@ -118,6 +118,15 @@ export class Game {
   // ---------- host duties ----------
   // A page can be visible yet not drawn (a covered window, a collapsed panel). Its world stands still, so it must not run the bots.
   asleep() { return document.hidden || this.frameAt !== undefined && performance.now() - this.frameAt > 1000; }
+  // Called from a timer that also runs in hidden tabs. While nobody is drawing, the rules go on without a picture: the player stands
+  // where they stood and can be hit, die and respawn, instead of vanishing from everyone else's match.
+  idle() {
+    if (!this.net || !this.match || !this.me?.life) return; const now = performance.now();
+    if (!document.hidden && !(now - this.frameAt > 500)) { this.idleAt = 0; return; }
+    const dt = Math.min(1.2, (now - (this.idleAt || now)) / 1000), c = this.me.cmd; this.idleAt = now; c.f = c.s = 0; c.jump = c.duck = c.walk = c.fire = c.fire2 = c.reload = c.use = false;
+    for (const e of this.list) if (e.buf) this.interpolate(e, now, dt);
+    for (this.acc += dt; this.acc >= TICK && this.active;) { this.acc -= TICK; this.tick(this.n = (this.n | 0) + 1); }
+  }
   elect() {
     if (!this.net) { this.host = true; return; }
     const now = performance.now(); let best = this.peers.size && this.asleep() ? null : { j: this.join, id: this.me.id };
@@ -306,7 +315,7 @@ export class Game {
   }
   sendState() {
     const me = this.me, now = performance.now(); let i = 0; while (i < this.events.length) this.events[i].until < now ? this.events.splice(i, 1) : i++;
-    const o = { n: me.name, j: this.join, h: this.asleep() ? 1 : 0, t: Math.round(now), p: Math.round(this.net.ping || 0), s: this.pack(me), e: this.events.map(e => e.d) };
+    const o = { n: me.name, j: this.join, h: this.asleep() ? 1 : 0, u: now - this.idleAt < 1500 ? 1 : 0, t: Math.round(now), p: Math.round(this.net.ping || 0), s: this.pack(me), e: this.events.map(e => e.d) };
     if (this.host && this.match) { const m = this.match; o.m = [m.id, m.mode, m.limit, Math.round(m.left * 10) / 10, m.phase, m.bots, m.diff, m.round, m.rs, m.sa, m.sb]; o.b = this.list.filter(e => e.kind === 'bot').map(e => [e.id, e.name, ...this.pack(e)]); if (m.mode === 3) { o.k = this.bomb.rules.pack(); o.q = this.bomb.rules.packPurses(this.list); } }
     // stay inside the platform's 4 KiB limit by shedding the oldest cosmetic events first
     while (JSON.stringify(o).length > 3700) { const k = o.e.findIndex(e => e[1] === EV.shot); if (k < 0) { if (!o.e.length) break; o.e.shift(); } else o.e.splice(k, 1); }
@@ -318,7 +327,7 @@ export class Game {
     p.at = performance.now(); p.join = num(o.j, Infinity); p.hidden = !!o.h; p.name = text(o.n, 16) || 'Player'; const t = num(o.t); if (p.t !== undefined && t < p.t && p.t - t < 5000) return; // stale
     // A copy whose match clock stands still is paused, whatever it says about itself: it cannot run bots, take hits or respawn.
     const nowMs = performance.now(); if (Array.isArray(o.m) && Array.isArray(o.b) && o.b.length) { if (o.m[3] !== p.left) { p.left = o.m[3]; p.leftAt = nowMs; p.stalled = false; } else if (nowMs - p.leftAt > 2000) p.stalled = true; } else p.stalled = false;
-    if (!p.hidden && !p.stalled) p.awake = nowMs; p.away = nowMs - (p.awake ??= nowMs) > 1500;
+    if ((!p.hidden || o.u) && !p.stalled) p.awake = nowMs; p.away = nowMs - (p.awake ??= nowMs) > 1500;
     const fresh = t !== p.t; p.t = t; const off = at - t;
     if (p.off === null || Math.abs(off - p.off) > 1000) p.off = off; else { p.jit += ((off - p.off) - p.jit) * .05; p.off = off < p.off ? off : p.off + Math.min(.4, (off - p.off) * .01); }
     if (p.away) { p.seen = true; const gone = this.ents.get(id); if (gone) this.remove(gone); this.elect(); if (Array.isArray(o.e)) for (const ev of o.e) if (Array.isArray(ev) && ev[0] > p.seq) p.seq = ev[0]; return; }

@@ -113,7 +113,7 @@ function drawHud(t, me, g) {
 }
 // Runs off a worker-backed timer, so a background tab still reports itself instead of freezing for everyone else.
 let sentAt = 0;
-function send() { const n = performance.now(); if (game.active && game.net && game.match && game.me?.life && n - sentAt > (document.hidden ? 450 : 28)) { sentAt = n; game.sendState(); } }
+function send() { const n = performance.now(); game.idle(); if (game.active && game.net && game.match && game.me?.life && n - sentAt > (document.hidden ? 450 : 28)) { sentAt = n; game.sendState(); } }
 
 if (/[?&]debug/.test(location.search)) window.__sandline = { get game() { return game; }, get R() { return R; }, get net() { return net; }, get input() { return input; }, get state() { return state; }, get view() { return view; }, ui, A };
 boot().catch(e => { console.error(e); ui.fatal('The game could not start', e.message + '. Reload the page to try again.'); });
