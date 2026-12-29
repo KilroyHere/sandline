@@ -6,24 +6,28 @@ import { rayBody } from './hitbox.js';
 export { rayBody };
 const HURTS = [4, 1, 1.25, .75]; // damage multiplier per part: head, chest and arms, stomach, legs
 
-const RANGE = 6000;
+const RANGE = 6000, FLESH = 16, pierced = []; // what going through a person costs a round, of the same budget as walls
 const HARD = [3, .9, .9, .9, 1, 1, .7, 1, .7, .9, .4, .5]; // how much a hit deadens the reflected bullet's normal speed
 // Walks a bullet through the world: bodies, walls it can punch through, and one ricochet at a grazing angle.
 // Everything is decided from geometry alone, so every client draws the same path from the same shot.
 // cb: { hit(entity, dmg, part, x,y,z, dx,dy,dz), impact(x,y,z, nx,ny,nz, mat, exit), leg(x0,y0,z0, x1,y1,z1, dx,dy,dz, n) }
 export function bullet(world, targets, self, w, ox, oy, oz, dx, dy, dz, canHit, cb) {
-  const d = WEAPONS[w], cap = d.pen || 1; let power = 1, spent = 0, gone = 0, legs = 0, sx = ox, sy = oy, sz = oz, lx = ox, ly = oy, lz = oz, bounced = false;
+  const d = WEAPONS[w], cap = d.pen || 1; pierced.length = 0; let power = 1, spent = 0, gone = 0, legs = 0, sx = ox, sy = oy, sz = oz, lx = ox, ly = oy, lz = oz, bounced = false;
   for (let pass = 0; pass < 6; pass++) {
     const len = RANGE - gone; if (len < 1) break;
     const r = world.trace(sx, sy, sz, sx + dx * len, sy + dy * len, sz + dz * len);
     const wall = r.startSolid ? 0 : r.f * len, brush = r.f < 1 ? r.brush : null, leave = r.leave, nx = r.nx, ny = r.ny, nz = r.nz;
     let best = null, bt = wall, part = 0;
     for (let i = 0; i < targets.length; i++) {
-      const e = targets[i]; if (e === self && !bounced || !e.alive || !canHit(e)) continue;
+      const e = targets[i]; if (e === self && !bounced || !e.alive || !canHit(e) || pierced.includes(e)) continue;
       const h = rayBody(e, sx, sy, sz, dx, dy, dz, bt); if (h && h.t < bt) { bt = h.t; best = e; part = h.part; }
     }
     const x = sx + dx * bt, y = sy + dy * bt, z = sz + dz * bt; gone += bt;
-    if (best) { cb.hit(best, d.dmg * HURTS[part] * power * d.range ** (gone / 500), part, x, y, z, dx, dy, dz); cb.leg(lx, ly, lz, x, y, z, dx, dy, dz, legs); return; }
+    if (best) {
+      cb.hit(best, d.dmg * HURTS[part] * power * d.range ** (gone / 500), part, x, y, z, dx, dy, dz);
+      if ((spent += FLESH) >= cap) { cb.leg(lx, ly, lz, x, y, z, dx, dy, dz, legs); return; }
+      power *= 1 - .8 * FLESH / cap; pierced.push(best); sx = x; sy = y; sz = z; continue; // on to whoever stands behind him
+    }
     if (!brush) { cb.leg(lx, ly, lz, x, y, z, dx, dy, dz, legs); return; }
     const m = MATS[brush.side], up = ny > .7 ? MATS[brush.top] : m, graze = -(dx * nx + dy * ny + dz * nz); const inside = r.startSolid; cb.impact(x, y, z, nx, ny, nz, ny > .7 ? brush.top : brush.side, false);
     if (!bounced && !inside && graze < up.ric) { // skips off hard surfaces, flatter and weaker
@@ -50,10 +54,11 @@ export function melee(world, targets, self, ox, oy, oz, yaw, pitch, heavy, canHi
   return { e: best, dmg: heavy ? (back ? 200 : 76) : back ? 90 : 40 };
 }
 
-// Armour soaks part of the damage. Mutates hp and armor, returns health lost.
-export function applyArmor(e, raw, w) {
+// Armour soaks part of the damage where it covers him: never the legs, the head only with a helmet. What is left of it can only soak
+// so much. Mutates hp and armor, returns health lost.
+export function applyArmor(e, raw, w, covered = true) {
   let dmg = raw;
-  if (e.armor > 0) { dmg = raw * WEAPONS[w].armor; e.armor = Math.max(0, e.armor - (raw - dmg) * .5); }
+  if (covered && e.armor > 0) { const soaked = Math.min(raw * (1 - WEAPONS[w].armor), e.armor * 2); dmg = raw - soaked; e.armor = Math.max(0, e.armor - soaked * .5); }
   dmg = Math.max(1, Math.floor(dmg)); e.hp = Math.max(0, e.hp - dmg); return dmg;
 }
 

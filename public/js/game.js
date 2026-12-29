@@ -144,7 +144,7 @@ export class Game {
     } else if (!this.host && was) for (const e of [...this.list]) if (e.kind === 'bot') { if (this.match?.mode === 3) { e.kind = 'remotebot'; e.buf = null; } else this.remove(e); } // one life: a bot has to outlive a short handover
   }
   newMatch() {
-    const o = this.opts; this.match = { id: (Math.random() * 1e9) | 0, mode: o.mode, limit: o.mode >= 2 ? 7 : o.mode ? 60 : 30, end: this.time + (o.mode === 3 ? BUY : o.mode === 2 ? FREEZE : 600), left: 600, phase: 0, bots: o.bots, diff: o.diff, round: 1, rs: 0, sa: 0, sb: 0 };
+    const o = this.opts, first = o.mode === 3 ? BUY : o.mode === 2 ? FREEZE : 600; this.match = { id: (Math.random() * 1e9) | 0, mode: o.mode, limit: o.mode >= 2 ? 7 : o.mode ? 60 : 30, end: this.time + first, left: first, phase: 0, bots: o.bots, diff: o.diff, round: 1, rs: 0, sa: 0, sb: 0 };
     this.resetScores(); this.bomb.fresh(); this.drops.clear();
   }
   resetScores() { for (const e of this.list) if (e.owned) { e.kills = e.deaths = 0; if (!this.match.mode) e.team = 0; else if (!e.team) e.team = e === this.me ? 1 : 2; } this.prev = null; this.sentWarn = false; }
@@ -265,10 +265,11 @@ export class Game {
     if (t.owned) this.damage(t, src, dmg, part, w, dx, dy, dz); else this.push([EV.hit, src.id, t.id, dmg, part, w, t.life, Math.round(dx * 100), Math.round(dy * 100), Math.round(dz * 100)], 1.5);
   }
   damage(t, src, raw, part, w, dx = 0, dy = 0, dz = 0) {
-    if (!t.alive || t.protect || this.match?.phase || this.frozen()) return; const bare = this.match.mode === 3 && part === 0 && !t.helmet ? t.armor : 0; if (bare) t.armor = 0; const lost = applyArmor(t, raw, w); if (bare) t.armor = bare; // a vest does not cover the head
+    if (!t.alive || t.protect || this.match?.phase || this.frozen()) return; const covered = part !== 3 && !(this.match.mode === 3 && part === 0 && !t.helmet), padded = covered && t.armor > 0, lost = applyArmor(t, raw, w, covered);
     this.flinchBody(t, part, dx, dy, dz, w, raw);
     t.body.tag = Math.min(t.body.tag, w === 2 ? .35 : .55); const shove = w > 6 ? raw * 3.2 : raw * .25; t.body.vx += dx * shove; t.body.vz += dz * shove; if (w > 6 && raw > 30) { t.body.vy = Math.max(t.body.vy, 150); t.body.ground = false; }
-    if (t === this.eyes) { this.A.play('hurt'); if (src && src !== t) this.ui.damageFrom(-wrap(Math.atan2(-(src.x - t.x), -(src.z - t.z)) - t.yaw), lost); this.flinch = Math.min(2.4, (this.flinch || 0) + lost * (part === 0 ? .05 : .025)); this.flinchY = (Math.random() - .5) * lost * .03; if (part === 3) this.view.stumble?.(clamp(raw / 30, .4, 1.4)); }
+    // armour steadies the view
+    if (t === this.eyes) { this.A.play('hurt'); if (src && src !== t) this.ui.damageFrom(-wrap(Math.atan2(-(src.x - t.x), -(src.z - t.z)) - t.yaw), lost); this.flinch = Math.min(2.4, (this.flinch || 0) + lost * (part === 0 ? .07 : .035) * (padded ? .45 : 1)); this.flinchY = (Math.random() - .5) * lost * .03; if (part === 3) this.view.stumble?.(clamp(raw / 30, .4, 1.4)); }
     if (t.brain && src) t.brain.hurt(src.x, src.y, src.z);
     if (t.hp <= 0) this.die(t, src, w, part); else if (w > 6 && t.kind !== 'me') this.A.pain?.(t.id, raw, t.x, t.y + 62, t.z);
   }

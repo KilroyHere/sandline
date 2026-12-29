@@ -12,7 +12,7 @@ export const CAPSULES = [
     ['thigh' + s, [0, -1.5, -.6], [0, -15.5, -.4], 3.6, 3], ['shin' + s, [0, -1, .3], [0, -15.5, .7], 3, 3], ['foot' + s, [0, -1.9, 1.2], [0, -2, -5.9], 2, 3],
   ]),
 ];
-const N = CAPSULES.length, R = Float64Array.from(CAPSULES, c => c[3]), PART = Uint8Array.from(CAPSULES, c => c[4]);
+const N = CAPSULES.length, R = Float64Array.from(CAPSULES, c => c[3]), PART = Uint8Array.from(CAPSULES, c => c[4]), ARM = CAPSULES.map(c => /Arm|hand/.test(c[0]));
 export const HULL = N * 6;
 
 // Rest poses with a rifle. test/hitbox.test.mjs checks them against the model.
@@ -20,16 +20,18 @@ const STAND = [2.4, 64.3, -2.3, 2.6, 65.9, -2.3, 1.4, 58.5, -1, 1.9, 61.3, -2, -
   CROUCH = [4.7, 45.3, -3.7, 4.9, 46.9, -3.7, 3.5, 39.7, -2, 4.2, 42.3, -3.3, 0.1, 35.8, -3.4, 5.8, 35.8, 1, 0.2, 30.4, -1.8, 4.3, 30.4, 1.4, -1.3, 25.2, -1.1, 4, 25.2, 1.2, -3.4, 19.1, 1.8, 3.3, 19.1, 2.9, -2.4, 36.9, -7.1, -2.6, 34, -15.3, -2.4, 33.6, -17.2, 3, 37.5, -21.9, 4.4, 38.6, -23.2, 7, 39.8, -25, -4.9, 19.4, 1, -9.6, 18.6, -12.2, -9.8, 17.5, -13, -6.1, 6.1, -4.9, -5.5, 1.9, -3, -6.7, 1.8, -10, 10.4, 36.9, 2.6, 9.4, 30.5, -3.2, 9.2, 29.6, -4.6, 7.7, 36.7, -8.4, 7.3, 38.6, -9.4, 7.7, 38.3, -12.8, 4.5, 17.9, 2.6, 6.4, 5.6, -3.8, 6.6, 4.5, -3.4, 6.5, 8.9, 10.5, 6.2, 9.2, 15.1, 6.7, 2.7, 12.3];
 const rest = new Float64Array(HULL), hit = { t: 0, part: -1 };
 
-/** e: {x, y, z, yaw, duckAmt, hull?, and rx, ry, rz where it is drawn}. Direction must be unit length. Returns the shared {t, part} or null. */
+/** e: {x, y, z, yaw, duckAmt, hull?, and rx, ry, rz where it is drawn}. Direction must be unit length. Returns the shared {t, part} or null.
+ *  An arm shields nothing: a round that goes through it into the head, chest or stomach counts as a hit there. */
 export function rayBody(e, ox, oy, oz, dx, dy, dz, max, pad = 0) {
   // Tested where it is drawn, between two ticks: that is what was aimed at.
   const rx = ox - (e.rx ?? e.x), ry = oy - (e.ry ?? e.y), rz = oz - (e.rz ?? e.z), b = rx * dx + (ry - 36) * dy + rz * dz, c = rx * rx + (ry - 36) ** 2 + rz * rz - 2300;
   if (c > 0 && (b > 0 || b * b < c)) return null; // bounding sphere
   const s = Math.sin(e.yaw), k = Math.cos(e.yaw), px = rx * k - rz * s, pz = rx * s + rz * k, vx = dx * k - dz * s, vz = dx * s + dz * k;
   let H = e.hull; if (!H || !Number.isFinite(H[0])) { H = rest; const d = e.duckAmt || 0; for (let i = 0; i < HULL; i++) H[i] = STAND[i] + (CROUCH[i] - STAND[i]) * d; }
-  hit.part = -1; hit.t = max;
-  for (let i = 0, o = 0; i < N; i++, o += 6) { const t = capsule(px - H[o], ry - H[o + 1], pz - H[o + 2], vx, dy, vz, H[o + 3] - H[o], H[o + 4] - H[o + 1], H[o + 5] - H[o + 2], R[i] + pad); if (t < hit.t) { hit.t = t; hit.part = PART[i]; } }
-  return hit.part < 0 ? null : hit;
+  let arm = max, body = max, part = -1;
+  for (let i = 0, o = 0; i < N; i++, o += 6) { const t = capsule(px - H[o], ry - H[o + 1], pz - H[o + 2], vx, dy, vz, H[o + 3] - H[o], H[o + 4] - H[o + 1], H[o + 5] - H[o + 2], R[i] + pad); if (ARM[i]) { if (t < arm) arm = t; } else if (t < body) { body = t; part = PART[i]; } }
+  if (arm < body && (part < 0 || part === 3)) part = 1;
+  hit.t = Math.min(arm, body); hit.part = part; return part < 0 ? null : hit;
 }
 
 /** Distance along the ray (o, unit d) to a capsule from the origin to a, or Infinity. 0 from inside. */

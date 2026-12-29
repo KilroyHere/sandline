@@ -1,6 +1,6 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { Arsenal, WEAPONS } from '../public/js/weapons.js';
-import { rayBody, applyArmor, bullet } from '../public/js/combat.js';
+import { rayBody, applyArmor, bullet } from '../public/js/combat.js'; import { CAPSULES, HULL } from '../public/js/hitbox.js';
 import { World } from '../public/js/physics.js';
 const body = o => ({ vx: 0, vz: 0, ground: true, duck: false, stamina: 0, ...o }), DT = 1 / 128;
 const rig = w => { const log = { shots: [], reloads: 0, nades: 0 }, a = new Arsenal({ fire: (w, y, p) => log.shots.push([y, p]), melee() {}, nade() { log.nades++; }, dry() {}, reload() { log.reloads++; }, draw() {}, scope() {} }, () => .5); a.give(w < 4 ? w : 0, w < 4 ? 5 : w); if (w > 3) a.select(w); for (let i = 0; i < 200; i++) a.update(DT, {}, body()); return [a, log]; };
@@ -18,6 +18,15 @@ test('bullets stop at walls and hit the right part', () => {
   const open = new World([box(-9e2, -9e2, 9e2, 9e2, -9, 0, 0)]); assert.equal(go(open, 66)[0], 0); assert.equal(go(open, 50)[0], 1);
   assert.equal(go(new World([box(-90, -300, 90, -290, 0, 99, 4)]), 50), null); const thin = go(new World([box(-90, -300, 90, -290, 0, 99, 8)]), 50); assert.ok(thin && thin[1] < 33, 'wood lets a weaker round through');
   assert.equal(rayBody({ ...e, duckAmt: 1 }, 0, 66, 0, 0, 0, -1, 999), null, 'crouch ducks under head height');
+});
+test('armour covers what it covers, and only as long as there is some', () => {
+  const v = armor => ({ hp: 100, armor }), leg = v(100); assert.equal(applyArmor(leg, 27, 0, false), 27, 'bare legs'); assert.equal(leg.armor, 100); const thin = v(2); assert.equal(applyArmor(thin, 36, 0), 32, 'two points soak four'); assert.equal(thin.armor, 0);
+});
+test('an arm in front of the head does not save it, a rifle round goes on into the next man', () => {
+  const man = z => ({ x: 0, y: 0, z, yaw: 0, duckAmt: 0, alive: true }), open = new World([]), go = (list, w, x, y) => { const r = []; bullet(open, list, null, w, x, y, 0, 0, 0, -1, () => true, { impact() {}, leg() {}, hit: (t, d, p) => r.push([list.indexOf(t), p, d]) }); return r; };
+  const hull = new Float64Array(HULL).fill(-500), put = (i, ...v) => v.forEach((n, k) => { hull[i * 6 + k] = n; }), i = CAPSULES.findIndex(c => c[0] === 'head'), j = CAPSULES.findIndex(c => c[0] === 'foreArmL'), k = CAPSULES.findIndex(c => c[0] === 'shinL'); put(i, 0, 64, 0, 0, 66, 0); put(j, -8, 65, 15, 8, 65, 15); put(k, 7, 65, 0, 7, 66, 0);
+  const shield = { ...man(-500), hull }; assert.equal(go([shield], 0, 0, 65)[0][1], 0, 'through the arm into the head'); assert.equal(go([shield], 0, 7.5, 65)[0][1], 1, 'an arm before a leg is an arm');
+  const two = [man(-500), man(-560)]; for (const [w, n] of [[0, 2], [2, 2]]) { const r = go(two, w, 0, 50); assert.equal(r.length, n); assert.ok(r[1][2] < r[0][2] && r[1][2] > 10, 'weaker, but it hurts'); } assert.equal(go(two, 2, 0, 50)[1][0], 1);
 });
 test('penetration depends on material, ricochets need a grazing angle', () => {
   const box = (x0, z0, x1, z1, y0, y1, side) => ({ min: [x0, y0, z0], max: [x1, y1, z1], side, top: side, planes: [1, 0, 0, x1, -1, 0, 0, -x0, 0, 1, 0, y1, 0, -1, 0, -y0, 0, 0, 1, z1, 0, 0, -1, -z0] });
