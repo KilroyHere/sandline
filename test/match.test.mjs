@@ -94,3 +94,15 @@ test('a player whose tab is hidden stays in the match, can be shot, and comes ba
   const bo = a.g.ents.get('b-two'); assert.ok(bo.alive && !bo.protect); a.g.dealt(a.g.me, bo, 500, 1, 0, 0, 0, -1); await hide(700); assert.equal(b.g.me.deaths, 1, 'can be shot'); assert.equal(a.g.me.kills, 1); await hide(3000); assert.ok(b.g.me.alive && a.g.ents.get('b-two').alive, 'and respawns');
   await spin(hub, [a, b], 500); assert.equal(b.g.idleAt >= 0, true); assert.deepEqual([a.g.host, b.g.host], [true, false]); a.g.stop(); b.g.stop();
 });
+const ann = { gameMode: 'tdm', bots: 5, difficulty: 3 }, bo = { gameMode: 'ffa', bots: 1, difficulty: 0 }, rules = g => [g.match.mode, g.match.bots, g.match.diff];
+test('settings belong to whoever made the match: a joiner takes them over with the host role', async () => {
+  const hub = new Hub(), a = client(hub, 'a1'), b = client(hub, 'b-two'); let p = a.g.start(opt(a, 'Ann', ann)); await spin(hub, [a], 1100); await p; p = b.g.start(opt(b, 'Bo', bo)); await spin(hub, [a, b], 1100); await p; await spin(hub, [a, b], 200);
+  assert.deepEqual(rules(b.g), [1, 5, 3], 'while the maker hosts'); a.g.stop(); await spin(hub, [b], 400); assert.equal(b.g.host, true); assert.deepEqual(rules(b.g), [1, 5, 3], 'after the maker left');
+  b.g.newMatch(); assert.deepEqual(rules(b.g), [1, 5, 3], 'and in the next match'); b.g.stop();
+});
+test('settings survive a joiner who arrives while the maker has the tab hidden', async () => {
+  const hub = new Hub(), a = client(hub, 'a1'), b = client(hub, 'b-two'), away = () => { a.g.idle(); if (a.g.asleep() && !(a.s > performance.now())) { a.s = performance.now() + 200; a.g.sendState(); } }; let p = a.g.start(opt(a, 'Ann', ann)); await spin(hub, [a], 1100); await p; const id = a.g.match.id; await spin(hub, [], 1300, away);
+  p = b.g.start(opt(b, 'Bo', bo)); await spin(hub, [b], 1300, away); assert.equal(await p, true); await spin(hub, [b], 500, away);
+  assert.deepEqual(rules(b.g), [1, 5, 3]); assert.equal(b.g.match.id, id, 'the same match'); assert.deepEqual([a.g.host, b.g.host], [false, true], 'whoever is looking hosts'); b.g.upkeep(); assert.equal(b.g.list.filter(e => e.kind === 'bot').length, 4);
+  await spin(hub, [a, b], 600); assert.deepEqual(rules(a.g), [1, 5, 3], 'and when the maker returns'); assert.deepEqual([a.g.host, b.g.host], [true, false]); a.g.stop(); b.g.stop();
+});

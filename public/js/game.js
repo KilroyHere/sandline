@@ -129,8 +129,12 @@ export class Game {
   }
   elect() {
     if (!this.net) { this.host = true; return; }
-    const now = performance.now(); let best = this.peers.size && this.asleep() ? null : { j: this.join, id: this.me.id };
-    for (const [id, p] of this.peers) if (!p.hidden && !p.stalled && now - p.at < 3500 && (!best || p.join < best.j || (p.join === best.j && id < best.id))) best = { j: p.join, id };
+    // The oldest player who is looking hosts. With nobody looking, the oldest of all; and whoever is still on the way in never outranks a match that exists.
+    const now = performance.now(), pick = any => {
+      let best = this.peers.size && (!this.me.life || !any && this.asleep()) ? null : { j: this.join, id: this.me.id };
+      for (const [id, p] of this.peers) if ((any || !p.hidden) && !p.stalled && now - p.at < 3500 && (!best || p.join < best.j || (p.join === best.j && id < best.id))) best = { j: p.join, id };
+      return best;
+    }, best = pick(false) || pick(true);
     this.hostId = best ? best.id : this.me.id; const was = this.host; this.host = this.hostId === this.me.id;
     if (this.host && !was) { // adopt the previous host's bots where they stand
       for (const e of [...this.list]) if (e.kind === 'remotebot') { this.makeBot(e); }
@@ -348,6 +352,7 @@ export class Game {
   adoptMatch(m) {
     const n = m.map(v => num(v)); const fresh = !this.match || this.match.id !== n[0]; if (fresh) this.match = { id: n[0] };
     Object.assign(this.match, { mode: clamp(n[1] | 0, 0, 3), limit: clamp(n[2], 1, 999), left: n[3], end: this.time + n[3], bots: clamp(n[5], 0, 9), diff: clamp(n[6], 0, 3), sa: clamp(n[9] || 0, 0, 99), sb: clamp(n[10] || 0, 0, 99) }); const rs = clamp(n[8] | 0, 0, 2), rd = n[7] | 0;
+    this.opts = { mode: this.match.mode, bots: this.match.bots, diff: this.match.diff }; // the settings belong to the match, so they outlive whoever hosts it
     if (this.match.mode >= 2 && !fresh && this.me.life) { if (rd !== this.match.round) { this.match.round = rd; this.match.rs = rs; this.newRound(); } else if (rs !== this.match.rs) { this.match.rs = rs; this.roundCall(n[11]); } } this.match.round = rd; this.match.rs = rs;
     if (fresh) { this.resetScores(); this.ended = false; if (this.me.life) { this.spawn(this.me); this.view.setVisible(true); } }
     if (n[4] && !this.match.phase && !fresh) this.finish(); this.match.phase = n[4] ? 1 : 0;
