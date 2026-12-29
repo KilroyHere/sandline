@@ -1,6 +1,6 @@
 // What each bot is there for in bomb defusal. The host plans a few times a second and hands every bot a job: a place, where to
 // look from there, and what to do on arrival. Moving, aiming and fighting stay with BotBrain. No drawing, no network.
-import { B, SITES, T, attackers } from './rounds.js';
+import { B, SITES, T, ATT, DEF } from './rounds.js';
 
 // Per site: where attackers gather, where the bomb goes, where defenders wait, where attackers guard a planted bomb. [x, z, look x, look z]
 export const PLAN = [
@@ -33,11 +33,11 @@ export class Squad {
   stop(list) { for (const e of list) if (e.job) { e.job.on = false; e.job.act = ''; } }
 
   // list: entities {id, team, alive, x, y, z, kind, brain, job}; R: Rounds
-  plan(list, R, round, left, live, now) {
-    if (now < this.at) return; this.at = now + .25; const b = R.bomb, att = attackers(round), bots = this.bots; let carrier = null;
+  plan(list, R, left, live, now) {
+    if (now < this.at) return; this.at = now + .25; const b = R.bomb, bots = this.bots; let carrier = null;
     for (const e of list) if (e.id === b.carrier) carrier = e;
     for (let side = 0; side < 2; side++) {
-      const team = side ? 3 - att : att; bots.length = 0; for (const e of list) if (e.kind === 'bot' && e.team === team && e.alive) bots.push(e); if (!bots.length) continue;
+      const team = side ? DEF : ATT; bots.length = 0; for (const e of list) if (e.kind === 'bot' && e.team === team && e.alive) bots.push(e); if (!bots.length) continue;
       if (b.state === B.planted) side ? this.retake(bots, R, left) : this.guard(bots, b, left);
       else side ? this.defend(bots, list, team, now) : this.attack(bots, list, R, carrier, left, live, now);
     }

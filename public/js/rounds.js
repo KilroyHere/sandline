@@ -12,8 +12,9 @@ export const SITES = [{ name: 'A', x0: 700, z0: -1040, x1: 1030, z1: -725 }, { n
 for (const s of SITES) { s.x = (s.x0 + s.x1) / 2; s.z = (s.z0 + s.z1) / 2; }
 export const siteAt = (x, y, z) => { if (y > -20 && y < 24) for (let i = 0; i < SITES.length; i++) { const s = SITES[i]; if (x > s.x0 && x < s.x1 && z > s.z0 && z < s.z1) return i; } return -1; };
 
-// Attackers start in the west, defenders in the east. The teams change roles after round six.
-export const attackers = round => (round <= HALF ? 1 : 2);
+// The colour is the job: blue defends and starts in the east, orange attacks from the west. After round six everybody changes
+// team, and the score goes with the people.
+export const DEF = 1, ATT = 2, SIDE = ['', 'Defenders', 'Attackers'];
 export const LAST = HALF * 2;
 
 // The shop. Item ids: weapons keep theirs, the rest follow. side: 1 attackers only, 2 defenders only. Order is the number key.
@@ -57,11 +58,11 @@ export class Rounds {
   // Each death pays once, whatever arrives over the network.
   kill(victim, killer, w, round) { const p = this.purse(victim); if (p.dead === round) return; p.dead = round; if (killer && killer !== victim) this.pay(killer, BOUNTY[w] ?? 300); }
   // list: {id, team, alive}. Winners get a flat sum, losers more with every loss in a row.
-  settle(win, why, list, round) {
-    const att = attackers(round), lose = 3 - win, planted = this.bomb.site >= 0 && this.bomb.state >= B.planted; this.why = why;
+  settle(win, why, list) {
+    const lose = 3 - win, planted = this.bomb.site >= 0 && this.bomb.state >= B.planted; this.why = why;
     for (const e of list) {
       if (e.team === win) this.pay(e.id, WIN[why]);
-      else if (e.team === lose && !(why === WHY.time && e.alive)) this.pay(e.id, LOSS[clamp(this.loss[lose], 0, 4)] + (lose === att && planted ? 800 : 0)); // sitting out the clock earns nothing
+      else if (e.team === lose && !(why === WHY.time && e.alive)) this.pay(e.id, LOSS[clamp(this.loss[lose], 0, 4)] + (lose === ATT && planted ? 800 : 0)); // sitting out the clock earns nothing
     }
     if (why === WHY.defuse && this.bomb.actor) this.pay(this.bomb.actor, 300);
     this.loss[lose] = Math.min(4, this.loss[lose] + 1); this.loss[win] = Math.max(0, this.loss[win] - 1);
@@ -74,8 +75,8 @@ export class Rounds {
   }
 
   // ---------- the bomb ----------
-  canPlant(e, att) { const b = this.bomb; return b.state === B.carried && b.carrier === e.id && e.alive && e.team === att && !!e.ground && siteAt(e.x, e.y, e.z) >= 0; }
-  canDefuse(e, att) { const b = this.bomb; return b.state === B.planted && e.alive && e.team !== att && !!e.ground && Math.hypot(e.x - b.x, e.z - b.z) < REACH && Math.abs(e.y - b.y) < REACH_Y; }
+  canPlant(e) { const b = this.bomb; return b.state === B.carried && b.carrier === e.id && e.alive && e.team === ATT && !!e.ground && siteAt(e.x, e.y, e.z) >= 0; }
+  canDefuse(e) { const b = this.bomb; return b.state === B.planted && e.alive && e.team === DEF && !!e.ground && Math.hypot(e.x - b.x, e.z - b.z) < REACH && Math.abs(e.y - b.y) < REACH_Y; }
   needs(id) { return this.bomb.state === B.planted ? (this.purses.get(id)?.kit ? T.kit : T.defuse) : T.plant; }
   give(id) { const b = this.bomb; b.state = B.carried; b.carrier = id; b.actor = ''; b.progress = 0; }
   drop(x, y, z) { const b = this.bomb; b.state = B.dropped; b.carrier = b.actor = ''; b.progress = 0; b.x = x; b.y = y; b.z = z; }
@@ -83,29 +84,29 @@ export class Rounds {
   // One step of a live round, on the host. list: {id, team, alive, x, y, z, ground, use}; left: seconds on the clock.
   // settleAt(x, y, z) -> [x, y, z] where a dropped bomb comes to rest; clear(e, bomb) -> no wall in between.
   // Returns 0, or the winning team with this.why set. A plant is reported by bomb.state; the caller then starts the fuse.
-  tick(dt, list, left, round, settleAt, clear) {
-    const b = this.bomb, att = attackers(round); let na = 0, nd = 0, la = 0, ld = 0, who = null, actor = null;
-    for (const e of list) { if (e.team === att) { na++; if (e.alive) la++; } else { nd++; if (e.alive) ld++; } if (e.id === b.carrier) who = e; if (e.id === b.actor) actor = e; }
+  tick(dt, list, left, settleAt, clear) {
+    const b = this.bomb; let na = 0, nd = 0, la = 0, ld = 0, who = null, actor = null;
+    for (const e of list) { if (e.team === ATT) { na++; if (e.alive) la++; } else { nd++; if (e.alive) ld++; } if (e.id === b.carrier) who = e; if (e.id === b.actor) actor = e; }
     if (b.state === B.carried) {
-      if (!who || !who.alive || who.team !== att) { const p = settleAt ? settleAt(b.x, b.y, b.z) : [b.x, b.y, b.z]; this.drop(p[0], p[1], p[2]); }
+      if (!who || !who.alive || who.team !== ATT) { const p = settleAt ? settleAt(b.x, b.y, b.z) : [b.x, b.y, b.z]; this.drop(p[0], p[1], p[2]); }
       else {
-        const go = who.use && this.canPlant(who, att) && (!b.progress || Math.hypot(who.x - b.x, who.z - b.z) < STILL);
+        const go = who.use && this.canPlant(who) && (!b.progress || Math.hypot(who.x - b.x, who.z - b.z) < STILL);
         if (!go) { b.progress = 0; b.actor = ''; b.x = who.x; b.y = who.y; b.z = who.z; } // stays where planting began, so walking on breaks it off
         else {
           b.actor = who.id; b.progress += dt;
           if (b.progress >= T.plant) { b.state = B.planted; b.site = siteAt(who.x, who.y, who.z); b.x = who.x; b.y = who.y; b.z = who.z; this.planter = who.id; b.carrier = b.actor = ''; b.progress = 0; this.pay(who.id, 300); return 0; }
         }
       }
-    } else if (b.state === B.dropped) { for (const e of list) if (e.alive && e.team === att && Math.hypot(e.x - b.x, e.z - b.z) < GRAB && Math.abs(e.y - b.y) < REACH_Y) { this.give(e.id); b.x = e.x; b.y = e.y; b.z = e.z; break; } }
+    } else if (b.state === B.dropped) { for (const e of list) if (e.alive && e.team === ATT && Math.hypot(e.x - b.x, e.z - b.z) < GRAB && Math.abs(e.y - b.y) < REACH_Y) { this.give(e.id); b.x = e.x; b.y = e.y; b.z = e.z; break; } }
     else if (b.state === B.planted) {
-      const able = e => e.use && this.canDefuse(e, att) && (!clear || clear(e, b));
+      const able = e => e.use && this.canDefuse(e) && (!clear || clear(e, b));
       if (!actor || !able(actor)) { b.actor = ''; b.progress = 0; for (const e of list) if (able(e)) { b.actor = e.id; break; } }
-      if (b.actor && (b.progress += dt) >= this.needs(b.actor)) { b.state = B.defused; return this.end(3 - att, WHY.defuse); }
-      if (left <= 0) { b.state = B.exploded; b.progress = 0; b.actor = ''; return this.end(att, WHY.bomb); }
+      if (b.actor && (b.progress += dt) >= this.needs(b.actor)) { b.state = B.defused; return this.end(DEF, WHY.defuse); }
+      if (left <= 0) { b.state = B.exploded; b.progress = 0; b.actor = ''; return this.end(ATT, WHY.bomb); }
     }
     if (!na || !nd) return 0; // nobody to play against
-    if (!ld && (la || b.state === B.planted)) return this.end(att, WHY.kills);
-    if (b.state !== B.planted) { if (!la) return this.end(3 - att, WHY.kills); if (left <= 0) return this.end(3 - att, WHY.time); }
+    if (!ld && (la || b.state === B.planted)) return this.end(ATT, WHY.kills);
+    if (b.state !== B.planted) { if (!la) return this.end(DEF, WHY.kills); if (left <= 0) return this.end(DEF, WHY.time); }
     return 0;
   }
   end(win, why) { this.why = why; return win; }

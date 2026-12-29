@@ -248,7 +248,10 @@ kbd { display: inline-block; min-width: 1.7em; padding: .1em .45em; border-radiu
 #purse { left: 1.5rem; bottom: 6rem; display: flex; gap: 2px; height: 2.4rem; contain: layout; } #hud:not(.bomb) #purse, #hud.out #purse > :not(b) { display: none; }
 #purse > * { display: flex; align-items: center; gap: .5rem; padding: 0 .75rem; white-space: nowrap; font-weight: 700; } #purse b { font: 800 1.75rem/1 var(--display); } #purse .ic { height: 1.1rem; }
 #purse .gain { background: var(--paper); color: var(--ink); } #purse .gain.less { background: var(--plate-2); color: var(--paper); } #purse .has { background: var(--hot); color: var(--hot-ink); }
-#hud.bomb ~ #chat { bottom: 9.6rem; }
+#duty { left: 1.5rem; bottom: 8.8rem; display: flex; height: 2rem; font-weight: 700; white-space: nowrap; } #hud:not(.bomb) #duty { display: none; }
+#duty > * { display: flex; align-items: center; padding: 0 .75rem; } #duty > [hidden] { display: none; } #duty span { background: rgba(11, 37, 41, .86); }
+#duty.t1 b { background: var(--blue); color: #06202e; } #duty.t2 b { background: var(--orange); color: #2e1a00; }
+#hud.bomb ~ #chat { bottom: 11.4rem; }
 #job { left: 50%; top: 58%; width: 17rem; margin-left: -8.5rem; text-align: center; } #job p { font-weight: 700; font-size: 1.15rem; text-shadow: 0 1px 4px var(--ink), 0 0 2px var(--ink); }
 #job .bar { position: relative; margin-top: .4rem; height: .6rem; background: rgba(11, 37, 41, .86); } #job .bar i { background: var(--hot); transition: none; }
 #role { left: 50%; top: calc(50% + 1.9rem); transform: translateX(-50%); display: flex; align-items: center; gap: 1.2rem; padding: .5rem 1.1rem; white-space: nowrap; font-weight: 700; background: rgba(11, 37, 41, .93); border-radius: 2px; } #hud:not(.bomb) #role, #ui:has(#shop:not([hidden])) :is(#role, #frz) { display: none; }
@@ -261,7 +264,10 @@ kbd { display: inline-block; min-width: 1.7em; padding: .1em .45em; border-radiu
 #shop button:hover:not(:disabled) { background: var(--plate-3); } #shop button i { display: flex; } #shop button .ic { height: 1.5rem; max-width: 6.4rem; } #shop em { font: 800 1.5rem/1 var(--display); }
 #shop button.own { background: var(--paper); color: var(--ink); opacity: 1; } #shop button.own kbd { background: var(--ink); color: var(--paper); } #shop button.own em { font: 700 1rem/1 var(--text); }
 #ui:not([data-screen=game]) #shop { display: none; }
-@media (max-width: 760px), (max-height: 470px) { #purse { left: 1rem; bottom: 4.6rem; height: 1.9rem; } #purse b { font-size: 1.4rem; } #shop { padding: .6rem .8rem; } #shop button { height: 1.9rem; } #shop p { display: none; } #hud.bomb ~ #chat { bottom: 7rem; } }
+@media (max-width: 760px), (max-height: 470px) { #purse { left: 1rem; bottom: 4.6rem; height: 1.9rem; } #purse b { font-size: 1.4rem; } #duty { left: 1rem; bottom: 6.8rem; height: 1.7rem; } #shop { padding: .6rem .8rem; } #shop button { height: 1.9rem; } #shop p { display: none; } #duty { left: 1.5rem; bottom: 8.8rem; display: flex; height: 2rem; font-weight: 700; white-space: nowrap; } #hud:not(.bomb) #duty { display: none; }
+#duty > * { display: flex; align-items: center; padding: 0 .75rem; } #duty > [hidden] { display: none; } #duty span { background: rgba(11, 37, 41, .86); }
+#duty.t1 b { background: var(--blue); color: #06202e; } #duty.t2 b { background: var(--orange); color: #2e1a00; }
+#hud.bomb ~ #chat { bottom: 9rem; } }
 
 /* which layer is on */
 #ui:not([data-screen=menu]) #menu, #ui:not([data-screen=paused]) #pause, #ui:not([data-screen=game]) #hud, #ui:not([data-screen=game]) #chat, #ui:not([data-screen=game]) #score { visibility: hidden; pointer-events: none; }

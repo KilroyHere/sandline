@@ -14,7 +14,7 @@ import * as THREE from './vendor/three.module.min.js';
 
 const F = { ground: 1, duck: 2, walk: 4, reload: 8, alive: 16, scoped: 32, protect: 64, use: 128 };
 const EV = { shot: 0, hit: 1, die: 2, nade: 3, chat: 4, buy: 5, drop: 6, take: 7, got: 8 };
-const BUY = T.freeze, FREEZE = 5, ROUND = 100, AFTER = 4, CORPSES = 8, LIFT = [63, 50, 36, 16]; // height of each body part
+const BUY = T.freeze, FREEZE = 5, ROUND = 100, AFTER = 4, CORPSES = 8, LIE = 13, GONE = 14.5, /* seconds after death: a body starts to fade, and is gone */ LIFT = [63, 50, 36, 16]; // height of each body part
 const RESPAWN = 2.5, PROTECT = 1.5, END_TIME = 9, MAX_PLAYERS = 16;
 const BOT_NAMES = ['Marlow', 'Okafor', 'Reyes', 'Ingrid', 'Tomasz', 'Yusra', 'Dmitri', 'Paloma', 'Hugo', 'Sable'];
 const dist = (x, y, z, c) => Math.hypot(x - c.x, y - c.y, z - c.z);
@@ -71,7 +71,7 @@ export class Game {
       if (this.peers.size >= MAX_PLAYERS) { this.stop(); return 'full'; }
     }
     this.elect(); if (!this.match) this.newMatch();
-    if (this.match.mode) { let b = 0, o = 0; for (const e of this.list) if (e !== me && e.kind !== 'remotebot') e.team === 1 ? b++ : e.team === 2 && o++; me.team = b <= o ? 1 : 2; }
+    if (this.match.mode) { let b = 0, o = 0; for (const e of this.list) if (e !== me && e.kind !== 'remotebot') e.team === 1 ? b++ : e.team === 2 && o++; me.team = b < o || b === o && this.match.mode !== 3 ? 1 : 2; } // the first one in bomb defusal attacks
     if (watch) { this.remove(me); me.respawn = Infinity; } // an onlooker has a camera and nothing else: no body, no team, no score
     if (this.host) this.balance();
     if (!watch) { this.spawn(me); this.view.setVisible(true); } this.R.fx.clear?.(); this.sim?.reset(); if (this.match.mode >= 2 && this.match.rs) this.sitOut(me);
@@ -88,7 +88,8 @@ export class Game {
   unlay(m) { if (m.taken) this.sim?.release(m); m.taken = false; m.near = 1; m.setRagdoll?.(false); m.setGunVisible?.(true); m.setFade?.(1); m.root.visible = false; m.reset(); return m; }
   retire(m) { this.free.push(this.unlay(m)); }
   // The body stays where it fell; the player walks on in a fresh one.
-  leaveBody(e) { if (!e.dead || !e.model.root.visible) { e.model.reset(); return; } this.corpses.push({ model: e.model, at: this.time }); if (this.corpses.length > CORPSES) this.retire(this.corpses.shift().model); e.model = this.takeModel(); e.model.reset(); e.model.root.visible = false; e.modelTeam = e.modelW = -1; }
+  // Whoever comes back leaves his body behind. Not in the round modes: everybody comes back at once, to a clean street.
+  leaveBody(e) { if (!(e.dead > 0) || !e.model.root.visible || this.match?.mode >= 2) { this.unlay(e.model); return; } this.corpses.push({ model: e.model, at: e.dead }); if (this.corpses.length > CORPSES) this.retire(this.corpses.shift().model); e.model = this.takeModel(); e.model.reset(); e.model.root.visible = false; e.modelTeam = e.modelW = -1; }
   rekey() { const me = this.me, id = this.net?.id; if (id && id !== me.id) { this.ents.delete(me.id); this.bomb.rules.rename(me.id, id); me.id = id; this.ents.set(id, me); } }
   // Once a second: follow id changes after a reconnect, drop ghosts, and take over from a host that went silent.
   upkeep() {
@@ -167,7 +168,7 @@ export class Game {
 
   // ---------- life cycle ----------
   pickSpawn(e) {
-    let best = null, score = -1e9; const elim = this.match.mode >= 2, side = this.match.mode === 3 ? this.bomb.attacking(e) ? -1 : 1 : (e.team === 1) === !!(this.match.round & 1) ? -1 : 1; // sides swap every round, in bomb defusal at half time
+    let best = null, score = -1e9; const elim = this.match.mode >= 2, side = this.match.mode === 3 ? this.bomb.attacking(e) ? -1 : 1 : (e.team === 1) === !!(this.match.round & 1) ? -1 : 1; // sides swap every round, in bomb defusal the people do at half time
     for (let i = 0; i < (elim ? 160 : 28); i++) {
       const n = NAV[(Math.random() * NAV.length) | 0]; if (n[1] > 100 || n.length < 9 || elim && (n[0] * side < 1180 || n[1] > 20 || Math.abs(n[2]) > 620)) continue; let near = 1600, s = Math.random() * 150;
       for (const o of this.list) if (o !== e && o.alive) {
@@ -446,6 +447,7 @@ export class Game {
     if (win === 1) m.sa++; else if (win) m.sb++; m.rs = 2; m.end = this.time + AFTER; m.win = win; this.roundCall(win);
   }
   newRound() {
+    if (this.match.mode === 3) this.bomb.swap();
     for (const c of this.corpses) this.retire(c.model); this.corpses.length = 0; this.sim?.reset(); this.nades.length = 0; this.smokes.length = 0; this.R.fx.smokeClear?.(); this.drops.clear();
     for (const e of [...this.list]) if (e.owned) { this.spawn(e); e.protect = false; } this.view.setVisible(true); if (!this.watching) this.spec = null; if (this.match.mode === 3) this.bomb.begin();
   }
@@ -459,9 +461,10 @@ export class Game {
     const mine = this.eyes; a = mine.kills; for (const e of this.list) if (e !== mine) b = Math.max(b, e.kills); return [a, b];
   }
   finish() {
+    const [A, B] = this.match.mode === 3 ? ['Defenders', 'Attackers'] : ['Blue', 'Orange'];
     const [a, b] = this.scores(), won = this.match.mode ? (this.me.team === 1 ? a > b : b > a) : a >= b, tie = a === b;
-    if (this.watching) { this.ui.banner(tie ? 'Draw' : this.match.mode ? `${a > b ? 'Blue' : 'Orange'} wins` : 'Match over', this.match.mode ? `Blue ${a} : ${b} Orange` : `${this.rows()[0].name} finished first with ${Math.max(a, b)} kills`, 6000); this.A.play('win'); return; }
-    this.ui.banner(tie ? 'Draw' : won ? 'Victory' : 'Defeat', this.match.mode ? `Blue ${a} : ${b} Orange` : won ? `You finished first with ${a} kills` : `${this.rows()[0].name} won with ${b} kills`, 6000); this.A.play(won ? 'win' : 'lose');
+    if (this.watching) { this.ui.banner(tie ? 'Draw' : this.match.mode ? `${a > b ? A : B} win${this.match.mode === 3 ? '' : 's'}` : 'Match over', this.match.mode ? `${A} ${a} : ${b} ${B}` : `${this.rows()[0].name} finished first with ${Math.max(a, b)} kills`, 6000); this.A.play('win'); return; }
+    this.ui.banner(tie ? 'Draw' : won ? 'Victory' : 'Defeat', this.match.mode ? `${A} ${a} : ${b} ${B}` : won ? `You finished first with ${a} kills` : `${this.rows()[0].name} won with ${b} kills`, 6000); this.A.play(won ? 'win' : 'lose');
   }
   rows() { return this.list.map(e => ({ name: e.name, kills: e.kills, deaths: e.deaths, team: e.team, me: e === this.me, bot: e.kind.endsWith('bot'), dead: !e.alive, ping: e.kind === 'me' ? Math.round(this.net?.ping || 0) : e.ping })).sort((x, y) => y.kills - x.kills || x.deaths - y.deaths); }
 
@@ -529,15 +532,17 @@ export class Game {
     for (const e of this.list) {
       if (now > e.lightAt) { e.lightAt = now + 160 + Math.random() * 60; this.R.sampleLight(e.x, e.y + 45, e.z, e.target); }
       const L = e === this.eyes && e.alive ? this.view.light : e.model.light, k = Math.min(1, dt * 9); L.sun += (e.target.sun - L.sun) * k; L.r += (e.target.r - L.r) * k; L.g += (e.target.g - L.g) * k; L.b += (e.target.b - L.b) * k;
-      const m = e.model, show = (e !== this.spec || !e.alive) && (e.kind === 'me' ? !e.alive && e.dead > 0 : e.alive ? e.life > 0 : e.dead > 0); m.root.visible = show; this.R.blobs?.set(i++, e.rx ?? e.x, this.floorY(e), e.rz ?? e.z, show && e.alive ? .85 : 0);
+      const m = e.model, show = (e !== this.spec || !e.alive) && (e.kind === 'me' ? !e.alive && e.dead > 0 : e.alive ? e.life > 0 : e.dead > 0) && !(!e.alive && this.time - e.dead > GONE); m.root.visible = show; if (!e.alive && e.dead > 0) this.wither(m, this.time - e.dead); this.R.blobs?.set(i++, e.rx ?? e.x, this.floorY(e), e.rz ?? e.z, show && e.alive ? .85 : 0);
       if (e.kind === 'me' && e.alive) { this.syncModel(e); this.poseModel(e, dt); } // not drawn, but others can hit it
       if (!show) continue;
       if (e.kind !== 'me' && e.alive) m.near = this.inSight(m, e.rx ?? e.x, e.ry ?? e.y, e.rz ?? e.z, 66, now) ? 1 : 0; // behind walls the light mesh will do
       if (e.alive) this.syncModel(e); if (e.alive || !m.taken) this.poseModel(e, dt);
     }
     for (; i < 16; i++) this.R.blobs?.set(i, 0, -100, 0, 0);
-    for (let j = this.corpses.length - 1; j >= 0; j--) { const c = this.corpses[j], a = this.time - c.at; c.model.near = .35; const at = c.model.bones?.pelvis?.position || c.model.root.position; c.model.root.visible = this.inSight(c.model, at.x, at.y - 6, at.z, 30, now); c.model.chooseLod?.(c.model.root.position); if (!c.model.taken) c.model.update(dt, this.still ??= { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, ground: true, duckAmt: 0, reloading: false, alive: false, protect: false }); if (a > 18) c.model.setFade?.(1 - (a - 18) / 1.5); if (a > 19.5) { this.corpses.splice(j, 1); this.retire(c.model); } }
+    for (let j = this.corpses.length - 1; j >= 0; j--) { const c = this.corpses[j], a = this.time - c.at; c.model.near = .35; const at = c.model.bones?.pelvis?.position || c.model.root.position; c.model.root.visible = this.inSight(c.model, at.x, at.y - 6, at.z, 30, now); c.model.chooseLod?.(c.model.root.position); if (!c.model.taken) c.model.update(dt, this.still ??= { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, ground: true, duckAmt: 0, reloading: false, alive: false, protect: false }); this.wither(c.model, a); if (a > GONE) { this.corpses.splice(j, 1); this.retire(c.model); } }
   }
+  /** A body that has lain here for `age` seconds dissolves, then lets go of its physics. */
+  wither(m, age) { if (age > LIE) m.setFade?.(clamp(1 - (age - LIE) / (GONE - LIE), 0, 1)); if (age > GONE && m.taken) { this.sim?.release(m); m.taken = false; } }
   // Could any part of a body near (x, y, z) come into view within the next moment? Generous on purpose: tests from beside the eye to beside the body.
   inSight(m, x, y, z, tall, now) {
     if (now < (m.sightAt || 0)) return m.inView !== false; const c = this.cam, W = this.world, dx = x - c.x, dz = z - c.z, l = Math.hypot(dx, dz) || 1, sx = -dz / l, sz = dx / l; m.sightAt = now + 90 + Math.random() * 40;

@@ -16,7 +16,7 @@ const MODES = { // label, one line under the picker
   ffa: ['Free for all', 'Everyone against everyone. Respawn and keep going.'],
   tdm: ['Team deathmatch', 'Blue against orange. Every kill counts for your team.'],
   elim: ['Elimination', 'One life per round. First team to win 7 rounds.'],
-  bomb: ['Bomb defusal', 'Plant the bomb or stop it. Earn money, buy guns, swap sides after six rounds.'],
+  bomb: ['Bomb defusal', 'Plant the bomb or stop it. Blue defends, orange attacks. Earn money, buy guns, swap sides after six rounds.'],
 }, MODE_IDS = Object.keys(MODES), NONE = [], SLOTS = 6, TAGS = 8;
 const COLORS = ['#3dffb0', '#ffffff', '#ffe53d', '#4fd8ff', '#ff5cc8', '#ff4b1e'];
 const NAMES = ['Rook', 'Marlow', 'Vesper', 'Tamsin', 'Osprey', 'Calder', 'Juniper', 'Bram', 'Sable', 'Wren', 'Dov', 'Isolde'];
@@ -415,7 +415,7 @@ export function createUI(handlers = {}) {
       const t = Math.max(0, Math.ceil(h.time)); if (t !== L.t) { L.t = t; const s = t % 60; tT.textContent = (t / 60 | 0) + (s < 10 ? ':0' : ':') + s; const e = t <= 10; if (e !== L.end) { L.end = e; tBox.classList.toggle('end', e); } }
       if (h.scoreA !== L.a) aT.textContent = L.a = h.scoreA; if (h.scoreB !== L.b) bT.textContent = L.b = h.scoreB;
       const mode = h.mode ?? (h.teamMode ? 1 : 0);
-      if (mode !== L.mode || h.watching !== L.watching) { L.mode = mode; L.watching = h.watching; L.team = mode > 0; L.limit = L.na = L.nb = -1; if (mode !== 3) bomb.off(); $('#pause [data-act=loadout]').hidden = mode === 3 || !!h.watching; hudEl.classList.toggle('tdm', L.team); hudEl.classList.toggle('elim', mode >= 2); aL.textContent = L.team ? 'Blue' : h.watching ? 'Bot' : 'You'; bL.textContent = L.team ? 'Orange' : 'Best'; }
+      if (mode !== L.mode || h.watching !== L.watching) { L.mode = mode; L.watching = h.watching; L.team = mode > 0; L.limit = L.na = L.nb = -1; if (mode !== 3) bomb.off(); $('#pause [data-act=loadout]').hidden = mode === 3 || !!h.watching; hudEl.classList.toggle('tdm', L.team); hudEl.classList.toggle('elim', mode >= 2); aL.textContent = mode === 3 ? 'Defenders' : L.team ? 'Blue' : h.watching ? 'Bot' : 'You'; bL.textContent = mode === 3 ? 'Attackers' : L.team ? 'Orange' : 'Best'; }
       if (h.limit !== L.limit || h.round !== L.round) { L.limit = h.limit; L.round = h.round; lim.textContent = mode >= 2 ? h.round ? 'Round ' + h.round : 'First to ' + (h.limit || 7) : h.limit ? 'First to ' + h.limit : ''; }
       if (mode >= 2) { const na = h.aliveA | 0, nb = h.aliveB | 0; if (na !== L.na) { L.na = na; aN.textContent = na + ' alive'; } if (nb !== L.nb) { L.nb = nb; bN.textContent = nb + ' alive'; } }
       const fz = h.freeze > 0 ? Math.ceil(h.freeze) : 0;
@@ -457,7 +457,7 @@ export function createUI(handlers = {}) {
       text(scEl.querySelector('header span'), i.sub || (matchCode ? 'Invite code ' + matchCode : ''));
       scEl.classList.toggle('ffa', !team);
       if (list) { order.length = 0; for (const r of list) order.push(r); order.sort(byKills); }
-      text(groups[0].title, team ? 'Blue' + (L.a >= 0 ? ' ' + L.a : '') : 'Player'); text(groups[1].title, 'Orange' + (L.b >= 0 ? ' ' + L.b : ''));
+      text(groups[0].title, team ? (L.mode === 3 ? 'Defenders' : 'Blue') + (L.a >= 0 ? ' ' + L.a : '') : 'Player'); text(groups[1].title, (L.mode === 3 ? 'Attackers' : 'Orange') + (L.b >= 0 ? ' ' + L.b : ''));
       paintGroup(groups[0], order, team ? 1 : 0); if (team) paintGroup(groups[1], order, 2);
     },
     death(d) {

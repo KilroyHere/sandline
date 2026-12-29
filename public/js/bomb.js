@@ -1,13 +1,12 @@
 // Bomb defusal inside a running match: joins the rules (rounds.js) and the bots' plan (squad.js) to Game.
 // The host decides everything here; clients only say "I hold the use key" (a flag) and "I want this" (an event).
 import { TICK } from './physics.js';
-import { Rounds, B, T, WHY, HALF, LIMIT, LAST, BLAST, SITES, START, attackers, bombDamage, packGear, shopping } from './rounds.js';
+import { Rounds, B, T, WHY, HALF, LIMIT, LAST, BLAST, SITES, START, ATT, SIDE, bombDamage, packGear, shopping } from './rounds.js';
 import { Squad } from './squad.js';
 import { BombView } from './bombview.js';
 import * as THREE from './vendor/three.module.min.js';
 
 const v3 = new THREE.Vector3(), WHYTEXT = { [WHY.time]: 'Time ran out', [WHY.bomb]: 'The bomb went off', [WHY.defuse]: 'Bomb defused' };
-const TEAM = ['', 'Blue', 'Orange'];
 
 export class BombMode {
   constructor(g) {
@@ -17,8 +16,7 @@ export class BombMode {
     this.spots = this.marks.map(() => ({ x: 0, z: 0, label: '', on: false })); this.role = 0;
   }
   get on() { return this.g.match?.mode === 3; }
-  att() { return attackers(this.g.match.round); }
-  attacking(e) { return e.team === this.att(); }
+  attacking(e) { return e.team === ATT; }
 
   // ---------- life of a match ----------
   fresh() { this.rules.reset(); this.squad.reset(); this.shown = B.none; }
@@ -31,7 +29,7 @@ export class BombMode {
   // A bot from the previous host: same purse, minus what it has used up.
   takeOver(e) { const armor = e.armor, left = e.left ?? 7; e.respawn = Infinity; e.gun.endless = true; this.outfit(e, true); e.armor = Math.min(e.armor, armor); for (let i = 0; i < 3; i++) if (!(left >> i & 1)) e.gun.mag[7 + i] = 0; }
   // Between two rounds: the living keep what is left. Everybody else starts bare.
-  carry(m) { this.rules.next(this.people(), m.round + 1); this.squad.reset(); }
+  carry(m) { if (m.round === HALF) [m.sa, m.sb] = [m.sb, m.sa]; this.rules.next(this.people(), m.round + 1); this.squad.reset(); }
   // Where the host believes everybody is: its own by the simulation, the others by their latest message.
   people() {
     const L = this.list; L.length = 0;
@@ -56,15 +54,15 @@ export class BombMode {
       this.carry(m); m.round++; m.rs = 0; m.end = g.time + T.freeze; m.left = T.freeze; g.balance(); g.newRound(); return;
     }
     if (b.state === B.none) this.assign(m);
-    const was = b.state, L = this.people(), win = R.tick(TICK, L, m.left, m.round, this.rest, this.clear);
+    const was = b.state, L = this.people(), win = R.tick(TICK, L, m.left, this.rest, this.clear);
     if (b.state === B.planted && was !== B.planted) { m.end = g.time + T.fuse; m.left = T.fuse; }
     if (!win) { if (m.left <= 0) { m.end = g.time + T.live; m.left = T.live; } return; } // nobody to play against yet: the clock starts over
-    R.settle(win, R.why, L, m.round); win === 1 ? m.sa++ : m.sb++; m.rs = 2; m.end = g.time + T.after; m.left = T.after; this.squad.stop(g.list); g.roundCall();
+    R.settle(win, R.why, L); win === 1 ? m.sa++ : m.sb++; m.rs = 2; m.end = g.time + T.after; m.left = T.after; this.squad.stop(g.list); g.roundCall();
   }
   assign(m) { // one attacker carries the bomb
-    const R = this.rules, b = R.bomb, att = this.att(), L = this.list; for (const e of this.g.list) R.purse(e.id);
-    if (b.state === B.carried) { const c = this.g.ents.get(b.carrier); if (c?.alive && c.team === att) return; }
-    L.length = 0; for (const e of this.g.list) if (e.alive && e.team === att) L.push(e); if (!L.length) { b.state = B.none; b.carrier = ''; return; }
+    const R = this.rules, b = R.bomb, L = this.list; for (const e of this.g.list) R.purse(e.id);
+    if (b.state === B.carried) { const c = this.g.ents.get(b.carrier); if (c?.alive && c.team === ATT) return; }
+    L.length = 0; for (const e of this.g.list) if (e.alive && e.team === ATT) L.push(e); if (!L.length) { b.state = B.none; b.carrier = ''; return; }
     const e = L[Math.random() * L.length | 0]; R.give(e.id); b.x = e.x; b.y = e.y; b.z = e.z;
   }
   shop(e, m) {
@@ -77,17 +75,18 @@ export class BombMode {
   buy(e, item) {
     const m = this.g.match; if (!this.g.host || !this.on || m.rs || m.phase || !e?.alive) return 'closed'; const no = this.rules.buy(e.id, item, this.attacking(e)); if (!no && e.owned) this.outfit(e); return no;
   }
-  think(live) { const g = this.g, m = g.match; if (m.phase || m.rs === 2) this.squad.stop(g.list); else this.squad.plan(g.list, this.rules, m.round, m.left, live, g.time); }
+  think(live) { const g = this.g, m = g.match; if (m.phase || m.rs === 2) this.squad.stop(g.list); else this.squad.plan(g.list, this.rules, m.left, live, g.time); }
 
   // ---------- everyone ----------
   open() { const g = this.g; return this.on && !g.match.rs && !g.match.phase && !!g.me?.alive; }
   // My own purchase: at once when I am the host, otherwise asked for.
   request(item) { const g = this.g; if (!this.open()) return 'closed'; const no = this.rules.price(g.me.id, item, this.attacking(g.me)); if (typeof no === 'string') return no; if (g.host) return this.buy(g.me, item); g.askBuy(item); return ''; }
   // Would E mean the bomb here, rather than a gun on the floor?
-  wantsHands(e) { if (!this.on || this.g.match.rs !== 1) return false; const R = this.rules, a = this.att(); return R.canPlant(e, a) || R.canDefuse(e, a); }
+  wantsHands(e) { if (!this.on || this.g.match.rs !== 1) return false; const R = this.rules; return R.canPlant(e) || this.canReach(e); }
+  canReach(e) { return this.rules.canDefuse(e) && this.clear(e, this.rules.bomb); }
   // Holding E where it means something: hands are full, so no walking and no shooting.
   hands(me, c, live) {
-    const R = this.rules, m = this.g.match, att = this.att(); me.use = !!c.use && live && m.rs === 1 && (R.canPlant(me, att) || R.canDefuse(me, att) && this.clear(me, R.bomb) && (!R.bomb.actor || R.bomb.actor === me.id));
+    const R = this.rules, m = this.g.match; me.use = !!c.use && live && m.rs === 1 && (R.canPlant(me) || this.canReach(me) && (!R.bomb.actor || R.bomb.actor === me.id));
     if (me.use) { c.f = c.s = 0; c.jump = c.fire = c.fire2 = false; }
   }
   adopt(o) { this.rules.adopt(o.k, o.q); const me = this.g.me; if (me?.alive && me.life && this.on && !this.g.match.rs) this.outfit(me); }
@@ -111,19 +110,28 @@ export class BombMode {
     for (let i = 0; i < 5; i++) { const a = i * 1.257, r = i ? 70 : 0; g.R.fx.explosion(b.x + Math.cos(a) * r, b.y + 4 + i * 9, b.z + Math.sin(a) * r); }
   }
   call() {
-    const g = this.g, m = g.match, a = this.attacking(g.me); if (m.rs === 1) { g.ui.banner(a ? 'Plant the bomb' : 'Defend the sites', `Round ${m.round}`, 1700); g.A.play('round_start'); g.prev = [m.sa, m.sb]; return; } if (m.rs !== 2) return;
-    const [x, y] = g.prev || [m.sa, m.sb], win = m.sa > x ? 1 : m.sb > y ? 2 : 0; g.prev = [m.sa, m.sb]; const why = WHYTEXT[this.rules.why] || (win ? `${TEAM[3 - win]} is out` : '');
-    g.ui.banner(win ? `${TEAM[win]} wins the round` : 'Round over', `${why}, ${m.sa} : ${m.sb}`, 3600); g.A.play(win === g.me.team ? 'round_win' : 'round_lose');
+    const g = this.g, m = g.match, a = this.attacking(g.me); if (m.rs === 1) { g.ui.banner(a ? 'Attack' : 'Defend', this.duty(g.me), 2400); g.A.play('round_start'); g.prev = [m.sa, m.sb]; return; } if (m.rs !== 2) return;
+    const [x, y] = g.prev || [m.sa, m.sb], win = m.sa > x ? 1 : m.sb > y ? 2 : 0; g.prev = [m.sa, m.sb]; const why = WHYTEXT[this.rules.why] || (win ? `${SIDE[3 - win]} are out` : '');
+    g.ui.banner(win ? `${SIDE[win]} win the round` : 'Round over', `${why}, ${m.sa} : ${m.sb}`, 3600); g.A.play(win === g.me.team ? 'round_win' : 'round_lose');
   }
   // After newRound has put everybody back.
-  begin() { const g = this.g, a = this.attacking(g.me); this.shown = this.rules.bomb.state <= B.carried ? this.rules.bomb.state : -1; if (g.match.round === HALF + 1) g.ui.banner('Sides change', a ? 'You attack now' : 'You defend now', 3200); }
+  begin() { const g = this.g; this.shown = this.rules.bomb.state <= B.carried ? this.rules.bomb.state : -1; if (g.match.round === HALF + 1) g.ui.banner('Sides change', this.attacking(g.me) ? 'You attack now, in orange' : 'You defend now, in blue', 3600); }
+
+  // Everybody trades places at half time, each machine its own people.
+  swap() { if (this.g.match.round === HALF + 1) for (const e of this.g.list) if (e.owned) e.team = 3 - e.team; }
 
   // ---------- what the screen shows ----------
+  // What this player is there for right now.
+  duty(e) {
+    const b = this.rules.bomb, a = this.attacking(e); if (this.g.match.rs === 2 || this.g.match.phase) return '';
+    if (b.state === B.planted) return a ? 'Guard the bomb until it goes off' : `Defuse the bomb at ${SITES[b.site]?.name ?? 'the site'}`;
+    if (!a) return 'Stop them planting at A or B'; return b.state === B.dropped ? 'Pick up the bomb' : b.carrier === e.id ? 'Plant the bomb at A or B' : 'Protect the bomb carrier';
+  }
   hud(h, cam, w, ht) {
-    const g = this.g, m = g.match, me = g.eyes, R = this.rules, b = R.bomb, p = R.purses.get(me.id), att = this.att(), a = me.team === att, planted = b.state === B.planted;
-    h.attacking = a; h.money = p ? p.money : START; h.helmet = !!me.helmet && me.armor > 0; h.kit = !!p?.kit && !a; h.carry = b.state === B.carried && b.carrier === me.id; h.shop = this.open(); h.purse = p; h.rules = R; h.me = me.id; h.ticking = planted && m.rs === 1;
+    const g = this.g, m = g.match, me = g.eyes, R = this.rules, b = R.bomb, p = R.purses.get(me.id), a = this.attacking(me), planted = b.state === B.planted;
+    h.attacking = a; h.duty = this.duty(me); h.money = p ? p.money : START; h.helmet = !!me.helmet && me.armor > 0; h.kit = !!p?.kit && !a; h.carry = b.state === B.carried && b.carrier === me.id; h.shop = this.open(); h.purse = p; h.rules = R; h.me = me.id; h.ticking = planted && m.rs === 1;
     const mine = b.actor === me.id && me.use; h.job = mine ? (planted ? 2 : 1) : 0; h.jobFrac = mine ? b.progress / R.needs(me.id) : 0; h.jobLeft = mine ? R.needs(me.id) - b.progress : 0;
-    h.hint = mine || me !== g.me || !me.alive || m.rs !== 1 ? 0 : R.canPlant(me, att) ? 1 : R.canDefuse(me, att) && !b.actor ? 2 : 0;
+    h.hint = mine || me !== g.me || !me.alive || m.rs !== 1 ? 0 : R.canPlant(me) ? 1 : !b.actor && this.canReach(me) ? 2 : 0;
     for (let i = 0; i < 3; i++) {
       const k = this.marks[i], s = this.spots[i]; let show, far;
       if (i < 2) { show = !(planted || b.state === B.exploded || b.state === B.defused); far = h.carry || !m.rs ? 9e3 : 1300; }

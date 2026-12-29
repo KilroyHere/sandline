@@ -50,7 +50,7 @@ function warm() {
 }
 
 async function play(o) {
-  if (busy) return; busy = true; A.unlock(); input.lock(); ui.setStatus('Joining match'); await Promise.race([ready, new Promise(r => setTimeout(r, 12000))]); // never load physics during a fight
+  if (busy || state === 'loading') return; busy = true; A.unlock(); input.lock(); ui.setStatus('Joining match'); await Promise.race([ready, new Promise(r => setTimeout(r, 12000))]); // never load physics during a fight
  
   const online = o.mode !== 'practice' && o.mode !== 'watch' && net.kind !== 'offline'; let code = (o.code || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12);
   if (o.mode === 'quick') code = { tdm: 'publicteam', elim: 'publicelim', bomb: 'publicbomb' }[o.gameMode] || 'public';
