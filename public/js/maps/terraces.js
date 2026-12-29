@@ -25,17 +25,17 @@ function build() {
   // A door for show in a wall. side: the wall's outward side, at: its middle along the wall, w: the wall's plane
   const door = (side, at, w, y, wide = 26, tall = 98) => {
     const put = (a, b, y0, y1, d, m) => side === 'n' ? deco(a, w - d, b, w + 1, y0, y1, m) : side === 's' ? deco(a, w - 1, b, w + d, y0, y1, m) : side === 'w' ? deco(w - d, a, w + 1, b, y0, y1, m) : deco(w - 1, a, w + d, b, y0, y1, m);
-    put(at - wide, at + wide, y + 5, y + tall, 3.6, M.wood); put(at - 1, at + 1, y + 5, y + tall, 4.6, M.wood); put(at - wide - 9, at - wide, y, y + tall + 9, 7, M.trim); put(at + wide, at + wide + 9, y, y + tall + 9, 7, M.trim); put(at - wide, at + wide, y + tall, y + tall + 9, 7, M.trim); put(at - wide - 14, at + wide + 14, y, y + 5, 15, M.stone);
+    put(at - wide, at + wide, y + 5, y + tall, 3.6, M.wood); put(at - wide - 9, at - wide, y, y + tall + 9, 7, M.trim); put(at + wide, at + wide + 9, y, y + tall + 9, 7, M.trim); put(at - wide, at + wide, y + tall, y + tall + 9, 7, M.trim); put(at - wide - 14, at + wide + 14, y, y + 5, 15, M.stone);
   };
   // A house with a pitched roof (rise) or a flat one. foot: top of its stone foot, y: ground its windows look out on
   // doors: [side, n] behind the nth window of that side. low: the ground in the south, where that is another one
   const home = (x0, z0, x1, z1, h, mat, { rise = 0, axis = x1 - x0 > z1 - z0 ? 'x' : 'z', y = 0, low = y, foot = y + 20, win = 'nsew', doors = [] } = {}) => {
-    house(x0, z0, x1, z1, h, mat, { win, wy: y + Math.min(92, h - y - 124), plinth: foot }); if (rise) gable(x0, z0, x1, z1, h + 8, rise, axis, mat); // windows end below the beams
+    house(x0, z0, x1, z1, h, mat, { win, wy: y + Math.min(92, h - y - 124), plinth: foot, beam: 150 }); if (rise) gable(x0, z0, x1, z1, h + 8, rise, axis, mat); // windows end below the beams
     for (const [side, k] of doors) { const ns = side === 'n' || side === 's', a = ns ? x0 : z0, b = ns ? x1 : z1, n = Math.max(1, Math.floor((b - a) / 190)); door(side, n > 1 ? a + (b - a) * k / n : a + (b - a) * .2, side === 'n' ? z0 : side === 's' ? z1 : side === 'w' ? x0 : x1, side === 's' ? low : y); }
   };
   // A closed window on a wall in the x plane
   const shutters = (side, at, w, y) => { const put = (a, b, y0, y1, d, m) => side === 'w' ? deco(w - d, a, w + 1, b, y0, y1, m) : deco(w - 1, a, w + d, b, y0, y1, m); put(at - 26, at + 26, y, y + 62, 3, M.wood); put(at - 34, at - 26, y - 6, y + 68, 5, M.trim); put(at + 26, at + 34, y - 6, y + 68, 5, M.trim); put(at - 38, at + 38, y - 12, y - 2, 9, M.trim); put(at - 34, at + 34, y + 62, y + 70, 5, M.trim); };
-  const parapet = (x0, z0, x1, z1, y, h = 38) => { box(x0, z0, x1, z1, y, y + h, M.stone); deco(x0 - 2, z0 - 2, x1 + 2, z1 + 2, y + h - 5, y + h + HAIR, M.trim); };
+  const parapet = (x0, z0, x1, z1, y, h = 38) => { box(x0, z0, x1, z1, y, y + h, M.stone, { top: M.trim }); if (h > 40) deco(x0 - 2, z0 - 2, x1 + 2, z1 + 2, y + h - 5, y + h + HAIR, M.trim); };
   const bed = (x, z, r, y, h) => round(x, z, r, y, y + h, M.stone, 12, { top: M.sand }); // a tree in its ring of stones
 
   // --- ground: the mill lane, the street, the chapel terrace
@@ -58,17 +58,17 @@ function build() {
 
   // --- round the village. So deep that their backs, which nobody sees, are left out of the picture
   const BACK = 266;
-  home(-X - BACK, -Z - BACK, -900, -Z, U + 230, M.cream, { y: U, win: 's', rise: 60 }); home(-900, -Z - BACK, -260, -Z, U + 190, M.rose, { y: U, win: 's' }); home(-260, -Z - BACK, 420, -Z, U + 250, M.tan, { y: U, win: 's', rise: 64 }); home(420, -Z - BACK, X + BACK, -Z, U + 200, M.cream, { y: U, win: 's' });
+  home(-X, -Z - BACK, -900, -Z, U + 230, M.cream, { y: U, win: 's', rise: 60 }); home(-900, -Z - BACK, -260, -Z, U + 190, M.rose, { y: U, win: 's' }); home(-260, -Z - BACK, 420, -Z, U + 250, M.tan, { y: U, win: 's', rise: 64 }); home(420, -Z - BACK, 1010, -Z, U + 200, M.cream, { y: U, win: 's' }); box(1010, -Z - BACK, X, -Z, 0, U + 190, M.tan);
   home(-X - BACK, -Z, -X, -560, U + 210, M.tan, { y: U, win: 'e', rise: 50 }); home(-X - BACK, -560, -X, 60, U + 160, M.cream, { y: H, win: 'e' }); home(-X - BACK, 60, -X, 520, 300, M.rose, { y: H, win: 'e', rise: 50 }); home(-X - BACK, 520, -X, Z, 250, M.cream, { win: 'e' });
   home(X, -Z, X + BACK, -600, U + 180, M.rose, { y: U, win: 'w' }); home(X, -600, X + BACK, -60, U + 200, M.cream, { y: H, win: 'w', rise: 54 }); home(X, -60, X + BACK, 560, 290, M.tan, { y: H, win: 'w' }); home(X, 560, X + BACK, Z, 260, M.cream, { win: 'w', rise: 50 });
-  home(-X - BACK, Z, -1088, Z + BACK, 250, M.tan, { win: 'n', rise: 56 }); home(1120, Z, X + BACK, Z + BACK, 240, M.rose, { win: 'n', rise: 56 });
+  home(-X, Z, -1088, Z + BACK, 250, M.tan, { win: 'n', rise: 56 }); home(1120, Z, X, Z + BACK, 240, M.rose, { win: 'n', rise: 56 });
   // the south is open: a wall to lean on, and the valley
   for (const [a, b] of [[-1088, -620], [-420, -160], [400, 1120]]) { parapet(a, Z - 16, b, Z, 0, 42); fence(a, Z - 16, b, Z + 60); }
 
   // --- houses on the step between chapel terrace and street
   const north = { y: U, low: H, foot: U + 18, win: 'nse' }, south = { y: H, low: 0, foot: H + 18, win: 'nse' };
   home(-1088, -640, -640, -344, U + 180, M.cream, { ...north, rise: 62, doors: [['n', 1], ['s', 1]] }); home(-480, -640, -120, -344, U + 210, M.tan, { ...north, win: 'nsw' }); home(-120, -640, 240, -344, U + 170, M.rose, { ...north, rise: 58, doors: [['n', 1], ['s', 1]] });
-  home(464, -640, 860, -344, U + 180, M.tan, { ...north, win: 'nsw', rise: 60, doors: [['n', 1], ['s', 1]] }); home(990, -640, 1088, -344, U + 230, M.cream, { ...north, win: '', rise: 40, axis: 'z' }); shutters('w', -500, -1088, U + 70); shutters('e', -500, 1088, U + 100);
+  home(464, -640, 860, -344, U + 180, M.tan, { ...north, win: 'nsw', rise: 60, doors: [['n', 1], ['s', 1]] }); home(990, -640, 1088, -344, U + 230, M.cream, { ...north, win: '', rise: 40, axis: 'z' }); shutters('w', -500, -1088, U + 70);
   // --- houses on the step between street and mill lane
   home(-1088, 240, -690, 536, H + 170, M.rose, { ...south, win: 'ns', rise: 58, doors: [['n', 1], ['s', 1]] }); home(-690, 240, -336, 536, H + 200, M.tan, { ...south });
   home(-176, 240, 200, 536, H + 180, M.cream, { ...south, win: 'nsw', rise: 60, doors: [['n', 1]] }); home(200, 240, 480, 536, H + 160, M.rose, { ...south, doors: [['s', 1]] }); home(640, 240, 1088, 536, H + 180, M.tan, { ...south, rise: 64, doors: [['n', 1], ['s', 1]] });
@@ -80,13 +80,13 @@ function build() {
   for (const [x, z] of [[-600, -70], [760, -40]]) { bed(x, z, 46, H, 34); round(x, z, 8, H + 34, H + 34 + 62, M.wood, 8); }
   crate(-840, -200, 64, H, .15); crate(-776, -190, 48, H, -.2); crate(-900, 130, 64, H, .3); crate(-900, 130, 48, H + 64, 0); parapet(-760, 90, -600, 106, H); parapet(-616, 106, -600, 180, H); crate(-300, -110, 64, H, .1); crate(-240, -96, 48, H, -.3); crate(-292, -112, 44, H + 64, .4); barrel(-440, 200, H); barrel(-408, 206, H);
   awning(-380, -330, -260, -240, H + 128); crate(-120, 40, 56, H, .1);
-  crate(130, -20, 64, H, .1); crate(190, 0, 48, H, -.2); parapet(400, 20, 560, 36, H); parapet(400, -60, 416, 20, H); crate(620, -260, 64, H, .2); barrel(684, -300, H); crate(300, 180, 56, H, .2); crate(940, 100, 64, H, .1); crate(1000, 60, 48, H, .4); crate(1010, -250, 64, H, -.1); crate(1010, -250, 48, H + 64, .3); awning(690, 130, 830, 228, H + 128); barrel(700, 90, H);
+  crate(130, -20, 64, H, .1); crate(190, 0, 48, H, -.2); parapet(400, 20, 560, 36, H); parapet(400, -60, 416, 20, H); crate(620, -260, 64, H, .2); crate(300, 180, 56, H, .2); crate(940, 100, 64, H, .1); crate(1000, 60, 48, H, .4); crate(1010, -250, 64, H, -.1); crate(1010, -250, 48, H + 64, .3); awning(690, 130, 830, 228, H + 128); barrel(700, 90, H);
   // --- chapel terrace, west to east
   gate(-900, -852, -Z, -640, -840, -712, U + 132, U + 210, M.tan);
   box(-790, -1070, -550, -880, U, U + 40, M.stone, { top: M.sand }); for (const [x, z] of [[-700, -1010], [-640, -930]]) round(x, z, 8, U + 40, U + 100, M.wood, 8);
   home(-330, -970, -40, -770, U + 165, M.cream, { y: U, foot: U + 18, win: 'nsw', rise: 56, doors: [['s', 1]] }); door('e', -860, -40, U);
-  crate(-1010, -1090, 64, U, .1); crate(-1000, -700, 64, U, .3); crate(-440, -1100, 64, U, -.1); crate(-440, -1100, 44, U + 64, .4); crate(-470, -720, 56, U, .2); barrel(-420, -700, U); bed(150, -1070, 34, U, 14); round(150, -1070, 8, U + 14, U + 74, M.wood, 8);
-  parapet(120, -900, 136, -720, U); crate(230, -1000, 64, U, .1); crate(190, -700, 56, U, -.2); crate(400, -1090, 64, U, .2); crate(470, -1100, 48, U, -.1); crate(440, -800, 64, U, .1);
+  crate(-935, -1117, 64, U, .04); crate(-1000, -700, 64, U, .3); crate(-440, -1100, 64, U, -.1); crate(-440, -1100, 44, U + 64, .4); crate(-470, -720, 56, U, .2); barrel(-420, -700, U); bed(150, -1070, 34, U, 14); round(150, -1070, 8, U + 14, U + 74, M.wood, 8);
+  parapet(120, -900, 136, -720, U); crate(230, -1000, 64, U, .1); crate(190, -700, 56, U, -.2); crate(458, -1112, 64, U, .06); crate(440, -800, 64, U, .1);
   gate(500, 544, -Z, -760, -1010, -882, U + 132, U + 200, M.rose); deco(495, -772, 549, -757, U + 182, U + 208 + HAIR, M.trim);
   // the square: fountain, chapel with its bell tower
   round(790, -900, 56, U, U + 14, M.trim, 16); round(790, -900, 48, U + 14, U + 40, M.stone, 16); round(790, -900, 11, U + 40, U + 92, M.trim, 10); round(790, -900, 24, U + 92, U + 100, M.stone, 12);
@@ -95,9 +95,9 @@ function build() {
   box(1210, -990, 1308, -892, 0, U + 330, M.cream, { top: M.trim }); deco(1204, -996, 1314, -886, U + 196, U + 208, M.trim); deco(1204, -996, 1314, -886, U + 318, U + 340, M.trim); deco(1206, -994, 1312, -888, U, U + 24, M.stone); gable(1210, -990, 1308, -892, U + 340, 44, 'x', M.cream, 8);
   for (const [a, b, c, d] of [[1236, -893, 1282, -890], [1307, -964, 1310, -918], [1208, -964, 1211, -918]]) deco(a, b, c, d, U + 232, U + 304, M.wood); // louvres of the bell loft
   home(1300, -Z, X, -800, U + 180, M.tan, { y: U, foot: U + 18, win: '', rise: 56 }); door('s', 1400, -800, U);
-  crate(640, -1110, 64, U, .1); crate(700, -1118, 48, U, -.2); crate(600, -720, 64, U, .15); crate(930, -740, 64, U, .1); crate(930, -740, 44, U + 64, -.3); parapet(1120, -790, 1136, -680, U); barrel(565, -1100, U); barrel(880, -1120, U);
+  crate(626, -1114, 64, U, .06); crate(690, -1122, 48, U, -.1); crate(600, -720, 64, U, .15); crate(930, -740, 64, U, .1); crate(930, -740, 44, U + 64, -.3); parapet(1120, -790, 1136, -680, U); barrel(561, -1135, U);
   for (const [x, z] of [[975, -1120], [975, -905], [1250, -610]]) round(x, z, 12, U, U + 110, M.wood, 8);
-  crate(1460, -640, 64, U, .1); bed(-1300, -880, 34, U, 14); round(-1300, -880, 8, U + 14, U + 78, M.wood, 8); crate(-1440, -1040, 64, U, .2); crate(-1380, -1050, 48, U, -.1); crate(-1160, -560, 56, U, .1);
+  crate(1460, -640, 64, U, .1); bed(-1300, -880, 34, U, 14); round(-1300, -880, 8, U + 14, U + 78, M.wood, 8); crate(-1440, -1040, 64, U, .2); crate(-1160, -560, 56, U, .1);
 
   // --- mill lane, west to east
   for (const [x, z] of [[-900, 860], [-800, 960]]) round(x, z, 8, 40, 100, M.wood, 8); box(-980, 770, -730, 1040, 0, 40, M.stone, { top: M.sand });
@@ -113,22 +113,22 @@ function build() {
   deco(-164, 868, -124, 1020, 124 - HAIR, 138, M.wood); deco(364, 888, 404, 1040, 124 - HAIR, 138, M.wood); deco(48, 756, 60 + HAIR, 796, 0, 124, M.wood); deco(180 - HAIR, 756, 192, 796, 0, 124, M.wood); deco(48, 756, 192, 796, 124 - HAIR, 138, M.wood);
   for (const [a, b] of [[-80, 60], [180, 320]]) deco(a - 8, Z - 38, b + 8, Z + 6, 40, 42 + HAIR, M.trim);
   box(-160, 760, 400, Z, T, T + 16, M.wood); gable(-160, 760, 400, Z, T + 16, 78, 'x', M.stone, 12);
-  for (const x of [-60, 60, 180, 300]) deco(x - 7, 792, x + 7, Z - 32, T - 16, T, M.wood); for (const x of [0, 240]) for (const z of [900, 1040]) { box(x - 9, z - 9, x + 9, z + 9, 0, T - 16, M.wood); deco(x - 13, z - 13, x + 13, z + 13, 0, 10, M.stone); }
+  for (const x of [-60, 60, 180, 300]) deco(x - 7, 792, x + 7, Z - 32, T - 16, T, M.wood); for (const x of [0, 240]) for (const z of [900, 1040]) { box(x - 9, z - 9, x + 9, z + 9, 0, T - 16, M.wood); }
   for (const z of [900, 1040]) deco(-128, z - 8, 368, z + 8, T - 30, T - 16, M.wood);
   round(120, 970, 58, 0, 30, M.stone, 16); round(120, 970, 10, 30, 166, M.wood, 10); deco(120, 966, 178, 974, 50, 58, M.wood); deco(146, 949, 156, 991, 32, 74, M.stone); // the press: bed, shaft, runner
-  round(-60, 850, 24, 0, 40, M.wood, 12); round(-60, 1000, 20, 0, 34, M.wood, 12); crate(320, 830, 56, 0, .1); crate(312, 1090, 48, 0, .3); box(-120, 1076, -30, 1110, 0, 40, M.wood);
+  round(-100, 820, 24, 0, 40, M.wood, 12); round(-60, 1000, 20, 0, 34, M.wood, 12); crate(320, 830, 56, 0, .1); crate(312, 1090, 48, 0, .3); box(-120, 1076, -30, 1110, 0, 40, M.wood);
   // B: the yard behind the mill and the washing place
-  crate(520, 700, 64, 0, .2); crate(470, 960, 64, 0, -.1); crate(470, 960, 44, 64, .3); box(596, 700, 620, 870, 0, 150, M.stone, { top: M.trim }); deco(592, 696, 624, 874, 142, 156, M.trim); crate(900, 640, 64, 0, .1); crate(964, 650, 48, 0, -.2); crate(800, 830, 64, 0, .3);
-  for (const x of [610, 740, 870]) box(x - 6, 1000, x + 6, 1012, 0, 128, M.wood); box(598, 994, 882, 1018, 128, 142, M.wood); for (const x of [610, 740, 870]) box(x - 6, 1108, x + 6, 1120, 0, 128, M.wood); box(598, 1102, 882, 1126, 128, 142, M.wood); gable(598, 994, 882, 1126, 142, 40, 'x', M.wood, 10);
-  for (const [a, b] of [[624, 730], [750, 856]]) { box(a, 1040, b, 1092, 0, 30, M.stone); deco(a - 3, 1037, b + 3, 1045, 24, 33, M.trim); deco(a - 3, 1087, b + 3, 1095, 24, 33, M.trim); deco(a - 3, 1045, a + 5, 1087, 24, 33, M.trim); deco(b - 5, 1045, b + 3, 1087, 24, 33, M.trim); }
+  crate(520, 700, 64, 0, .2); crate(470, 960, 64, 0, -.1); crate(470, 960, 44, 64, .3); box(596, 700, 620, 870, 0, 150, M.stone, { top: M.trim }); deco(592, 696, 624, 874, 142, 156, M.trim); crate(900, 640, 64, 0, .1); crate(800, 830, 64, 0, .3);
+  for (const x of [610, 740, 870]) box(x - 6, 1000, x + 6, 1012, 0, 128, M.wood); box(598, 994, 882, 1018, 128, 142, M.wood); for (const x of [610, 740, 870]) box(x - 6, 1123, x + 6, 1135, 0, 128, M.wood); box(598, 1117, 882, 1141, 128, 142, M.wood); gable(598, 994, 882, 1141, 142, 40, 'x', M.wood, 10);
+  for (const [a, b] of [[624, 730], [750, 856]]) { box(a, 1030, b, 1076, 0, 30, M.stone); deco(a - 3, 1027, b + 3, 1035, 24, 33, M.trim); deco(a - 3, 1071, b + 3, 1079, 24, 33, M.trim); deco(a - 3, 1035, a + 5, 1071, 24, 33, M.trim); deco(b - 5, 1035, b + 3, 1071, 24, 33, M.trim); }
   box(1064, 536, 1088, 690, 0, 150, M.stone, { top: M.trim }); deco(1060, 536, 1092, 694, 142, 156, M.trim);
   home(1088, 780, 1220, 980, 176, M.cream, { win: 'we', rise: 44 }); door('n', 1150, 780, 0); bed(1010, 1040, 34, 0, 14); round(1010, 1040, 8, 14, 78, M.wood, 8);
-  crate(1160, 620, 64, 0, .2); crate(1100, 1090, 64, 0, .1); bed(1380, 880, 34, 0, 14); round(1380, 880, 8, 14, 76, M.wood, 8); crate(1480, 640, 64, 0, .1); crate(1480, 704, 48, 0, .3); round(430, 1110, 12, 0, 110, M.wood, 8);
-  bed(-1400, 760, 34, 0, 14); round(-1400, 760, 8, 14, 80, M.wood, 8); crate(-1220, 760, 64, 0, .3); crate(-1470, 1040, 64, 0, .1); crate(-1408, 1050, 48, 0, -.2); round(-1110, 590, 12, 0, 110, M.wood, 8);
+  crate(1160, 620, 64, 0, .2); crate(1100, 1090, 64, 0, .1); bed(1380, 880, 34, 0, 14); round(1380, 880, 8, 14, 76, M.wood, 8); crate(1480, 640, 64, 0, .1); round(430, 1110, 12, 0, 110, M.wood, 8);
+  bed(-1400, 760, 34, 0, 14); round(-1400, 760, 8, 14, 80, M.wood, 8); crate(-1220, 760, 64, 0, .3); crate(-1502, 1040, 64, 0, .04); round(-1110, 590, 12, 0, 110, M.wood, 8);
   home(-1240, 900, -1088, Z, 180, M.rose, { win: 'wn', rise: 44 }); door('e', 1040, -1088, 0);
   // --- the yards where the teams start
   round(-1040, -320, 12, H, H + 110, M.wood, 8); round(1040, 205, 12, H, H + 110, M.wood, 8); round(-1500, 60, 12, H, H + 110, M.wood, 8); bed(1490, -300, 34, H, 14); round(1490, -300, 8, H + 14, H + 76, M.wood, 8);
-  crate(-1190, -310, 64, H, .2); crate(-1170, 230, 64, H, .1); crate(1180, 184, 64, H, -.1); crate(1160, 124, 48, H, .3); awning(-1530, -200, -1420, -60, H + 134); awning(1420, 40, 1530, 180, H + 134);
+  crate(-1166, -316, 64, H, .06); crate(-1170, 230, 64, H, .1); crate(1180, 184, 64, H, -.1); crate(1160, 124, 48, H, .3); awning(-1530, -200, -1420, -60, H + 134); awning(1420, 40, 1530, 180, H + 134);
   for (const [x, y, z] of lamps) if (z > 800) deco(x - 1, z - 1, x + 1, z + 1, y + 12, T - 16, M.wood); else deco(x - 1, z - 1, x + 1, z + 1, y + 12, y + 24, M.wood);
   return B;
 }
@@ -141,8 +141,8 @@ const places = [
     ['bottle', 430, 28, 0, { tint: 0 }], ['can', 470, 28, 1, { tint: 2 }], ['bottle', 520, 27, 2, { tint: 1 }], ['stool', 730, 196, .2], ['tray', 760, 206, .04], ['pot', 800, 210, .8], ['carton', 716, 210, .3], ['plank', 1000, 230, S, { lean: .24 }], ['plank', -520, 230, S, { lean: .24 }], ['bucket', 300, -330, .3]]),
   ...on(U, [['bucket', 720, -870, 1.2], ['jar', 850, -950, .6], ['pot', 1000, -960, .3], ['pot', 996, -1088, 1.3, { tint: 1 }], ['stool', -260, -750, .4], ['pot', -180, -752, 1.7], ['jar', -20, -820, 2], ['bottle', 128, -860, 0, { tint: 1 }], ['can', 128, -800, 1], ['bottle', 128, -750, 2, { tint: 2 }],
     ['plank', -600, -1140, N, { lean: .24 }], ['carton', -520, -1130, .2], ['crate', 330, -1130, .1], ['tyre', 1500, -700, .2], ['crate', 1060, -660, -.1], ['pot', 620, -652, .5]]),
-  ...on(0, [['tray', -96, 1092, .05], ['pot', -56, 1094, .8], ['stool', -90, 1056, .2], ['jar', 344, 806, .3], ['jar', 350, 880, 1.2, { tint: 1 }], ['jar', -112, 812, 2], ['carton', 350, 1060, .1], ['carton', 350, 1061, .3, { up: 12.04 }], ['bucket', 200, 810, .4],
-    ['bucket', 740, 1066, .3], ['stool', 890, 1060, .2], ['bucket', 600, 1090, 1.1], ['plank', 1080, 850, E, { lean: .24 }], ['crate', 1050, 556, .1], ['carton', 700, 554, .2], ['pot', 790, 552, 1], ['stool', -560, 600, .5], ['tray', -520, 580, .05], ['pot', -494, 572, .3], ['tyre', -1500, 940, .4], ['tyre', -1500, 941, 1.6, { up: 7.44 }], ['bucket', -1250, 1000, .5], ['plank', -900, 548, N, { lean: .24 }]]),
+  ...on(0, [['tray', -96, 1092, .05], ['pot', -56, 1094, .8], ['stool', -90, 1056, .2], ['jar', 344, 806, .3], ['jar', 350, 880, 1.2, { tint: 1 }], ['jar', -110, 868, 2], ['carton', 350, 1060, .1], ['carton', 350, 1061, .3, { up: 12.04 }], ['bucket', 200, 810, .4],
+    ['bucket', 740, 1052, .3], ['stool', 890, 1060, .2], ['bucket', 600, 1090, 1.1], ['plank', 1080, 850, E, { lean: .24 }], ['crate', 1050, 556, .1], ['carton', 700, 554, .2], ['pot', 790, 552, 1], ['stool', -560, 600, .5], ['tray', -520, 580, .05], ['pot', -494, 572, .3], ['tyre', -1500, 940, .4], ['tyre', -1500, 941, 1.6, { up: 7.44 }], ['bucket', -1250, 1000, .5], ['plank', -900, 548, N, { lean: .24 }]]),
   ...heap(-96, 1092, .05, 9, 0), ...heap(-352, -318, .05, 8, 1, H + 60), ...heap(760, 206, .04, 7, 0, H + 60),
 ];
 

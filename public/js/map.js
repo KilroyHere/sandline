@@ -55,7 +55,7 @@ export function builders() {
       if (dir === 'z+') box(x0, z0 + Z * f, x1, z1, y - rise, y, side); if (dir === 'z-') box(x0, z0, x1, z1 - Z * f, y - rise, y, side);
     }
   };
-  // Building: body, plinth, cornice, windows on the sides asked for. o: win, wy = height of the sills, plinth = top of the stone foot
+  // Building: body, plinth, cornice, windows on the sides asked for. o: win, wy = height of the sills, plinth = top of the stone foot, beam = how far apart the roof beams are
   const house = (x0, z0, x1, z1, h, mat, o = {}) => {
     box(x0, z0, x1, z1, 0, h, mat, { top: M.trim });
     const e = 5; deco(x0 - e, z0 - e, x1 + e, z1 + e, h - 22, h + 8, M.trim);
@@ -75,7 +75,7 @@ export function builders() {
           put(c - w - 34, c - w - 7, y, y + H, 3.5, M.wood); put(c + w + 7, c + w + 34, y, y + H, 3.5, M.wood);
         } else put(c - 2, c + 2, y, y + H, 3, M.wood);
       }
-      const beams = Math.floor((b - a) / 72); // protruding roof beams
+      const beams = Math.floor((b - a) / (o.beam ?? 72)); // protruding roof beams
       for (let i = 0; i < beams; i++) {
         const c = a + (b - a) * (i + .5) / beams, y = h - 48;
         if (s === 'n') deco(c - 5, z0 - 18, c + 5, z0, y, y + 10, M.wood); if (s === 's') deco(c - 5, z1, c + 5, z1 + 18, y, y + 10, M.wood);
@@ -98,9 +98,13 @@ export function builders() {
   };
   // Ground, laid as zones
   const floor = (x0, z0, x1, z1, m) => box(x0, z0, x1, z1, -32, 0, m);
+  // Any upright convex shape: pts = its corners from above, in order
+  const block = (pts, y0, y1, side, o) => { const b = prism(pts, y0, y1, side, o); B.push(b); return b; };
+  // Solid but never drawn, for what lies out of sight: the sea bed
+  const unseen = (x0, z0, x1, z1, y0, y1, side) => { box(x0, z0, x1, z1, y0, y1, side).unseen = true; };
   // Keeps people in where a wall would spoil the view: over a quay, above a parapet. Bullets, eyes and grenades pass, nothing is drawn.
   const fence = (x0, z0, x1, z1, y0 = 0, y1 = 400) => { const b = box(x0, z0, x1, z1, y0, y1, M.stone); b.solid = false; b.fence = true; return b; };
-  return { B, box, deco, crate, round, barrel, ramp, stairs, house, awning, gate, floor, fence, gable };
+  return { B, box, deco, crate, round, barrel, ramp, stairs, house, awning, gate, floor, block, unseen, fence, gable };
 }
 
 // Triangle data for the static world. Each face is cut into cells so baked light has something to hang on.
@@ -136,7 +140,7 @@ export function buildGeometry(B, world, bounds) {
     charts.push({ a, u, v, n, i0, i1, j0, j1, nu, nv, w: size((i1 - i0) / nu * U), h: size((j1 - j0) / nv * V), first, last: pos.length / 3, x: 0, y: 0 });
   };
   for (const b of B) {
-    if (b.fence) continue; const { pts, y0, y1 } = b, S = MATS[b.side].s, TS = MATS[b.top].s;
+    if (b.fence || b.unseen) continue; const { pts, y0, y1 } = b, S = MATS[b.side].s, TS = MATS[b.top].s;
     if (b.ramp) {
       const [x0, , z0] = b.min, [x1, , z1] = b.max, up = b.ramp > 0, s = S || 128, xl = up ? x0 : x1, xh = up ? x1 : x0;
       if (b.axis === 'z') { // the same, turned: texture runs across, gable ends face east and west

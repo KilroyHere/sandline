@@ -1,6 +1,6 @@
 # Sandline
 
-A first-person shooter that runs in the browser: Source-style movement, spray patterns, ten weapons, rigid-body physics, bots and online multiplayer. Modes: free for all, team deathmatch, round-based elimination and bomb defusal with money and a buy menu (blue defends, orange attacks, everybody changes sides after round six; B to buy, hold E to plant or defuse).
+A first-person shooter that runs in the browser: Source-style movement, spray patterns, ten weapons, rigid-body physics, bots and online multiplayer. Modes: free for all, team deathmatch, round-based elimination and bomb defusal with money and a buy menu (blue defends, orange attacks, everybody changes sides after round six; B to buy, hold E to plant or defuse). Maps: a desert town and a harbour.
 
 ![Watching a bot win a fight in team deathmatch](docs/fight.jpg)
 
@@ -47,7 +47,7 @@ See `ARCHITECTURE.md` for module contracts. In short:
 - `physics.js` runs movement at 128 ticks a second; drawing interpolates between ticks.
 - Each player's browser owns its own player. The oldest player in the match also runs the bots and clock; if they leave or stall, the next one takes over.
 - Shooters decide what they hit, victims apply the damage. This feels instant but trusts clients, so it suits playing with friends, not ranked play against cheaters.
-- The static level is a single draw call with light baked by `npm run bake`. Run that after changing `map.js`.
+- The static level is a single draw call with light baked by `npm run bake`. Run `npm run bake <id>` after changing `maps/<id>.js`, or without an id after changing `map.js`. How to add a map is described in `ARCHITECTURE.md`.
 - `sim.js` adds ragdolls, props, dropped guns and shells with Rapier (WebAssembly). It is cosmetic and local to each player; if WebAssembly is blocked the game plays without it.
 - `combat.js` handles penetration by material and thickness, and ricochets. The values are in `map.js`.
 - Outside assets are listed in `CREDITS.md` and `public/snd/CREDITS.txt`; the rest is generated in code.
