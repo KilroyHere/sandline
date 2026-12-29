@@ -87,7 +87,7 @@ class Sim {
     const { RAPIER: R, world } = this;
     for (const b of this.brushes) {
       if (b.solid === false) continue; const [x0, y0, z0] = b.min, [x1, y1, z1] = b.max, round = b.pts.length !== 4 || Math.abs((x1 - x0) * (z1 - z0) - area(b.pts)) > 1; let d;
-      if (b.ramp) { const lo = b.ramp > 0 ? x0 : x1, hi = b.ramp > 0 ? x1 : x0, p = []; for (const z of [z0, z1]) p.push(lo * M, y0 * M, z * M, hi * M, y0 * M, z * M, hi * M, y1 * M, z * M); d = R.ColliderDesc.convexHull(new Float32Array(p)); }
+      if (b.ramp) { const lo = b.ramp > 0 ? x0 : x1, hi = b.ramp > 0 ? x1 : x0, p = [], foot = b.ramp > 0 ? z0 : z1, top = b.ramp > 0 ? z1 : z0; if (b.axis === 'z') for (const x of [x0, x1]) p.push(x * M, y0 * M, foot * M, x * M, y0 * M, top * M, x * M, y1 * M, top * M); else for (const z of [z0, z1]) p.push(lo * M, y0 * M, z * M, hi * M, y0 * M, z * M, hi * M, y1 * M, z * M); d = R.ColliderDesc.convexHull(new Float32Array(p)); }
       else if (round) { const p = []; for (const [x, z] of b.pts) p.push(x * M, b.y0 * M, z * M, x * M, b.y1 * M, z * M); d = R.ColliderDesc.convexHull(new Float32Array(p)); }
       else { const lap = y1 === 0 ? 6 : 0; d = R.ColliderDesc.cuboid(((x1 - x0) / 2 + lap) * M, (y1 - y0) / 2 * M, ((z1 - z0) / 2 + lap) * M).setTranslation((x0 + x1) / 2 * M, (y0 + y1) / 2 * M, (z0 + z1) / 2 * M); } // the zones of the ground overlap a little, or brass finds the seams
       world.createCollider(d.setFriction(friction(b.top)).setRestitution(0).setCollisionGroups(GROUP.world));
