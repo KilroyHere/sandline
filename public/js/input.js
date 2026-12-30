@@ -1,7 +1,7 @@
 // Keyboard, mouse and pointer lock. Movement deltas are consumed once per frame; keys are sampled per tick.
 export class Input {
   constructor(el) {
-    this.el = el; this.keys = new Set(); this.locked = false; this.enabled = false; this.dx = this.dy = 0; this.fire = this.fire2 = false; this.wheel = 0;
+    this.el = el; this.keys = new Set(); this.locked = false; this.enabled = false; this.dx = this.dy = 0; this.fire = this.fire2 = false; this.tap = 0; this.wheel = 0; // tap: clicks no tick has seen yet, 1 left, 2 right. A tap on a trackpad is over before the next picture
     this.wheelJump = 0; this.onKey = () => {}; this.onLock = () => {}; this.scale = 1;
     addEventListener('keydown', e => {
       if (!this.enabled) return;
@@ -13,8 +13,8 @@ export class Input {
     addEventListener('blur', () => this.clear());
     el.addEventListener('mousedown', e => {
       if (!this.locked) return; e.preventDefault();
-      if (e.button === 0 || (e.button === 2 && e.ctrlKey)) this.fire = true; // Ctrl+click arrives as a right click on macOS
-      else if (e.button === 2) this.fire2 = true;
+      if (e.button === 0 || (e.button === 2 && e.ctrlKey)) this.fire = true, this.tap |= 1; // Ctrl+click arrives as a right click on macOS
+      else if (e.button === 2) this.fire2 = true, this.tap |= 2;
     });
     addEventListener('mouseup', e => { if (e.button === 0 || e.button === 2 && e.ctrlKey) this.fire = false; if (e.button === 2) this.fire2 = this.fire && e.ctrlKey ? this.fire2 : false; });
     addEventListener('contextmenu', e => { if (this.enabled) e.preventDefault(); });
@@ -31,6 +31,6 @@ export class Input {
     catch (e) { if (e?.name === 'NotSupportedError') try { await this.el.requestPointerLock(); } catch { this.onLock(false); } else this.onLock(false); }
   }
   unlock() { if (document.pointerLockElement) document.exitPointerLock(); }
-  clear() { this.keys.clear(); this.fire = this.fire2 = false; this.dx = this.dy = 0; }
+  clear() { this.keys.clear(); this.fire = this.fire2 = false; this.tap = 0; this.dx = this.dy = 0; }
   down(...c) { for (const k of c) if (this.keys.has(k)) return true; return false; }
 }

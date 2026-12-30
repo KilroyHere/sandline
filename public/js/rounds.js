@@ -149,7 +149,7 @@ export function shopping(p, { attacking, last, awp, roll, level = 1, plan }) {
   if (m >= cost + 650) { add(rifle); armour(); extras(0); return list; }
   if (m <= START) { roll < .55 || level === 0 ? add(VEST) : roll < .75 ? attacking ? (add(W.GLOCK), add(8), add(9)) : (add(KIT), add(8)) : add(4); return list; } // pistol round
   if (attacking && m >= 2450 && (last || roll < .6)) { add(W.GALIL); armour(); extras(last ? 0 : 900); return list; } // the cheap rifle now beats the good one later
-  if (last || m >= 2600 && roll < .45) { if (m >= 2350 && level && roll > .3 && roll < .4) { add(W.SCOUT); armour(); } else if (m >= 1900) { add(roll < .1 && !attacking ? W.NOVA : 3); armour(); } else if (m >= 1350) { add(4); add(VEST); } else add(4) || add(VEST); extras(last ? 0 : 900); return list; } // force
+  if (last || m >= 2600 && roll < .45) { if (m >= 2350 && level && roll > .3 && roll < .4) { add(W.SCOUT); armour(); } else if (m >= 1900) { add(3); armour(); } else if (m >= 1350) { add(4); add(VEST); } else add(4) || add(VEST); extras(last ? 0 : 900); return list; } // force
   if (m >= 2100 && roll > .7) add(4); // saving: at most a better pistol
   return list;
 }

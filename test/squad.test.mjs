@@ -78,3 +78,7 @@ test('the shotgun gets the closest corner of its site', () => {
   const S = new Squad(nav, town, rng(4)), R = new Rounds(town.sites), l = five(DEF, 1300, -100); S.lone = false; R.bomb.state = B.carried; R.bomb.carrier = 'x'; l[0].gun.slots = [W.NOVA, 5]; S.plan(l, R, 100, true, 1);
   const j = l[0].job, H = S.places.sites[j.s].hold.map(h => Math.hypot(h[0] - h[2], h[1] - h[3])); if (S.posts.get(l[0].id).mid) return; assert.equal(H[j.k], Math.min(...H));
 });
+test('the same order twice is one order, also for a post between two points of the grid', () => {
+  const S = new Squad(nav, town, rng(3)), e = { id: 'a' }, far = nav.x.length; let p = null; for (let x = -1400; x < 1400 && !p; x += 7) { const i = nav.nearest(x, 0, 0); if (Math.hypot(nav.x[i] - x, nav.z[i]) > 45) p = [x, 0]; }
+  assert.ok(far && p); const k = S.set(e, '', p, false, false).key; for (let i = 0; i < 5; i++) assert.equal(S.set(e, '', p, false, false).key, k); assert.notEqual(S.set(e, '', [p[0] + 90, 0], false, false).key, k);
+});

@@ -104,10 +104,10 @@ function readInput(dt) {
   if (con.open) input.clear();
   const me = game.me, g = me.gun, s = ui.settings, lens = g.scope || (game.lens ? game.glassLevel : 0), zoom = lens ? Math.tan((g.def.zoom ?? WEAPONS[W.AWP].zoom)[lens - 1] * Math.PI / 360) / Math.tan(s.fov * Math.PI / 360) * s.zoomSens : 1, k = s.sens * .022 * Math.PI / 180 * zoom;
   const dx = input.dx * k, dy = input.dy * k; input.dx = input.dy = 0; vm.lookDX = dx; vm.lookDY = dy;
-  const press = input.fire ? 1 : input.fire2 ? -1 : 0; if (!me.alive && game.spec && press && !clicked) game.spec = game.nextSpec(game.spec, press); clicked = press !== 0;
+  const left = input.fire || !!(input.tap & 1), right = input.fire2 || !!(input.tap & 2), press = left ? 1 : right ? -1 : 0; if (!me.alive && game.spec && press && !clicked) game.spec = game.nextSpec(game.spec, press); clicked = press !== 0;
   if (me.alive) { me.yaw -= dx; if (Math.abs(me.yaw) > 1e3) me.yaw %= 2 * Math.PI; me.pitch = Math.max(-1.553, Math.min(1.553, me.pitch + (s.invertY ? dy : -dy))); }
   const c = me.cmd, off = ui.isTyping(); c.f = off ? 0 : (input.down('KeyW', 'ArrowUp') ? 1 : 0) - (input.down('KeyS', 'ArrowDown') ? 1 : 0); c.s = off ? 0 : (input.down('KeyD', 'ArrowRight') ? 1 : 0) - (input.down('KeyA', 'ArrowLeft') ? 1 : 0);
-  c.jump = !off && input.down('Space'); c.duck = input.down('KeyC', 'ControlLeft', 'ControlRight'); c.walk = input.down('ShiftLeft', 'ShiftRight'); c.autoHop = s.autoHop; c.fire = input.fire || input.down('KeyV'); c.fire2 = input.fire2; c.use = !off && input.down('KeyE');
+  c.jump = !off && input.down('Space'); c.duck = input.down('KeyC', 'ControlLeft', 'ControlRight'); c.walk = input.down('ShiftLeft', 'ShiftRight'); c.autoHop = s.autoHop; c.fire = left || input.down('KeyV'); c.fire2 = right; c.use = !off && input.down('KeyE');
   if (!me.alive) input.wheel = 0; else if (input.wheel) { const i = g.slots.indexOf(g.cur); let n = i; do n = (n + (input.wheel > 0 ? 1 : 5)) % 6; while (g.slots[n] < 0 || isNade(g.slots[n]) && !g.mag[g.slots[n]]); g.select(g.slots[n]); input.wheel = 0; }
 }
 
@@ -119,7 +119,7 @@ function loop(t) {
   requestAnimationFrame(loop); if (swapping || R.pace.skip()) return; const gap = (t - last) / 1000, dt = Math.min(.1, Math.max(.0005, gap)) * (game.cheats?.speed ?? 1); last = t; const cam = R.camera;
   if (game.active && game.me && game.match) {
     if (choosing && !ui.loadoutOpen && !input.locked) relock();
-    readInput(dt); if (!(game.offline && state === 'paused')) game.frame(dt); if (!game.active) return;
+    const n = game.n; readInput(dt); if (!(game.offline && state === 'paused')) game.frame(dt); if (game.n !== n) input.tap = 0; if (!game.active) return;
     const me = game.eyes, g = me.gun || STILL, up = me.alive, c = game.cam, rad = Math.PI / 180; game.flinch = (game.flinch || 0) * Math.exp(-dt * 9); game.shake = (game.shake || 0) * Math.exp(-dt * 6);
     const sh = game.shake * .02; cam.position.set(c.x, c.y, c.z); cam.rotation.set(c.pitch + (up ? g.viewP + game.flinch : 0) * rad + (up ? game.punch.pitch : 0) + Math.sin(t * .0011) * .0009 * (up && g.scope ? 2 : 1) + Math.sin(t * .05) * sh, c.yaw - (up ? g.viewY + (game.flinchY || 0) * game.flinch : 0) * rad + Math.sin(t * .00073) * .0008 * (g.scope ? 2 : 1) + (up ? game.punch.yaw : 0), Math.sin(t * .041) * sh + (up ? game.punch.roll : 0), 'YXZ');
     const sy = Math.sin(me.yaw), cy = Math.cos(me.yaw); vm.speed = Math.hypot(me.vx, me.vz); vm.step = game.stepOf(me); vm.forward = -me.vx * sy - me.vz * cy; vm.side = me.vx * cy - me.vz * sy; vm.ground = me.ground; vm.vy = me.vy; vm.duck = me.duckAmt; vm.hp = me.hp; vm.reloading = !!g.reloading; vm.scoped = game.lens || (g === STILL ? me.scoped : g.scope > 0); vm.recoilP = g.viewP; vm.recoilY = g.viewY; vm.ammo = g.mag[g.cur]; if (me !== game.me) { vm.lookDX = game.lookDX; vm.lookDY = game.lookDY; } view.update(dt, vm);

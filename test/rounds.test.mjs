@@ -70,7 +70,7 @@ test('every gun has a price, survives the wire and pays for a kill; the cheap at
     const C = new Rounds(SITES); C.adopt(...JSON.parse(JSON.stringify([R.pack(), R.packPurses([{ id: 'a' }])]))); const q = C.purse('a'); for (const k of ['primary', 'secondary', 'armor', 'helmet', 'kit', 'nades']) assert.equal(q[k], p[k], WEAPONS[w].name + ' ' + k); assert.equal(q[isPrimary(w) ? 'primary' : 'secondary'], w);
   }
   assert.equal(BOUNTY[W.NOVA], 900); const got = new Set(); for (const attacking of [true, false]) for (let m = 800; m < 6000; m += 150) for (let roll = 0; roll < 1; roll += .05) { const p = new Rounds(SITES).purse('b'); p.money = m; for (const i of shopping(p, { attacking, last: false, awp: true, roll, level: 1 })) got.add(i); }
-  for (const w of GUN_IDS) if (w !== 5) assert.ok(got.has(w), 'bots never buy the ' + WEAPONS[w].name);
+  for (const w of GUN_IDS) if (w !== 5 && w !== W.NOVA) assert.ok(got.has(w), 'bots never buy the ' + WEAPONS[w].name); // the Nova is for people: bots made nothing of it
 });
 test('bots shop within their means and for their side', () => {
   for (const attacking of [true, false]) for (let m = 0; m <= CAP; m += 450) for (const roll of [.1, .4, .6, .9]) for (const last of [true, false]) { const R = new Rounds(SITES), p = R.purse('b'); p.money = m; for (const i of shopping(p, { attacking, last, awp: true, roll, level: 1 })) assert.equal(R.buy('b', i, attacking), '', `${i} for ${m}`); if (m >= 6000) assert.ok(p.primary >= 0 && p.armor === 100, 'rich and unarmed'); }

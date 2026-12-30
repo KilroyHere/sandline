@@ -282,3 +282,9 @@ test('nobody guards a wall: a view through one moves to the nearest open directi
   }
   assert.ok(shut > 50 && better > shut * .6, `${better} of ${shut}`);
 });
+
+test('a bot on guard in a gap makes room for a teammate who leans on him', () => {
+  const ask = [], me = { x: 0, y: 0, z: 0, vx: 0, vz: 0, ground: true }, mate = { x: 40, y: 0, z: 0, alive: true, body: { x: 40, y: 0, z: 0 }, brain: { state: 'hold', nade: 0, aside: (b, x, z) => ask.push([x, z]) } };
+  const a = new BotBrain(nav, world, 2, 5); a.reset?.(me, 0); a.allies = [mate]; for (a.t = 1; a.t < 6; a.t += .05) { a.state = 'roam'; a.mx = 1; a.mz = 0; a.waitUntil = 0; a.blocked = true; a.unstick(me, 0); }
+  assert.ok(ask.length >= 1 && ask[0][0] > .99, `asked ${ask.length} times`);
+});

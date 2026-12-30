@@ -9,17 +9,18 @@ const game = map => new Game({ R: { scene: new THREE.Scene(), camera: new THREE.
 const TOWN = { tris: 56172, brushes: 1188, bytes: 497e3 }; // the measure for the others
 // One long bomb match between bots, played in a thread of its own: money makes rounds hang together, so it takes several to judge a map
 async function match(id, seed) {
-  Math.random = rng(seed); const m = await loadMap(id), { x: X, z: Z } = m.bounds, g = game(m), out = { att: 0, def: 0, a: 0, b: 0, kills: 0, error: '' }, trail = new Map(); let rs = -1, sa = 0, sb = 0, planted = false;
+  Math.random = rng(seed); const m = await loadMap(id), { x: X, z: Z } = m.bounds, g = game(m), out = { att: 0, def: 0, a: 0, b: 0, kills: 0, error: '' }, trail = new Map(); let was = 0, rs = -1, sa = 0, sb = 0, planted = false;
   await g.start({ net: null, code: 'x', name: 'A', gameMode: 'bomb', bots: 9, difficulty: 2, loadout: { primary: 0, secondary: 5 }, watch: true, map: id }); const { rules } = g.bomb;
   for (let i = 0; i < 128 * 60 * 22 && !out.error; i++) {
     g.tick(++g.n); const M = g.match; if (M.rs === 1 && rules.bomb.state === B.planted && !planted) { planted = true; const n = m.sites.findIndex(s => Math.hypot(s.x - rules.bomb.x, s.z - rules.bomb.z) < 400); if (n < 0) out.error = 'planted off the sites'; else out[n ? 'b' : 'a']++; }
-    if (M.rs === 2 && rs === 1) { if (M.sa > sa) out.def++; else if (M.sb > sb) out.att++; } if (M.rs === 0) planted = false; sa = M.sa; sb = M.sb; rs = M.rs;
+    if (M.rs === 2 && rs === 1) { const k = g.list.reduce((s, e) => s + e.kills, 0); out.kills += k < was ? k : k - was; was = k; // a new match starts from nothing
+      if (M.sa > sa) out.def++; else if (M.sb > sb) out.att++; } if (M.rs === 0) planted = false; sa = M.sa; sb = M.sb; rs = M.rs;
     if (i % 128 === 0) for (const e of g.list) if (e.alive) {
       const b = e.body, t = trail.get(e) ?? {}, c = e.brain.cmd, where = `at ${[b.x, b.y, b.z].map(Math.round)}, seed ${seed}`; trail.set(e, t); if (!(Math.abs(b.x) < X && Math.abs(b.z) < Z && b.y > -6)) out.error = `${e.id} is out ${where}`;
       if (M.rs !== 1 || !(Math.abs(c.f) + Math.abs(c.s) > .5) || !(Math.hypot(b.x - t.x, b.z - t.z) < 24)) { t.x = b.x; t.z = b.z; t.n = 0; } else if (++t.n >= 20) out.error = `${e.id} runs on the spot ${where}`;
     }
   }
-  out.kills = g.list.reduce((s, e) => s + e.kills, 0); g.stop(); return out;
+  g.stop(); return out;
 }
 if (!isMainThread) { const { job } = workerData; parentPort.postMessage(await match(...job).catch(e => ({ error: String(e?.stack || e) }))); process.exit(0); }
 const jobs = [], played = {}; for (const { id } of MAPS) played[id] = [11, 12, 13, 14].map(seed => new Promise(done => jobs.push([[id, seed], done])));

@@ -232,7 +232,7 @@ export class BotBrain {
     this.nade = 0; this.nadeHeld = -1; this.nadeStart = 0; this.nadePressed = 0; this.nadeLeft = 0; this.nadeYaw = this.nadePitch = 0;
     this.thrown = 0; this.nadeNext = this.t + this.range(4, 9); this.nadeTry = 0; this.nadeRoll = 1; this.away = this.pauseUntil = -9; this.awayYaw = 0;
     this.sprayUntil = -9; this.blind = 0; this.blindFire = -9; this.blindYaw = 0; this.blindBack = false;
-    this.care = this.late = false; this.hp = 100; this.sent = 0; this.blocked = false; this.yieldUntil = this.asideUntil = -9; this.passSide = 1; this.asideX = this.asideZ = this.pressedAt = 0;
+    this.care = this.late = false; this.hp = 100; this.sent = 0; this.blocked = false; this.yieldUntil = this.asideUntil = -9; this.jam = 0; this.passSide = 1; this.asideX = this.asideZ = this.pressedAt = 0;
     this.friends.fill(null); this.friendAt = 0;
     this.cover = -1; this.covers = 0; this.handsOn = this.crossing = false;
     this.job = null; this.jobKey = -1; this.way = (this.rnd() * 1e9) | 1;
@@ -325,7 +325,7 @@ export class BotBrain {
     const c = this.cmd, second = me.secondary, fighting = this.state === FIGHT;
     if (this.nade) { c.weapon = this.nade; c.reload = c.scope = false; if (me.weapon !== this.nade) c.fire = false; return; }
     c.weapon = c.weapon === second && this.primary !== second && (fighting || this.t - this.lost < 1.5) && !(me.weapon === second && me.ammo <= 0) ? second : this.primary;
-    if (this.primary === W.NOVA && second >= 0) { const d = fighting ? this.engagedDist : this.sure && this.t - this.lost < 4 ? Math.hypot(this.lx - me.body.x, this.lz - me.body.z) : 0; if (fighting ? d < 1e4 && (me.weapon === second ? d > 480 : d > 620) : d > 800) c.weapon = second; else if (c.weapon === second && d < 480) c.weapon = W.NOVA; }
+    if (this.primary === W.NOVA && second >= 0) { const d = fighting ? this.engagedDist : this.sure && this.t - this.lost < 4 ? Math.hypot(this.lx - me.body.x, this.lz - me.body.z) : 0; if (fighting ? d < 1e4 && (me.weapon === second ? d > 380 : d > 480) : d > 800) c.weapon = second; else if (c.weapon === second && d < 380) c.weapon = W.NOVA; }
     if (fighting && second >= 0 && me.weapon === this.primary && me.ammo <= 0 && !me.reloading && this.engagedDist < 700) c.weapon = second;
     if (c.weapon !== me.weapon) c.fire = c.reload = c.scope = false;
     else if (c.weapon === second && c.weapon !== this.primary) c.reload = false;
@@ -570,10 +570,12 @@ export class BotBrain {
     if (!want || this.state === HOLD) { this.pushing = 0; this.stuckAt = t; this.px = b.x; this.pz = b.z; }
     else if (t - this.stuckAt > 0.35) {
       const m = Math.hypot(b.x - this.px, b.z - this.pz); this.stuckAt = t; this.px = b.x; this.pz = b.z;
-      if (m > (c.walk || b.duck ? 12 : 24)) { if (m > 35 && this.stuck > 0) this.stuck--; }
+      if (m > (c.walk || b.duck ? 12 : 24)) { if (m > 35) { this.jam = 0; if (this.stuck > 0) this.stuck--; } }
       else {
         if (this.blocked) { // a person, not a wall: step round or back off, do not hop on their head
-          this.yieldUntil = t + this.range(0.25, 0.6); this.passSide = this.rnd() < 0.5 ? -1 : 1; this.stuck = 0; this.deadline = Math.max(this.deadline, t + 1.5); return;
+          this.yieldUntil = t + this.range(0.25, 0.6); this.passSide = this.rnd() < 0.5 ? -1 : 1; this.stuck = 0; this.deadline = Math.max(this.deadline, t + 1.5);
+          if (++this.jam > 2) { const o = this.closestFriend(b), q = o?.brain; if (q && o.body && q.state !== FIGHT && !q.nade) { const x = o.x - b.x, z = o.z - b.z, l = Math.hypot(x, z) || 1; q.aside(o.body, x / l, z / l, this.passSide); } this.jam = 0; } // whoever stands guard in the gap does not feel somebody leaning on him: ask
+          return;
         }
         const s = ++this.stuck; this.side = this.rnd() < 0.5 ? -1 : 1;
         if (s >= 4) { this.stuck = 0; this.goal = -1; this.route.length = 0; this.wp = 0; this.state = ROAM; this.sideUntil = t + 0.5; }
@@ -806,12 +808,12 @@ export class BotBrain {
     // --- aim: lead the target from a delayed idea of its velocity, plus an error that shrinks while tracking
     const seen = 1 - Math.exp(-dt / SKILL.lag[L]); s.pvx += (s.vx - s.pvx) * seen; s.pvz += (s.vz - s.pvz) * seen;
     const lag = SKILL.lag[L], ax = dx + (s.pvx - s.vx) * lag, az = dz + (s.pvz - s.vz) * lag;
-    const head = s.head && (!s.chest || (this.aimHead && w !== 2 && this.shots < 4)), size = head ? 4.5 : 9;
+    const head = s.head && (!s.chest || (this.aimHead && w !== 2 && w !== W.NOVA && this.shots < 4)), size = head ? 4.5 : 9;
     const ay = s.y + s.eye + (head ? 1 : s.chest ? -SKILL.low[L] : -8) - eyeY, d2 = ax * ax + az * az;
     this.err = SKILL.err1[L] + (this.err - SKILL.err1[L]) * Math.exp(-dt / SKILL.settle[L]);
     if (t > this.errAt) { this.errAt = t + this.range(0.14, 0.42); this.ex1 = this.gauss(); this.ey1 = this.gauss(); }
     const ease = 1 - Math.exp(-dt * 7); this.ex += (this.ex1 - this.ex) * ease; this.ey += (this.ey1 - this.ey) * ease;
-    const amp = this.err * (1 + speed / 500);
+    const amp = this.err * (1 + speed / 500) * (this.scoped > 0 ? 0.75 - L * 0.1 : 1); // a scope shows how far off one is
     let wy = Math.atan2(-ax, -az) + this.ex * amp, wp = Math.atan2(ay, Math.sqrt(d2)) + this.ey * amp * 0.7;
     const offYaw = Math.abs(wrap(wy - this.yaw)), k = SKILL.recoil[L];
     // me.punchP / me.punchY (radians, up and left positive) are used when the caller has them; otherwise assume a typical climb
@@ -859,9 +861,10 @@ export class BotBrain {
       this.crouch = AUTO[w] === 1 && d > 280 && d < 950 && this.rnd() < 0.24;
     }
     if (this.crouch) c.duck = true;
-    const tol = size * 1.25 / d + (0.022 - L * 0.006) + (close ? 0.03 : 0), steady = run || (speed < ACCURATE[w] && b.ground);
+    const one = SNIPER[w] && c.scope, tol = one ? size * 0.8 / d + (3 - L) * 0.005 : size * 1.25 / d + (0.022 - L * 0.006) + (close ? 0.03 : 0), // a single shot has to sit, a spray finds its way
+       steady = run || (speed < ACCURATE[w] && b.ground);
     const spraying = this.shots >= 1 && t - this.shotAt < 0.2 && AUTO[w];
-    if (!steady || offYaw > tol * (spraying ? 2.2 : 1) || offPitch > (tol + 0.01) * (spraying ? 2.5 : 1.3)) return;
+    if (!steady || offYaw > tol * (spraying ? 2.2 : 1) || offPitch > (one ? tol : tol + 0.01) * (spraying ? 2.5 : 1.3)) return;
     if (SNIPER[w] && c.scope && this.scoped < 0.42 - L * 0.07) return;
     if (SNIPER[w] && !c.scope && d > 280 || w === W.NOVA && d > 900) return;
     c.fire = AUTO[w] ? true : this.pulse(RATE[w] * 0.5);

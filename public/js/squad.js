@@ -19,8 +19,8 @@ export class Squad {
     this.posts = new Map(); this.rested = 0; this.dropAt = -99; this.callAt = 0; this.outAt = -9; this.answered = false;
   }
   set(e, act, p, urgent, force, leash = 900, way = 0) { // the key changes with the task, so a brain notices without comparing places
-    const j = e.job ??= { key: 0, on: false, act: '', x: 0, y: 0, z: 0, fx: NaN, fz: NaN, urgent: false, force: false, long: false, leash: 900, anchor: false, way: 0, toss: null, quiet: false };
-    if (!j.on || j.act !== act || Math.hypot(j.x - p[0], j.z - p[1]) > 40) { const n = this.nav, i = n.nearest(p[0], p[4] ?? 0, p[1]); j.key++; j.act = act; j.x = act === 'defuse' ? p[0] : n.x[i]; j.y = n.y[i]; j.z = act === 'defuse' ? p[1] : n.z[i]; j.wx = p[0]; j.wz = p[1]; }
+    const j = e.job ??= { key: 0, on: false, act: '', x: 0, y: 0, z: 0, wx: 0, wz: 0, fx: NaN, fz: NaN, urgent: false, force: false, long: false, leash: 900, anchor: false, way: 0, toss: null, quiet: false };
+    if (!j.on || j.act !== act || Math.hypot(j.wx - p[0], j.wz - p[1]) > 40) { const n = this.nav, i = n.nearest(p[0], p[4] ?? 0, p[1]); j.key++; j.act = act; j.x = act === 'defuse' ? p[0] : n.x[i]; j.y = n.y[i]; j.z = act === 'defuse' ? p[1] : n.z[i]; j.wx = p[0]; j.wz = p[1]; }
     j.on = true; j.fx = p[2] ?? NaN; j.fz = p[3] ?? NaN; j.urgent = urgent; j.force = force; j.leash = leash; j.anchor = leash < 900; j.way = way; j.quiet = way > 0 && this.wait > 0; j.long = this.go && act === ''; return j;
   }
   stop(list) { for (const e of list) if (e.job) { e.job.on = false; e.job.act = ''; } }
