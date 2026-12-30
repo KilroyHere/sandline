@@ -207,7 +207,7 @@ export class BotBrain {
     this.route = []; this.recent = new Int32Array(4).fill(-1); this.recentAt = 0;
     this.rays = new Float32Array(12);
     this.friends = new Array(8).fill(null); this.fx = new Float32Array(8); this.fy = new Float32Array(8); this.fz = new Float32Array(8);
-    this.t = 0; this.n = 0;
+    this.t = 0; this.n = 0; this.allies = NOBODY; this.dry = false; this.fxTo = this.fyTo = this.fzTo = this.popX = this.popY = this.popZ = this.nadeX = this.nadeY = this.nadeZ = 0; // all fields from the start: adding them later costs a third of the thinking time
     this.reset();
   }
 
