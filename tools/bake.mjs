@@ -21,15 +21,16 @@ const DISC = Array.from({ length: RAYS }, (_, s) => { const u = (s + .5) / RAYS,
 function gather(W, x, y, z, n, crevice = 0) {
   if (W.solidAt(x, y, z)) return false;
   const t = Math.abs(n[1]) > .9 ? [1, 0, 0] : [0, 1, 0], b = [n[1] * t[2] - n[2] * t[1], n[2] * t[0] - n[0] * t[2], n[0] * t[1] - n[1] * t[0]], bl = Math.hypot(...b); b.forEach((_, k) => b[k] /= bl);
-  const c = [n[1] * b[2] - n[2] * b[1], n[2] * b[0] - n[0] * b[2], n[0] * b[1] - n[1] * b[0]]; let R = 0, G = 0, L = 0;
+  const c = [n[1] * b[2] - n[2] * b[1], n[2] * b[0] - n[0] * b[2], n[0] * b[1] - n[1] * b[0]]; let R = 0, G = 0, L = 0, shut = 0;
   for (const [p1, p2, q] of DISC) {
     const dx = b[0] * p1 + c[0] * p2 + n[0] * q, dy = b[1] * p1 + c[1] * p2 + n[1] * q, dz = b[2] * p1 + c[2] * p2 + n[2] * q, h = W.trace(x, y, z, x + dx * 2400, y + dy * 2400, z + dz * 2400);
     if (h.f === 1) { const e = dy < 0 ? .25 : .8 + .4 * (1 - dy); R += SKY[0] * e; G += SKY[1] * e; L += SKY[2] * e; continue; }
-    if (h.startSolid) continue;
+    if (h.f * 2400 < 7) shut++; if (h.startSolid) continue;
     const m = skin(h.brush).c, hx = x + dx * 2400 * h.f + h.nx, hy = y + dy * 2400 * h.f + h.ny, hz = z + dz * 2400 * h.f + h.nz;
     const nd = Math.max(0, h.nx * SUN[0] + h.ny * SUN[1] + h.nz * SUN[2]), S = nd > 0 && W.trace(hx, hy, hz, hx + SUN[0] * 3000, hy + SUN[1] * 3000, hz + SUN[2] * 3000).f === 1 ? nd : 0;
     const k = 1 - crevice * Math.max(0, 1 - h.f * 2400 / 40); R += m[0] * (SC[0] * S + .16 * k); G += m[1] * (SC[1] * S + .17 * k); L += m[2] * (SC[2] * S + .2 * k);
   }
+  if (crevice && shut > RAYS * .72) return false; // a slit between two things: nearly black, and a texel is much wider than the slit
   R /= RAYS; G /= RAYS; L /= RAYS;
   for (const [lx, ly, lz] of lamps) { const dx = lx - x, dy = ly - y, dz = lz - z, d = Math.hypot(dx, dy, dz); if (d > 700) continue; const nd = (dx * n[0] + dy * n[1] + dz * n[2]) / d; if (nd <= 0 || !w.clear(x, y, z, lx, ly, lz)) continue; const a = nd * 9000 / (d * d + 2500); R += a * 1.0; G += a * .62; L += a * .28; }
   sum[0] = R; sum[1] = G; sum[2] = L; return true;

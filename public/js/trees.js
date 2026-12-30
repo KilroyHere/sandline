@@ -1,35 +1,57 @@
 // Olives and cypresses for the maps that list them as `trees`: ['olive' | 'cypress', x, y, z, size], and plain shapes for the far view:
-// 'bush', 'spire', 'grove' and ['ridge', x, y, z, radius, height]. Leaves and boughs only, in the mesh
-// that sways (see foliage() in render.js). The trunk that stops people and bullets is a round() brush in the map.
+// 'bush', 'spire', 'grove' and ['ridge', x, y, z, radius, height]. Leaves go into the mesh that sways (see foliage() in render.js), wood into
+// the still one, where it gets bark and shade. The trunk that stops people and bullets is a round() brush in the map.
 function rng(s) { return () => { s = Math.imul(s ^ (s >>> 15), 2246822519) + 0x9E3779B9 | 0; const t = Math.imul(s ^ (s >>> 13), 3266489917); return ((t ^ (t >>> 16)) >>> 0) / 4294967296; }; }
 
+// The balls of leaves an olive's crown is made of, [x, y, z, radius], and the point where its boughs part. The same for leaves and wood
+function crown(x, y, z, s) {
+  const r = rng(Math.round(x * 7 + z * 13) | 1), turn = r() * 6.28, lumps = [[x + (r() - .5) * 14, y + 122 * s, z + (r() - .5) * 14, 40 * s]];
+  for (let i = 0; i < 5; i++) { const a = turn + i * 1.2566 + r() * .5, d = (32 + r() * 16) * s; lumps.push([x + Math.cos(a) * d, y + (96 + r() * 26) * s, z + Math.sin(a) * d, (27 + r() * 8) * s]); }
+  return { r, lumps, top: [x, y + 58 * s, z] };
+}
+// Trunks and boughs, into a Builder of render.js. light(x, y, z) gives the light there as [r, g, b]
+export function growWood(trees, m, bark, light) {
+  // a bent tube through points [x, y, z, radius], u round it, v along. knots: how uneven it is
+  const tube = (pts, sides, L, knots, tint) => { let v = 0, base = 0; const turns = Math.max(1, Math.round(pts[0][3] / 9)); // the same all the way up, or the bark twists
+    pts.forEach((p, k) => {
+      const a = pts[Math.max(0, k - 1)], b = pts[Math.min(pts.length - 1, k + 1)], dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], l = Math.hypot(dx, dy, dz), h = Math.hypot(dx, dz), ux = h > .1 ? -dz / h : 1, uz = h > .1 ? dx / h : 0, vx = dy * uz / l, vy = (dz * ux - dx * uz) / l, vz = -dy * ux / l;
+      if (k) v += Math.hypot(p[0] - pts[k - 1][0], p[1] - pts[k - 1][1], p[2] - pts[k - 1][2]); const row = m.pos.length / 3;
+      for (let i = 0; i <= sides; i++) { const t = i / sides * 6.28318, c = Math.cos(t), q = Math.sin(t), R = p[3] * (1 + knots * (Math.sin(t * 2 + k * 1.3) * .6 + Math.sin(t * 3 - k * 2.1) * .4)), n = [ux * c + vx * q, vy * q, uz * c + vz * q]; m.vert(p[0] + n[0] * R, p[1] + n[1] * R, p[2] + n[2] * R, ...n, i / sides * turns, v / 62, bark, L, tint); }
+      if (k) for (let i = 0; i < sides; i++) { const A = base + i, B = row + i; m.idx.push(A, A + 1, B, B, A + 1, B + 1); } base = row;
+    }); };
+  for (const [kind, x, y, z, s = 1] of trees) {
+    if (kind === 'cypress') { tube([[x, y - 1, z, 12.5], [x, y + 9, z, 10.4], [x, y + 40, z, 10]], 8, light(x + 14, y + 20, z + 12), .05, .8); continue; } if (kind !== 'olive') continue;
+    const { r, lumps, top } = crown(x, y, z, s), L = light(x + 14, y + 40, z + 12), D = L.map(c => c * .72); // it grows darker up in the leaves
+    tube([[x, y - 2, z, 17.5], [x, y + 6, z, 13.6], [x, y + 20, z, 11.4], [x, y + 40, z, 10.8], [x, y + 62, z, 11.2], [x, y + 74, z, 8]], 9, L, .1, .95); // round the brush, which has a radius of 8
+    for (const [cx, cy, cz, R] of lumps) { const by = cy - R * .2, mx = (r() - .5) * 9, mz = (r() - .5) * 9; tube([[top[0], top[1] - 4, top[2], 5.8 * s], [top[0] + (cx - top[0]) * .5 + mx, top[1] + (by - top[1]) * .42, top[2] + (cz - top[2]) * .5 + mz, 4.1 * s], [cx, by, cz, 1.7 * s]], 6, D, .06, .9); }
+  }
+}
+
+// How a triangle of the leaf mesh is cut out, see LEAF_VS: not at all, a sprig of slim leaves, a feathery spray, a folded blade of palm
+export const CUT = { none: 0, sprig: 1, spray: 2, blade: 3 };
 export function growTrees(trees, pos, nor, col) {
-  const r = rng(31), put = (p, n, c, w) => { pos.push(p[0], p[1], p[2]); nor.push(n[0] * 127, n[1] * 127, n[2] * 127, 0); for (let k = 0; k < 3; k++) col.push(Math.sqrt(c[k]) * 255); col.push(w * 255); };
-  // a leaf: a slim triangle from p along d, lit as part of the crown (n), so crowns read as round masses and not as confetti
+  let r = rng(31), cut = CUT.none; const put = (p, n, c, w) => { pos.push(p[0], p[1], p[2]); nor.push(n[0] * 127, n[1] * 127, n[2] * 127, cut); for (let k = 0; k < 3; k++) col.push(Math.sqrt(Math.min(1, c[k])) * 255); col.push(w * 255); };
+  // a sprig: a triangle from p along d, lit as part of the crown (n), so crowns read as round masses and not as confetti
   const leaf = (p, d, len, wide, n, c, w) => { let sx = d[1] * n[2] - d[2] * n[1], sy = d[2] * n[0] - d[0] * n[2], sz = d[0] * n[1] - d[1] * n[0]; const l = Math.hypot(sx, sy, sz) || 1, k = wide / l; sx *= k; sy *= k; sz *= k;
-    put([p[0] - sx, p[1] - sy, p[2] - sz], n, c, w); put([p[0] + sx, p[1] + sy, p[2] + sz], n, c, w); put([p[0] + d[0] * len, p[1] + d[1] * len, p[2] + d[2] * len], n, [c[0] * 1.25, c[1] * 1.25, c[2] * 1.3], Math.min(1, w + .1)); };
-  const bough = (a, b, ra, rb, c, wa, wb) => { const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], h = Math.hypot(dx, dz) || 1, ux = -dz / h, uz = dx / h, l = Math.hypot(dx, dy, dz), vx = -dy * dx / h / l, vy = h / l, vz = -dy * dz / h / l; // five sides
-    for (let i = 0; i < 5; i++) { const q = [i, i + 1].map(j => { const t = j / 5 * 6.2832, s = Math.sin(t), k = Math.cos(t); return [ux * k + vx * s, vy * s, uz * k + vz * s]; }), at = (o, n, R) => [o[0] + n[0] * R, o[1] + n[1] * R, o[2] + n[2] * R];
-      const A = at(a, q[0], ra), B = at(a, q[1], ra), C = at(b, q[1], rb), D = at(b, q[0], rb); put(A, q[0], c, wa); put(D, q[0], c, wb); put(B, q[1], c, wa); put(B, q[1], c, wa); put(D, q[0], c, wb); put(C, q[1], c, wb); } };
+    const X = n[0] * 127, Y = n[1] * 127, Z = n[2] * 127, a = Math.sqrt(Math.min(1, c[0])) * 255, b = Math.sqrt(Math.min(1, c[1])) * 255, e = Math.sqrt(Math.min(1, c[2])) * 255; w *= 255; // all three corners at once: there are tens of thousands of these
+    pos.push(p[0] - sx, p[1] - sy, p[2] - sz, p[0] + sx, p[1] + sy, p[2] + sz, p[0] + d[0] * len, p[1] + d[1] * len, p[2] + d[2] * len); nor.push(X, Y, Z, cut, X, Y, Z, cut, X, Y, Z, cut);
+    col.push(a, b, e, w, a, b, e, w, Math.min(255, a * 1.118), Math.min(255, b * 1.118), Math.min(255, e * 1.14), Math.min(255, w + 25.5)); };
   const unit = () => { const y = r() * 2 - 1, a = r() * 6.2832, h = Math.sqrt(1 - y * y); return [Math.cos(a) * h, y, Math.sin(a) * h]; };
-  const olive = (x, y, z, s, far = 0) => { // far: fewer and larger leaves
-    const bark = [.115, .097, .078], turn = r() * 6.28, top = [x, y + 58 * s, z], lumps = [[x + (r() - .5) * 14, y + 122 * s, z + (r() - .5) * 14, 40 * s]];
-    for (const [a, b, ra, rb] of far ? [[-2, 66, 12, 8]] : [[-2, 14, 15, 10.8], [14, 68, 10.8, 10], [68, 84, 10, 3]]) bough([x, y + a, z], [x + .01, y + b, z], ra, rb, bark, 0, 0); // bark round the brush, which has a radius of 8
-    for (let i = 0; i < 5; i++) { const a = turn + i * 1.2566 + r() * .5, d = (32 + r() * 16) * s; lumps.push([x + Math.cos(a) * d, y + (96 + r() * 26) * s, z + Math.sin(a) * d, (27 + r() * 8) * s]); }
-    for (const [cx, cy, cz, R] of lumps) {
-      bough(top, [cx, cy - R * .2, cz], 5.4 * s, 1.6 * s, bark, 0, .25);
-      for (let i = 0, n = Math.round(R * (far ? 3 : 11)); i < n; i++) { // silver green, darker below and inside
-        const u = unit(), k = .55 + .45 * Math.sqrt(r()), p = [cx + u[0] * R * k * 1.12, cy + u[1] * R * k * .78, cz + u[2] * R * k * 1.12], t = (.5 + .5 * k) * (.72 + .28 * u[1]) * (.8 + r() * .4), v = unit(), d = [u[0] * .6 + v[0], u[1] * .4 + v[1] + .15, u[2] * .6 + v[2]], l = Math.hypot(...d) || 1;
-        leaf(p, [d[0] / l, d[1] / l, d[2] / l], (far ? 17 : 7 + r() * 6) * s, (far ? 5 : 1.8 + r() * 1.1) * s, u, [.12 * t, .15 * t, .085 * t], .35 + .2 * k);
-      }
+  const olive = (x, y, z, s, far = 0) => { // far: fewer and larger sprigs
+    const c = crown(x, y, z, s); cut = CUT.sprig;
+    for (const [cx, cy, cz, R] of c.lumps) for (let i = 0, n = Math.round(R * (far ? 2.8 : 5.8)); i < n; i++) { // silver green, darker below and inside
+      const u = unit(), k = .5 + .5 * Math.sqrt(r()), p = [cx + u[0] * R * k, cy + u[1] * R * k * .72, cz + u[2] * R * k], t = (.62 + .5 * k) * (.84 + .2 * u[1]) * (.85 + r() * .3), v = unit(), d = [u[0] * .75 + v[0], u[1] * .4 + v[1] * .8 + .25, u[2] * .75 + v[2]], l = Math.hypot(...d) || 1, warm = r() * .03;
+      leaf(p, [d[0] / l, d[1] / l, d[2] / l], (far ? 24 : 13 + r() * 6) * s, (far ? 9.5 : 6 + r() * 1.8) * s, u, [(.135 + warm) * t, .155 * t, .095 * t], .35 + .2 * k);
     }
+    cut = CUT.none;
   };
   const cypress = (x, y, z, s) => { // a tall flame of upright sprays round its trunk
-    const H = 236 * s, R = 25 * s;
-    for (let i = 0; i < 950; i++) {
+    const H = 236 * s, R = 25 * s; cut = CUT.spray;
+    for (let i = 0; i < 620; i++) {
       const t = Math.pow(r(), .85), a = r() * 6.2832, wide = R * Math.min(1, (t + .05) * 7) * Math.pow(1 - t, .62) * (1 + .1 * Math.sin(a * 3 + t * 9)), k = .74 + .26 * r(), c = Math.cos(a), q = Math.sin(a), g = (.55 + .45 * k) * (.75 + r() * .45), up = 1.5 + r();
-      const l = Math.hypot(.42, up); leaf([x + c * wide * k, y + 8 + t * H, z + q * wide * k], [c * .42 / l, up / l, q * .42 / l], (15 + r() * 13) * s, (3.6 + r() * 2) * s, [c * .94, .34, q * .94], [.034 * g, .066 * g, .022 * g], .12 + .4 * t);
+      cut = k < .79 ? CUT.none : CUT.spray; const l = Math.hypot(.42, up); leaf([x + c * wide * k, y + 8 + t * H, z + q * wide * k], [c * .42 / l, up / l, q * .42 / l], (20 + r() * 13) * s, (5.4 + r() * 2.4) * s, [c * .94, .34, q * .94], [(.046 + r() * .014) * g, .068 * g, .032 * g], .12 + .4 * t);
     }
+    cut = CUT.none;
   };
   // far trees and hills: a rough solid of revolution each. profile: [radius, height] from the ground up
   const mass = (x, y, z, sides, profile, c, rough) => {

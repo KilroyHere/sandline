@@ -25,8 +25,9 @@ function build() {
   const trunk = (x, z, y) => { round(x, z, 9, y, y + 46, M.wood, 8); unseen(x - 10, z - 10, x + 10, z + 10, y + 46, y + 110, M.wood); }; // of a cypress: above the foot its wood would show between the leaves
   // A door for show in a wall. side: the wall's outward side, at: its middle along the wall, w: the wall's plane
   const door = (side, at, w, y, wide = 26, tall = 98) => {
-    const put = (a, b, y0, y1, d, m) => side === 'n' ? deco(a, w - d, b, w + 1, y0, y1, m) : side === 's' ? deco(a, w - 1, b, w + d, y0, y1, m) : side === 'w' ? deco(w - d, a, w + 1, b, y0, y1, m) : deco(w - 1, a, w + d, b, y0, y1, m);
-    put(at - wide, at + wide, y + 5, y + tall, 3.6, M.wood); put(at - wide - 9, at - wide, y, y + tall + 9, 7, M.trim); put(at + wide, at + wide + 9, y, y + tall + 9, 7, M.trim); put(at - wide, at + wide, y + tall, y + tall + 9, 7, M.trim); put(at - wide - 14, at + wide + 14, y, y + 5, 15, M.stone);
+    const put = (a, b, y0, y1, d, m, o) => side === 'n' ? deco(a, w - d, b, w + 1, y0, y1, m, o) : side === 's' ? deco(a, w - 1, b, w + d, y0, y1, m, o) : side === 'w' ? deco(w - d, a, w + 1, b, y0, y1, m, o) : deco(w - 1, a, w + d, b, y0, y1, m, o);
+    put(at - wide, at + wide, y + 5, y + tall, 3.6, M.wood, { tint: wide > 30 ? 1 : [1, 1.4, .85, 1.6][Math.abs(Math.round(at + w)) >> 4 & 3] }); // some are painted, see PAINT in render.js
+    put(at - wide - 9, at - wide, y, y + tall + 9, 7, M.trim); put(at + wide, at + wide + 9, y, y + tall + 9, 7, M.trim); put(at - wide, at + wide, y + tall, y + tall + 9, 7, M.trim); put(at - wide - 14, at + wide + 14, y, y + 5, 15, M.stone);
   };
   // A house with a pitched roof (rise) or a flat one. foot: top of its stone foot, y: ground its windows look out on
   // doors: [side, n] behind the nth window of that side. low: the ground in the south, where that is another one
@@ -198,6 +199,8 @@ export default {
   sites: [{ name: 'A', x0: 610, z0: -1080, x1: 960, z1: -740, y: U }, { name: 'B', x0: 630, z0: 600, x1: 1010, z1: 980 }],
   spawns: [{ x0: -1536, z0: -420, x1: -1130, z1: 280, y: H }, { x0: 1130, z0: -350, x1: 1536, z1: 470, y: H }], // attackers, defenders
   indoor: [{ x0: -160, z0: 760, x1: 400, z1: 1152 }], // the mill echoes
+  shafts: [[[-80, 42, 1136], [140, 0, 0], [0, 78, 0]], [[180, 42, 1136], [140, 0, 0], [0, 78, 0]]], // the mill's windows on the valley
+  ways: [[-1480, 150, -1130, -40, 'path', H], [-1430, -780, -1250, -640, 'path', U], [-1460, 520, -1120, 700, 'path'], [1140, 520, 1480, 720, 'path'], [1150, -40, 1420, 200, 'path', H]],
   bunting: [[[-640, 262, -344], [-600, 236, 240], 40], [[300, 270, -344], [330, 226, 240], 36], [[544, 330, -960], [1010, 330, -960], 60], [[-852, 340, -760], [-330, 300, -880], 50], [[-420, 170, 960], [-160, 180, 860], 26]],
   shots: [[-440, 270, 184, -290, 264, 150, 420, 200, -420], [560, 260, -700, 640, 250, -760, 1100, 230, -1000], [1040, 150, 1100, 900, 140, 1060, 300, 70, 760], [-1040, 180, 900, -840, 170, 700, 0, 90, 720]],
   open: [-900, 0, 680], // clear ground, where effects and falling bodies are rehearsed while loading

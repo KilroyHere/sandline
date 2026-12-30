@@ -33,7 +33,7 @@ function prism(pts, y0, y1, side, o = {}) { // pts counter-clockwise seen from a
 }
 // What a map is built with. Every call adds brushes to B: solid ones stop people and bullets, deco() only shows, fence() only stops people.
 export function builders() {
-  const B = [];
+  const B = []; B.walls = []; // every side of every house, for decor.js: side, w = its plane, from a to b along it, h, sill, wins = middles of its windows
   const box = (x0, z0, x1, z1, y0, y1, side, o) => { const b = prism([[x0, z0], [x1, z0], [x1, z1], [x0, z1]], y0, y1, side, o); B.push(b); return b; };
   const deco = (x0, z0, x1, z1, y0, y1, side, o) => box(x0, z0, x1, z1, y0, y1, side, { ...o, solid: false });
   const crate = (x, z, s, y = 0, a = 0, h = s) => {
@@ -67,22 +67,24 @@ export function builders() {
     box(x0, z0, x1, z1, 0, h, mat, { top: M.trim });
     const e = 5; deco(x0 - e, z0 - e, x1 + e, z1 + e, h - 22, h + 8, M.trim);
     deco(x0 - 3, z0 - 3, x1 + 3, z1 + 3, 0, o.plinth ?? 20, M.stone);
-    for (const s of o.win ?? 'nsew') {
-      const ns = s === 'n' || s === 's', a = ns ? x0 : z0, b = ns ? x1 : z1, n = Math.floor((b - a) / (o.gap ?? 190));
+    const kind = Math.abs(Math.round((x0 * 3 + z0 * 5 + x1 + h) / 8)), paint = [1, .9, 1.4, 1, 1.6, .96, 1.4][kind % 7]; // a household paints all its shutters alike, or lets them go grey
+    for (const s of 'nsew') {
+      const ns = s === 'n' || s === 's', a = ns ? x0 : z0, b = ns ? x1 : z1, n = (o.win ?? 'nsew').includes(s) ? Math.floor((b - a) / (o.gap ?? 190)) : 0, wall = { side: s, w: s === 'n' ? z0 : s === 's' ? z1 : s === 'w' ? x0 : x1, a, b, h, mat, sill: o.wy ?? 138, wins: [] }; B.walls.push(wall);
       for (let i = 0; i < n; i++) {
         const c = a + (b - a) * (i + .5) / n, y = o.wy ?? 138, w = 26, H = 62;
-        const put = (u0, u1, y0, y1, d, m) => { // d: how far it stands out of the wall
-          if (s === 'n') deco(u0, z0 - d, u1, z0 + 1, y0, y1, m); if (s === 's') deco(u0, z1 - 1, u1, z1 + d, y0, y1, m);
-          if (s === 'w') deco(x0 - d, u0, x0 + 1, u1, y0, y1, m); if (s === 'e') deco(x1 - 1, u0, x1 + d, u1, y0, y1, m);
+        const put = (u0, u1, y0, y1, d, m, q) => { // d: how far it stands out of the wall
+          if (s === 'n') deco(u0, z0 - d, u1, z0 + 1, y0, y1, m, q); if (s === 's') deco(u0, z1 - 1, u1, z1 + d, y0, y1, m, q);
+          if (s === 'w') deco(x0 - d, u0, x0 + 1, u1, y0, y1, m, q); if (s === 'e') deco(x1 - 1, u0, x1 + d, u1, y0, y1, m, q);
         };
-        put(c - w, c + w, y, y + H, 1.2, M.glass);
+        // shutters: open, open, bare, closed, one leaf shut, bare, one leaf lost
+        const way = 'oobcohbol'[(i * 5 + kind + 'nsew'.indexOf(s) * 2) % 9], leaf = (u0, u1) => put(u0, u1, y, y + H, 3.5, M.wood, { tint: paint }); wall.wins.push(c);
+        if (way !== 'c') put(c - w, c + w, y, y + H, 1.2, M.glass);
         put(c - w - 6, c - w, y - 6, y + H + 6, 5, M.trim); put(c + w, c + w + 6, y - 6, y + H + 6, 5, M.trim);
         put(c - w - 10, c + w + 10, y - 10, y - 2, 9, M.trim); put(c - w - 6, c + w + 6, y + H, y + H + 7, 5, M.trim);
-        if ((i + Math.round(x0 + z0) / 64) % 2 < 1) { // open shutters
-          put(c - w - 34, c - w - 7, y, y + H, 3.5, M.wood); put(c + w + 7, c + w + 34, y, y + H, 3.5, M.wood);
-        } else put(c - 2, c + 2, y, y + H, 3, M.wood);
+        if (way === 'c') { leaf(c - w, c - .6); leaf(c + .6, c + w); } else if (way === 'b') { if (i & 1) put(c - 2, c + 2, y, y + H, 3, M.wood); }
+        else { if (way === 'h') leaf(c - w, c - .6); else leaf(c - w - 34, c - w - 7); if (way !== 'l') leaf(c + w + 7, c + w + 34); }
       }
-      const beams = o.gap ? n * 2 : Math.floor((b - a) / (o.beam ?? 72)); // protruding roof beams
+      if (!(o.win ?? 'nsew').includes(s)) continue; const beams = o.gap ? n * 2 : Math.floor((b - a) / (o.beam ?? 72)); // protruding roof beams
       for (let i = 0; i < beams; i++) {
         const c = a + (b - a) * (i + .5) / beams, y = h - 48;
         if (s === 'n') deco(c - 5, z0 - 18, c + 5, z0, y, y + 10, M.wood); if (s === 's') deco(c - 5, z1, c + 5, z1 + 18, y, y + 10, M.wood);
