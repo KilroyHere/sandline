@@ -41,7 +41,7 @@ class Entity {
     this.id = id; this.name = name; this.kind = kind; // 'me' | 'bot' | 'remote' | 'remotebot'
     this.x = this.y = this.z = 0; this.yaw = this.pitch = 0; this.vx = this.vy = this.vz = 0; this.eye = 64; this.duckAmt = 0; this.ground = true;
     this.hp = 0; this.armor = 0; this.alive = false; this.protect = false; this.walk = false; this.reloading = false; this.scoped = false;
-    this.team = 0; this.kills = 0; this.deaths = 0; this.life = 0; this.weapon = 0; this.ping = 0;
+    this.team = 0; this.kills = 0; this.took = 0; this.deaths = 0; this.life = 0; this.weapon = 0; this.ping = 0;
     this.blind = 0; this.last = { part: 1, dx: 0, dy: 0, dz: -1, w: 0 }; this.stride = 0; this.lightAt = 0; this.target = { sun: 1, r: .4, g: .4, b: .4 }; this.dead = 0; this.model = null;
     this.buf = null; // remote snapshots
   }
@@ -373,6 +373,7 @@ export class Game {
   }
   onDie(t, src, w, head) {
     t.alive = false; t.hp = 0; t.dead = this.time; t.slayer = src; if (src !== t && src.owned) { src.kills++; if (this.match.mode !== 3) src.gun.refill(); }
+    if (this.isFoe(src, t)) src.took++; // in this round
     if (this.host && this.match.mode === 3) this.bomb.rules.kill(t.id, this.isFoe(src, t) ? src.id : '', w, this.match.round);
     const mine = src === this.eyes && src !== t;
     if (mine && this.ui.settings.hitMarks) { this.ui.hitmarker(!!head, true); this.A.play('kill'); } this.A.die?.(t.id, !!head, t.x, t.y + 50, t.z, undefined, mine);
@@ -561,7 +562,10 @@ export class Game {
     if (a && b && m.left > 0) return; const win = a === b ? (h1 === h2 ? 0 : h1 > h2 ? 1 : 2) : a > b ? 1 : 2;
     if (win === 1) m.sa++; else if (win) m.sb++; m.rs = 2; m.end = this.time + AFTER; m.win = win; this.roundCall(win);
   }
+  // Who made the difference in the round that just ended. Everybody hears of every death, so each machine works it out for itself.
+  hero(win) { let s = null; for (const e of this.list) if (e.team === win && e.took > (s ? s.took : 1)) s = e; return s ? `. ${s === this.me ? 'You' : s.name} took out ${s.took}` : ''; }
   newRound() {
+    for (const e of this.list) e.took = 0;
     if (this.match.mode === 3) this.bomb.swap();
     for (const c of this.corpses) this.retire(c.model); this.corpses.length = 0; this.sim?.reset(); this.nades.length = 0; this.smokes.length = 0; this.R.fx.smokeClear?.(); this.drops.clear();
     // Elimination: whoever lived keeps the guns in his hands. An empty slot, and everybody who died, gets the chosen loadout;
@@ -571,7 +575,7 @@ export class Game {
   roundCall() {
     if (this.match.mode === 3) return this.bomb.call();
     const m = this.match, t = this.me.team; if (m.rs === 1) { this.ui.banner('Fight', `Round ${m.round}`, 1400); this.A.play('round_start'); this.prev = [m.sa, m.sb]; return; } if (m.rs !== 2) return;
-    const [a, b] = this.prev || [m.sa, m.sb], win = m.sa > a ? 1 : m.sb > b ? 2 : 0; this.prev = [m.sa, m.sb]; this.ui.banner(win ? (win === 1 ? 'Blue' : 'Orange') + ' wins the round' : 'Round drawn', `${m.sa} : ${m.sb}`, 3200); this.A.play(win === t ? 'round_win' : 'round_lose');
+    const [a, b] = this.prev || [m.sa, m.sb], win = m.sa > a ? 1 : m.sb > b ? 2 : 0; this.prev = [m.sa, m.sb]; this.ui.banner(win ? (win === 1 ? 'Blue' : 'Orange') + ' wins the round' : 'Round drawn', `${m.sa} : ${m.sb}${this.hero(win)}`, 3200); this.A.play(win === t ? 'round_win' : 'round_lose');
   }
   scores() { // [mine or blue, best other or orange]
     const m = this.match; if (m.mode >= 2) return [m.sa, m.sb]; let a = 0, b = 0; if (m.mode) { for (const e of this.list) e.team === 1 ? a += e.kills : b += e.kills; return [a, b]; }

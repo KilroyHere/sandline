@@ -115,7 +115,7 @@ export class BombMode {
   call() {
     const g = this.g, m = g.match, a = this.attacking(g.me); if (m.rs === 1) { g.ui.banner(a ? 'Attack' : 'Defend', this.duty(g.me), 2400); g.A.play('round_start'); g.prev = [m.sa, m.sb]; return; } if (m.rs !== 2) return;
     const [x, y] = g.prev || [m.sa, m.sb], win = m.sa > x ? 1 : m.sb > y ? 2 : 0; g.prev = [m.sa, m.sb]; const why = WHYTEXT[this.rules.why] || (win ? `${SIDE[3 - win]} are out` : '');
-    g.ui.banner(win ? `${SIDE[win]} win the round` : 'Round over', `${why}, ${m.sa} : ${m.sb}`, 3600); g.A.play(win === g.me.team ? 'round_win' : 'round_lose');
+    g.ui.banner(win ? `${SIDE[win]} win the round` : 'Round over', `${why}, ${m.sa} : ${m.sb}${g.hero(win)}`, 3600); g.A.play(win === g.me.team ? 'round_win' : 'round_lose');
   }
   // After newRound has put everybody back.
   begin() { const g = this.g; this.shown = this.rules.bomb.state <= B.carried ? this.rules.bomb.state : -1; if (g.match.round === HALF + 1) g.ui.banner('Sides change', this.attacking(g.me) ? 'You attack now, in orange' : 'You defend now, in blue', 3600); }
