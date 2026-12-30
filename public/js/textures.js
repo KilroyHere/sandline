@@ -4,8 +4,8 @@
 //   normal RGBA8, tangent-space normal derived from the height; blue = grain, so the detail layer gives relief and speckle in one lookup
 import * as THREE from './vendor/three.module.min.js';
 
-export const LAYER = { sand: 0, tan: 1, cream: 2, rose: 3, stone: 4, pave: 5, crate: 6, metal: 7, wood: 8, trim: 9, cloth: 10, glass: 11, detail: 12, barrel: 13, tile: 14, iron: 15, track: 16 };
-export const LAYERS = 17;
+export const LAYER = { sand: 0, tan: 1, cream: 2, rose: 3, stone: 4, pave: 5, crate: 6, metal: 7, wood: 8, trim: 9, cloth: 10, glass: 11, detail: 12, barrel: 13, tile: 14, iron: 15, track: 16, bark: 17 };
+export const LAYERS = 18;
 
 const N = 512, W = N - 1, PX = N * N;
 let color, H, base;                      // output bytes, height of the current layer, byte offset of the current layer
@@ -200,6 +200,15 @@ function track() { // ballast with sleepers in it; the bed runs along x, its mid
   }
 }
 
+function bark() { // grey ridges that split and join, dark furrows between them. y runs up the trunk
+  for (let y = 0, i = 0; y < N; y++) for (let x = 0; x < N; x++, i++) {
+    const wx = x + (B[i] - .5) * 34, a = A[i], c = C[i], d = D[i], r1 = at(V, wx | 0, y >> 1), r2 = at(V, (wx * 2 | 0) + 190, y + 77), f = r1 * .62 + r2 * .38 + (c - .5) * .22;
+    const ridge = smooth(.36, .56, f), split = smooth(.70, .78, at(C, x + 91, (y >> 1) + 33)) * ridge, moss = smooth(.6, .8, at(B, x + 240, y + 120)) * .3;
+    const v = (.62 + ridge * .40 + (r2 - .5) * .24 + (d - .5) * .2 + (a - .5) * .22) * (1 - split * .35);
+    put(i, mix(138, 142, moss) * v, mix(121, 134, moss) * v, mix(99, 100, moss) * v, .14 + ridge * .5 + (r2 - .5) * .22 + (d - .5) * .12 - split * .2);
+  }
+}
+
 function trim() { // dressed limestone
   const { dist, tone } = courses(2, 200, 312, 43, 4);
   for (let y = 0, i = 0; y < N; y++) for (let x = 0; x < N; x++, i++) {
@@ -258,7 +267,7 @@ function finish(layer, normal, strength, cavity) {
 
 const RECIPES = [ // paint, normal strength, cavity
   [sand, 5, .16], [() => plaster(197, 168, 134, 0, 0, .74), 6, .16], [() => plaster(214, 199, 174, 210, 330, .75), 6, .15], [() => plaster(192, 140, 114, 350, 120, .76), 6, .16],
-  [stone, 5, .2], [pave, 6, .2], [crate, 9, .12], [metal, 9, .06], [wood, 7, .16], [trim, 6, .16], [cloth, 3, .05], [glass, 6, 0], [detail, 5, 0], [barrel, 9, .06], [tile, 6, .1], [iron, 8, .1], [track, 7, .13],
+  [stone, 5, .2], [pave, 6, .2], [crate, 9, .12], [metal, 9, .06], [wood, 7, .16], [trim, 6, .16], [cloth, 3, .05], [glass, 6, 0], [detail, 5, 0], [barrel, 9, .06], [tile, 6, .1], [iron, 8, .1], [track, 7, .13], [bark, 9, .16],
 ];
 
 // Resolves without waiting for timers, so loading is not throttled in a background tab.

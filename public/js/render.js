@@ -7,7 +7,8 @@ import { MAT, SUN, ATLAS, buildGeometry } from './map.js';
 import { LAYER, buildTextures, breathe } from './textures.js';
 import { createEffects } from './effects.js';
 import { detailTexture, DETAIL_GLSL } from './models/detail.js';
-import { growTrees } from './trees.js';
+import { growTrees, growWood, CUT } from './trees.js';
+import { decorate, decalAtlas } from './decor.js';
 
 THREE.ColorManagement.enabled = false;
 
@@ -78,20 +79,21 @@ vec3 flashAt(vec3 p, vec3 n) {
 const WORLD_VS = HEAD + /* glsl */`
 uniform mat4 viewMatrix, projectionMatrix; uniform mat3 uShadowG; // turns a normal into the slope of its plane in shadow map space
 in vec3 position; in vec4 nl; in vec2 uv, lm; in vec4 light, edge; // nl = normal + layer, light = sqrt encoded ambient colour + tint, lm = light map, edge = distance to each sharp edge
-out vec3 vP, vN, vL; out vec4 vE, vM; out vec2 vUv; flat out float vLayer; flat out float vTint;
+out vec3 vP, vN, vL; out vec4 vE, vM; out vec2 vUv; out float vSand; flat out float vLayer; flat out float vTint;
 void main() {
-  vP = position; vN = nl.xyz / 127.; vec3 c = uShadowG * vN; vM.zw = clamp(-c.xy / (abs(c.z) > 1e-6 ? c.z : 1e-6), -8., 8.); vLayer = nl.w; vUv = uv; vL = light.rgb * light.rgb * 1.6; vM.xy = lm; vE = edge / 16.; vTint = light.a * 2.;
+  vP = position; vN = nl.xyz / 127.; vec3 c = uShadowG * vN; vM.zw = clamp(-c.xy / (abs(c.z) > 1e-6 ? c.z : 1e-6), -8., 8.); vLayer = nl.w; vUv = uv; vL = light.rgb * light.rgb * 1.6; vM.xy = lm; vE = edge / 16.; vTint = light.a * 2.; vSand = 0.; if (vLayer == 5.) { vSand = light.a * 2. - 1.; vTint = 1.; } // paving carries how much sand has blown onto it instead
   gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.);
 }`;
 const WORLD_FS = COMMON + SHADOW + FLASH + /* glsl */`
 uniform sampler2DArray uTex, uNrm; uniform sampler2D uLightMap; uniform vec3 cameraPosition;
-in vec3 vP, vN, vL; in vec4 vE, vM; in vec2 vUv; flat in float vLayer; flat in float vTint;
+in vec3 vP, vN, vL; in vec4 vE, vM; in vec2 vUv; in float vSand; flat in float vLayer; flat in float vTint;
 out vec4 frag;
-const float GLOSS[17] = float[17](0., .02, .03, .02, .06, .12, .04, .45, .05, .08, 0., .9, 0., .4, .05, .22, 0.);
-const float RELIEF[17] = float[17](.45, .28, .24, .28, .6, .42, .1, .06, .1, .4, .1, 0., 0., .1, .3, .1, .45); // strength of the fine grain in the normal
+const float GLOSS[18] = float[18](0., .02, .03, .02, .06, .12, .04, .45, .05, .08, 0., .9, 0., .4, .05, .22, 0., 0.);
+const float RELIEF[18] = float[18](.45, .28, .24, .28, .6, .42, .1, .06, .1, .4, .1, 0., 0., .1, .3, .1, .45, .4); // strength of the fine grain in the normal
 // close fit to skyBase away from the sun, for faint mirrors: a fifth of the cost
 vec3 skyMirror(float y) { float k = 1. - clamp(y, 0., 1.); k *= k; return mix(vec3(.20, .50, .76), vec3(1.12, 1.03, .86), k * k); }
 float fresnel(float c) { float k = 1. - max(c, 0.), q = k * k; return q * q * k; }
+const vec3 PAINT[3] = vec3[3](vec3(.125, .205, .185), vec3(.17, .22, .25), vec3(.30, .13, .08)); // old paint on wood: tints of 1.4, 1.6 and 1.8
 const vec3 PLASTER[4] = vec3[4](vec3(0), vec3(.55, .39, .235), vec3(.66, .565, .42), vec3(.52, .26, .165));
 void main() {
   vec3 toC = cameraPosition - vP; float dist = length(toC); vec3 V = toC / dist, N = normalize(vN);
@@ -119,9 +121,16 @@ void main() {
     alb = mix(alb, alb * vec3(.76, .69, .60), d * .5);
     alb = mix(alb, vec3(.50, .355, .21), smoothstep(13., 1., vP.y - macro.x * 9.) * .34);
   }
-  if (L == 5) alb = mix(alb, vec3(.52, .375, .225) * (.85 + .3 * t.a), smoothstep(.50, .74, macro.y) * .55); // blown sand on paving
-  if (L == 15) alb = mix(vec3(dot(alb, vec3(.6, .5, .3))) * vec3(1.02, .95, .86), alb, smoothstep(.55, .95, vTint)); // the darker the ironwork, the less red paint is left on it
-  alb *= vTint;
+  float tint = vTint;
+  if (L == 5) { // blown sand on paving, and drifts of it where paving ends in sand
+    alb = mix(alb, vec3(.52, .375, .225) * (.85 + .3 * t.a), smoothstep(.50, .74, macro.y) * .55);
+    if (vSand > 0.) { float c = smoothstep(.42, .72, vSand + (macro.y - .5) * .9 + (.5 - t.a) * .5); vec4 s = textureGrad(uTex, vec3(vP.xz / 256., 0.), dp1.xz / 256., dp2.xz / 256.); alb = mix(alb, s.rgb * (.84 + .32 * macro.x), c); nt *= 1. - c * .85; }
+  }
+  if (L == 8 && tint > 1.3) { // painted wood, worn off along the grain
+    float worn = smoothstep(.65, .80, macro.x * .35 + t.a * .72 + (macro.y - .5) * .5); alb = mix(PAINT[clamp(int((tint - 1.3) * 5.), 0, 2)] * (.55 + dot(alb, vec3(1.7))), alb * 1.1, worn); tint = 1.;
+  }
+  if (L == 15) alb = mix(vec3(dot(alb, vec3(.6, .5, .3))) * vec3(1.02, .95, .86), alb, smoothstep(.55, .95, tint)); // the darker the ironwork, the less red paint is left on it
+  alb *= tint;
 
   // cotangent frame from screen derivatives, no tangents stored
   vec2 du1 = dFdx(vUv), du2 = dFdy(vUv);
@@ -205,24 +214,61 @@ void main() {
   frag = vec4(finish(haze(c, v, dist)), 1.);
 }`;
 
-// ------------------------------------------------------------------ palms and bunting: vertex colours, wind, two-sided light
+// ------------------------------------------------------------------ palms, trees and bunting: vertex colours, wind, two-sided light
 const LEAF_VS = HEAD + /* glsl */`
-uniform mat4 viewMatrix, projectionMatrix;
-in vec3 position; in vec3 normal; in vec4 color; // a = how much the wind moves it
-out vec3 vP, vN, vC;
+precision highp sampler2DShadow;
+uniform mat4 viewMatrix, projectionMatrix, uShadowM; uniform sampler2DShadow uShadow; uniform vec4 uShadowP;
+in vec3 position; in vec4 normal; in vec4 color; // a = how much the wind moves it, normal.w = how it is cut, see CUT in trees.js
+out vec3 vP, vN, vC; out float vS; out vec2 vB; flat out int vCut;
 void main() {
   vec3 p = position; float w = color.a * color.a * 9., ph = p.x * .011 + p.z * .013;
   p += vec3(sin(uTime * 1.3 + ph) + .4 * sin(uTime * 3.1 + ph * 5.), .7 * sin(uTime * 1.7 + ph * 2.), .8 * cos(uTime * 1.1 + ph)) * w;
-  vP = p; vN = normal; vC = color.rgb * color.rgb;
+  vP = p; vN = normal.xyz; vC = color.rgb * color.rgb; vCut = int(normal.w * 127. + .5);
+  int k = gl_VertexID % 3; vB = k == 0 ? vec2(-1., 0.) : k == 1 ? vec2(1., 0.) : vec2(0., 1.); // no index: across the foot of the triangle, and up to its tip
+  #ifndef DEPTH
+    vS = textureLod(uShadow, (uShadowM * vec4(position + SUN * (vCut == 0 ? 3. : 18.), 1.)).xyz - vec3(0., 0., uShadowP.z), 0.); if (vCut != 0) vS = vS * .8 + .2; // shade once per corner is plenty for something this small
+  #endif
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
 }`;
-const LEAF_FS = COMMON + /* glsl */`
-uniform vec3 cameraPosition; in vec3 vP, vN, vC; out vec4 frag;
+// What is left of a triangle: above zero is leaf. cell.x tells the leaves of one sprig apart
+const LEAF_CUT = /* glsl */`
+in vec2 vB; flat in int vCut;
+float leafCut(out float cell) {
+  float x = abs(vB.x), up = 1. - vB.y, q = min(x / max(up, .04), 1.), side = vB.x < 0. ? .5 : 0.; bool olive = vCut == ${CUT.sprig};
+  float c = (vB.y - x * (olive ? .66 : .62)) * (olive ? 4.6 : 8.) + side, f = abs(fract(c) - .5); cell = floor(c) + side * 7.;
+  return max((olive ? .30 : .47) * pow(max(4. * q * (1. - q), 0.), olive ? .7 : .3) - f, (.05 - x) * 4.); // leaves on both sides of a stem
+}`;
+const LEAF_FS = COMMON + LEAF_CUT + /* glsl */`
+uniform vec3 cameraPosition; in vec3 vP, vN, vC; in float vS; out vec4 frag;
 void main() {
+  float a = 1., tone = 1.; vec3 alb = vC;
+  if (vCut == ${CUT.sprig} || vCut == ${CUT.spray}) {
+    float cell, m = leafCut(cell); a = clamp(m / max(fwidth(m), 1e-4) + .7, 0., 1.); if (a < .1) discard; // the edge is smoothed by the samples of the pixel
+    tone = .86 + .28 * fract(sin(cell * 12.9 + vC.g * 91.) * 43.7);
+  } else if (vCut == ${CUT.blade}) tone = 1.04 - .16 * smoothstep(.0, .5, abs(vB.x));
   vec3 N = normalize(vN), d = vP - cameraPosition; float dist = length(d); d /= dist; if (dot(N, d) > 0.) N = -N;
-  float nl = dot(N, SUN), thru = max(-nl, 0.) * .42, sheen = pow(max(dot(reflect(d, N), SUN), 0.), 12.) * .25;
-  vec3 c = vC * (mix(vec3(.30, .28, .22), vec3(.42, .55, .74), N.y * .5 + .5) + SUNC * max(nl, 0.)) + vC * vec3(1.1, 1.15, .5) * SUNC * thru + SUNC * sheen * .12;
-  frag = vec4(finish(haze(c, d, dist)), 1.);
+  float nl = dot(N, SUN), thru = max(-nl, 0.) * .42, sheen = pow(max(dot(reflect(d, N), SUN), 0.), 12.) * .25; alb *= tone;
+  vec3 sun = SUNC * vS, c = alb * (mix(vec3(.30, .28, .22), vec3(.42, .55, .74), N.y * .5 + .5) + sun * max(nl, 0.)) + alb * vec3(1.1, 1.12, .55) * sun * thru + sun * sheen * .12;
+  frag = vec4(finish(haze(c, d, dist)), a);
+}`;
+const LEAF_DEPTH_FS = HEAD + LEAF_CUT + /* glsl */`out vec4 frag; void main() { float c; if ((vCut == ${CUT.sprig} || vCut == ${CUT.spray}) && leafCut(c) < 0.) discard; frag = vec4(1.); }`;
+
+// ------------------------------------------------------------------ marks on walls and ground, and sun in dusty air: see decor.js
+const DECAL_VS = HEAD + /* glsl */`
+uniform mat4 viewMatrix, projectionMatrix; in vec3 position, mark; out vec3 vM; out float vK;
+void main() { vM = mark; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); vK = mark.z * exp(-max(gl_Position.w - 250., 0.) * .0004); }`;
+const DECAL_FS = HEAD + /* glsl */`
+uniform sampler2D uMarks; in vec3 vM; in float vK; out vec4 frag;
+void main() { frag = vec4(mix(vec3(.5), texture(uMarks, vM.xy).rgb, vK), 1.); }`; // drawn as twice the product with what is there: half grey changes nothing
+const SHAFT_VS = HEAD + /* glsl */`
+uniform mat4 viewMatrix, projectionMatrix; in vec3 position, normal; in vec2 uv; out vec3 vP; out vec2 vUv; flat out vec3 vN;
+void main() { vP = position; vN = normal; vUv = uv; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`;
+const SHAFT_FS = HEAD + /* glsl */`
+uniform sampler2DArray uTex; uniform vec3 uEye; in vec3 vP; in vec2 vUv; flat in vec3 vN; out vec4 frag;
+void main() {
+  vec3 d = vP - uEye; float dist = length(d), e = 1. - vUv.x * vUv.x, k = e * e * smoothstep(1., .55, vUv.y) * smoothstep(0., .06, vUv.y) * abs(dot(vN, d)) / dist * smoothstep(20., 150., dist);
+  vec2 q = vP.xy * .0022 + vP.zz * vec2(.0017, .0006) + uTime * vec2(.0016, -.0011); float dust = texture(uTex, vec3(q, ${LAYER.detail}.)).b;
+  frag = vec4(vec3(1., .80, .52) * (k * (.35 + 1.1 * dust) * .085), 0.);
 }`;
 
 // ------------------------------------------------------------------ actors: players, guns, arms, props
@@ -391,6 +437,9 @@ async function staticWorld(brushes, world) {
   // With a light map the vertices only carry colour, scaled to unit brightness. Buried corners have none of their own. The untouched copy is kept for lighting actors.
   const tinted = light.slice(); if (map) for (const c of g.charts) for (let i = c.first; i < c.last; i++) { const dark = light[i * 4 + 1] < 12, [R, G, B] = dark ? [1.05, 1, .9] : [0, 1, 2].map(k => light[i * 4 + k] ** 2), l = .2126 * R + .7152 * G + .0722 * B; [R, G, B].forEach((v, k) => { tinted[i * 4 + k] = Math.min(255, Math.sqrt(v / l / 1.6) * 255); }); }
   for (let i = 0; i < n; i++) { lm[i * 2] = g.lm[i * 2] / ATLAS * 65535; lm[i * 2 + 1] = g.lm[i * 2 + 1] / g.height * 65535; }
+  // Paving next to sand on the same level: how near the sand is, in the place of the tint (see WORLD_VS)
+  const dunes = brushes.filter(b => b.top === MAT.sand && !b.smooth && !b.look && !b.lookTop && !b.unseen && !b.fence && !b.ramp);
+  for (let i = 0; i < n; i++) if (nl[i * 4 + 3] === LAYER.pave) { let near = 0; if (g.nor[i * 3 + 1] > .9) { const x = g.pos[i * 3], y = g.pos[i * 3 + 1], z = g.pos[i * 3 + 2]; for (const b of dunes) if (Math.abs(b.y1 - y) < 1) near = Math.max(near, 1 - Math.hypot(Math.max(b.min[0] - x, 0, x - b.max[0]), Math.max(b.min[2] - z, 0, z - b.max[2])) / 130); } tinted[i * 4 + 3] = 127.5 + near * 127; }
   // Sort triangles into a coarse grid. The chunks share one set of buffers and draw front to back, off-screen ones are skipped.
   const NX = 4, NZ = 3, bins = Array.from({ length: NX * NZ }, () => []), cell = (v, half, k) => Math.max(0, Math.min(k - 1, Math.floor((v + half) / (2 * half) * k)));
   for (let t = 0; t < g.idx.length; t += 3) {
@@ -423,15 +472,16 @@ function lanterns(lamps) {
 }
 
 // Close-by dressing: drum rims, palm bark. Everything here is out of reach or within a unit or two of the collision shape.
-function dressing(brushes, palms) {
+function dressing(brushes, { palms, trees = [] }, light) {
   const m = new Builder();
   for (const b of brushes) if (b.side === MAT.metal && b.smooth && !b.look) {
     const x = (b.min[0] + b.max[0]) / 2, z = (b.min[2] + b.max[2]) / 2, L = [.34, .36, .38];
     m.lathe(x, z, [[13.9, b.y1 - 1.5], [14.8, b.y1 - 1], [14.8, b.y1 + 1], [13.4, b.y1 + 1], [13.2, b.y1]], 14, LAYER.barrel, 60, L, .95);
     for (const y of [14, 28]) m.lathe(x, z, [[13.9, b.y0 + y - 1.3], [14.9, b.y0 + y - .5], [14.9, b.y0 + y + .5], [13.9, b.y0 + y + 1.3]], 14, LAYER.barrel, 60, L, .95);
   }
-  for (const [x, z] of palms) for (let i = 0; i < 15; i++) { // overlapping collars of old bark
-    const y = 14 + i * 12.6, r = 7.6 - i * .06; m.lathe(x, z, [[r - .4, y], [r + 2.1, y + 11.5], [r - .4, y + 13]], 9, LAYER.wood, 40, [.36, .34, .30], .92 + (i % 3) * .1, i * .7);
+  growWood(trees, m, LAYER.bark, light);
+  for (const [x, z] of palms) for (let i = 0, L = light(x + 14, 90, z + 12), D = light(x + 14, 24, z + 12); i < 15; i++) { // overlapping collars of old bark
+    const y = 14 + i * 12.6, r = 7.6 - i * .06; m.lathe(x, z, [[r - .3, y], [r + 1.5, y + 11.6], [r - .3, y + 13]], 9, LAYER.bark, 120, i ? L : D, .92 + (i * 5 % 3) * .09, i * .7);
   }
   return m;
 }
@@ -461,24 +511,25 @@ function skyline(m, map) {
 }
 
 // Palm crowns and strings of pennants, all in one mesh that sways in the vertex shader.
-function foliage({ palms, bunting = [], trees = [] }) {
-  const pos = [], nor = [], col = [], r = rng(9);
+function foliage({ palms, bunting = [], trees = [] }, extra) {
+  const pos = [], nor = [], col = [], r = rng(9); let cut = CUT.none;
   const tri = (a, b, c, ca, cb, cc) => {
     const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...n) || 1; if (n[1] < 0) for (let k = 0; k < 3; k++) n[k] = -n[k];
-    for (const [p, q] of [[a, ca], [b, cb], [c, cc]]) { pos.push(p[0], p[1], p[2]); nor.push(n[0] / l * 127, n[1] / l * 127, n[2] / l * 127, 0); for (let k = 0; k < 3; k++) col.push(Math.sqrt(q[k]) * 255); col.push(q[3] * 255); }
+    for (const [p, q] of [[a, ca], [b, cb], [c, cc]]) { pos.push(p[0], p[1], p[2]); nor.push(n[0] / l * 127, n[1] / l * 127, n[2] / l * 127, cut); for (let k = 0; k < 3; k++) col.push(Math.sqrt(q[k]) * 255); col.push(q[3] * 255); }
   };
   const frond = (x, y, z, a, rise, len, droop, tone, dry) => {
     const c = Math.cos(a), s = Math.sin(a), S = 13, at = t => { const d = len * t * (1 - .16 * t * t); return [x + c * d, y + rise * len * t * 1.5 - droop * len * t * t * 1.5, z + s * d]; };
-    const base = dry ? [.30 * tone, .20 * tone, .085 * tone] : [.055 * tone, .105 * tone, .022 * tone], tip = dry ? [.36 * tone, .25 * tone, .12 * tone] : [.13 * tone, .185 * tone, .045 * tone];
+    const base = dry ? [.30 * tone, .20 * tone, .085 * tone] : [.075 * tone, .105 * tone, .036 * tone], tip = dry ? [.36 * tone, .25 * tone, .12 * tone] : [.155 * tone, .185 * tone, .078 * tone];
     for (let i = 0; i < S; i++) {
       const t = i / S, p = at(t), q = at((i + 1) / S), w = 1.5 * (1 - t) + .25; // stem
       tri([p[0] - s * w, p[1], p[2] + c * w], [p[0] + s * w, p[1], p[2] - c * w], q, [.25, .2, .08, t], [.25, .2, .08, t], [.25, .2, .08, t + .06]);
       if (i < 1) continue;
-      for (const side of [-1, 1]) for (const h of [0, .5]) { // folded leaflets, longest in the middle
+      cut = CUT.blade; for (const side of [-1, 1]) for (const h of [0, .5]) { // folded leaflets, longest in the middle
         const u = t + h / S, m = at(u), L = len * (.36 * Math.sin(Math.PI * Math.min(1, u * .84 + .13)) + .05) * (.80 + r() * .36), f = .62 + u * .5, e = at(Math.min(1, u + .018));
         const dx = c * f - s * side, dz = s * f + c * side, dl = Math.hypot(dx, dz), tipP = [m[0] + dx / dl * L, m[1] - L * (.42 + droop * .5 + r() * .22), m[2] + dz / dl * L], mid = [(m[0] + e[0]) / 2 + dx / dl * L * .45, m[1] + L * .03, (m[2] + e[2]) / 2 + dz / dl * L * .45];
         tri(m, e, mid, [...base, u], [...base, u], [...tip, u]); tri(m, mid, tipP, [...base, u], [...tip, u], [...tip, Math.min(1, u + .12)]); tri(e, tipP, mid, [...base, u], [...tip, Math.min(1, u + .12)], [...tip, u]);
       }
+      cut = CUT.none;
     }
   };
   for (const [x, z] of palms) {
@@ -499,6 +550,7 @@ function foliage({ palms, bunting = [], trees = [] }) {
       tri([p[0] + dx * e, p[1], p[2] + dz * e], [q[0] - dx * e, q[1], q[2] - dz * e], m, [...c, w0], [...c, w1], [...c, Math.min(1, w0 + .15)]);
     }
   }
+  extra(tri);
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(nor), 4, true)); g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(col), 4, true));
   return g;
 }
@@ -548,8 +600,10 @@ export async function createRenderer(canvas, world, onProgress = () => {}, { deb
   // Everything that belongs to one map. What is shared (textures, shaders, soldiers, effects) stays when the map changes.
   async function shape() {
     const map = world.map, brushes = map.build(), stat = await staticWorld(brushes, world); await breathe();
-    const near = dressing(brushes, map.palms); map.dress?.({ m: near, LAYER }); const far = new Builder(); skyline(far, map);
-    return { map, stat, near: near.geometry(), far: far.geometry(), leaf: foliage(map), lamps: lanterns(map.lamps), sample: lightSampler(stat, world) };
+    const sample = lightSampler(stat, world), lamp = {}, light = (x, y, z) => { sample(x, y, z, lamp); return [lamp.r, lamp.g, lamp.b]; };
+    const near = dressing(brushes, map, light); map.dress?.({ m: near, LAYER }); const far = new Builder(); skyline(far, map);
+    const decor = decorate({ map, brushes, world, m: near, light, LAYER }), leaf = foliage(map, decor.sway); // decor: things on walls go into the still mesh, what hangs or grows into the swaying one
+    return { map, stat, near: near.geometry(), far: far.geometry(), leaf, lamps: lanterns(map.lamps), sample, decals: decor.decals, shafts: decor.shafts };
   }
   onProgress(.02, `Laying out ${world.map.name.toLowerCase()}`); await breathe();
   let level = await shape(); const t1 = performance.now(); await breathe();
@@ -558,24 +612,26 @@ export async function createRenderer(canvas, world, onProgress = () => {}, { deb
   for (const t of [tex.color, tex.normal]) { gl.initTexture(t); await breathe(); }
 
   const lit = { uTex: U.uTex, uNrm: U.uNrm, uLightMap: { value: null }, uShadow: U.uShadow, uShadowM: U.uShadowM, uShadowG: U.uShadowG, uShadowP: U.uShadowP, uFlash: U.uFlash, uFlashC: U.uFlashC };
-  const worldMat = material(WORLD_VS, WORLD_FS, lit), leafMat = material(LEAF_VS, LEAF_FS, {}, { side: THREE.DoubleSide });
+  const worldMat = material(WORLD_VS, WORLD_FS, lit), leafMat = material(LEAF_VS, LEAF_FS, { uShadow: U.uShadow, uShadowM: U.uShadowM, uShadowP: U.uShadowP }, { side: THREE.DoubleSide, alphaToCoverage: true });
+  const over = { transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending }, decalMat = material(DECAL_VS, DECAL_FS, { uMarks: { value: decalAtlas(gl) } }, { ...over, blendSrc: THREE.DstColorFactor, blendDst: THREE.SrcColorFactor, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+  const shaftMat = material(SHAFT_VS, SHAFT_FS, { uTex: U.uTex, uEye: U.uEye }, { ...over, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor });
   const lanternsNow = { mesh: null, glow: null }; let parts = [], waterMat = null; // meshes of this map, in both scenes
   function furnish() {
     const L = level, put = (g, mat, order, to = scene) => { const m = add(g, mat, order, to); m.frustumCulled = false; parts.push(m); return m; }; lit.uLightMap.value = L.stat.map;
     for (const c of L.stat.chunks) put(c, worldMat, 0).frustumCulled = true;
-    put(L.near, worldMat, 1); lanternsNow.mesh = put(L.lamps, worldMat, 1); put(L.far, worldMat, 3); put(L.leaf, leafMat, 2);
+    put(L.near, worldMat, 1); lanternsNow.mesh = put(L.lamps, worldMat, 1); put(L.far, worldMat, 3); put(L.leaf, leafMat, 2); put(L.decals, decalMat, 11); if (L.shafts) put(L.shafts, shaftMat, 24);
     if (L.map.water) { // a flat sheet, finer near the shore only as far as the shader goes
       const { x0, z0, x1, z1, y } = L.map.water, g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([x0, y, z0, x0, y, z1, x1, y, z1, x1, y, z0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
       waterMat ??= material(WATER_VS, WATER_FS, { uTex: U.uTex, uEye: U.uEye, uShore: { value: new THREE.Vector4() } }); waterMat.uniforms.uShore.value.set(x0, z0, x1, z1); put(g, waterMat, 4);
     }
-    for (const g of [L.stat.all, L.near, L.leaf]) put(g, depthMat, 0, shadowScene);
+    for (const g of [L.stat.all, L.near]) put(g, depthMat, 0, shadowScene); put(L.leaf, leafDepthMat, 0, shadowScene);
   }
   function clearOut() { for (const m of parts) { m.removeFromParent(); m.geometry.dispose(); } parts = []; level?.stat.map.dispose(); level = lit.uLightMap.value = null; }
   const tri = new THREE.BufferGeometry(); tri.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
   add(tri, material(SKY_VS, SKY_FS, { uTex: U.uTex, uInvVP: U.uInvVP, uEye: U.uEye }, { depthWrite: false }), 10).frustumCulled = false;
 
   // --- sun shadow map: tight orthographic box around the playable space, drawn once
-  const depthMat = material(DEPTH_VS, DEPTH_FS, {}, { side: THREE.DoubleSide }); furnish();
+  const depthMat = material(DEPTH_VS, DEPTH_FS, {}, { side: THREE.DoubleSide }), leafDepthMat = material(LEAF_VS, LEAF_DEPTH_FS, {}, { side: THREE.DoubleSide, defines: { DEPTH: 1 } }); furnish();
   let shadowRT = null;
   function drawShadow(size) {
     const BOUNDS = world.map.bounds; size = Math.min(size, gl.capabilities.maxTextureSize); shadowRT?.depthTexture.dispose(); shadowRT?.dispose();
