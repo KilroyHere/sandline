@@ -1,7 +1,7 @@
 // Bomb defusal inside a running match: joins the rules (rounds.js) and the bots' plan (squad.js) to Game.
 // The host decides everything here; clients only say "I hold the use key" (a flag) and "I want this" (an event).
 import { TICK } from './physics.js';
-import { Rounds, B, T, WHY, HALF, LIMIT, LAST, BLAST, START, ATT, SIDE, bombDamage, packGear, shopping } from './rounds.js';
+import { Rounds, B, T, WHY, HALF, LIMIT, LAST, BLAST, START, ATT, SIDE, bombDamage, packGear, shopping, teamPlan } from './rounds.js';
 import { Squad } from './squad.js';
 import { BombView } from './bombview.js';
 import * as THREE from './vendor/three.module.min.js';
@@ -69,9 +69,12 @@ export class BombMode {
   shop(e, m) {
     const key = m.id + ':' + m.round; if (e.shopped === key || m.left > T.freeze - 1 - (+e.id.slice(1) || 0) * .35) return; e.shopped = key; const a = this.attacking(e), R = this.rules, p = R.purse(e.id);
     let awp = true; for (const o of this.g.list) if (o !== e && o.team === e.team && R.purse(o.id).primary === 2) awp = false;
-    const point = Math.max(m.sa, m.sb) >= LIMIT - 1, last = point || m.round === HALF || m.round === LAST;
-    for (const i of shopping(p, { attacking: a, last, awp, roll: Math.random(), level: m.diff })) R.buy(e.id, i, a); this.outfit(e);
+    const last = this.lastChance(m);
+    if (this.planKey !== key) { this.planKey = key; this.plans = ['', '', '']; } const plans = this.plans; // the first to shop on either side asks the others
+    if (!plans[e.team] && m.round % HALF !== 1) plans[e.team] = teamPlan(this.g.list.filter(o => o.team === e.team).map(o => R.purse(o.id)), { attacking: a, last, roll: Math.random() });
+    for (const i of shopping(p, { plan: plans[e.team], attacking: a, last, awp, roll: Math.random(), level: m.diff })) R.buy(e.id, i, a); this.outfit(e);
   }
+  lastChance(m) { return Math.max(m.sa, m.sb) >= LIMIT - 1 || m.round === HALF || m.round === LAST; } // money is worth nothing after this round
   // Somebody wants something. Only in the freeze, only the living, only for their own money and side.
   buy(e, item) {
     const m = this.g.match; if (!this.g.host || !this.on || m.rs || m.phase || !e?.alive) return 'closed'; const no = this.rules.buy(e.id, item, this.attacking(e)); if (!no && e.owned) this.outfit(e); return no;
@@ -82,6 +85,8 @@ export class BombMode {
   open() { const g = this.g; return this.on && !g.match.rs && !g.match.phase && !!g.me?.alive; }
   // My own purchase: at once when I am the host, otherwise asked for.
   request(item) { const g = this.g; if (!this.open()) return 'closed'; const no = this.rules.price(g.me.id, item, this.attacking(g.me)); if (typeof no === 'string') return no; if (g.host) return this.buy(g.me, item); g.askBuy(item); return ''; }
+  // One key buys what makes sense for my money, by the rules the bots shop by. Returns how many things; 0: better save, or all there already.
+  auto() { const g = this.g; if (!this.open()) return 0; let n = 0; for (const i of shopping(this.rules.purse(g.me.id), { attacking: this.attacking(g.me), last: this.lastChance(g.match), awp: false, roll: .5 })) if (!this.request(i)) n++; return n; }
   // Would E mean the bomb here, rather than a gun on the floor?
   wantsHands(e) { if (!this.on || this.g.match.rs !== 1) return false; const R = this.rules; return R.canPlant(e) || this.canReach(e); }
   canReach(e) { return this.rules.canDefuse(e) && this.clear(e, this.rules.bomb); }
@@ -94,7 +99,7 @@ export class BombMode {
   tick(dt) {
     const g = this.g, R = this.rules, b = R.bomb; if (this.shown < 0) this.shown = b.state; if (b.state !== this.shown) this.changed(this.shown);
     if (!g.host && b.actor) b.progress = Math.min(R.needs(b.actor), b.progress + dt); // smooth between two messages
-    if (b.state === B.planted && g.match.rs === 1 && g.time > this.beepAt) { this.beepAt = g.time + Math.max(.12, .1 + .9 * g.match.left / T.fuse); this.beepOn = g.time + .09; g.A.play('tick', { x: b.x, y: b.y + 8, z: b.z, gain: 2.4 }); }
+    if (b.state === B.planted && g.match.rs === 1 && g.time > this.beepAt) { this.beepAt = g.time + Math.max(.12, .1 + .9 * g.match.left / T.fuse); this.beepOn = g.time + .09; g.A.play('beep', { x: b.x, y: b.y + 8, z: b.z }); }
   }
   // The same on every screen, whoever decided it.
   changed(was) {
@@ -113,7 +118,7 @@ export class BombMode {
   call() {
     const g = this.g, m = g.match, a = this.attacking(g.me); if (m.rs === 1) { g.ui.banner(a ? 'Attack' : 'Defend', this.duty(g.me), 2400); g.A.play('round_start'); g.prev = [m.sa, m.sb]; return; } if (m.rs !== 2) return;
     const [x, y] = g.prev || [m.sa, m.sb], win = m.sa > x ? 1 : m.sb > y ? 2 : 0; g.prev = [m.sa, m.sb]; const why = WHYTEXT[this.rules.why] || (win ? `${SIDE[3 - win]} are out` : '');
-    g.ui.banner(win ? `${SIDE[win]} win the round` : 'Round over', `${why}, ${m.sa} : ${m.sb}`, 3600); g.A.play(win === g.me.team ? 'round_win' : 'round_lose');
+    g.ui.banner(win ? `${SIDE[win]} win the round` : 'Round over', `${why}, ${m.sa} : ${m.sb}${g.hero(win)}`, 3600); g.A.play(win === g.me.team ? 'round_win' : 'round_lose');
   }
   // After newRound has put everybody back.
   begin() { const g = this.g; this.shown = this.rules.bomb.state <= B.carried ? this.rules.bomb.state : -1; if (g.match.round === HALF + 1) g.ui.banner('Sides change', this.attacking(g.me) ? 'You attack now, in orange' : 'You defend now, in blue', 3600); }

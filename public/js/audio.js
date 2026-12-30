@@ -171,21 +171,21 @@ function* clack(o, r, t, g, pitch = 1, thud = 0.6) {
 const slide = (o, r, t, dur, g, f = 2600, f1 = 3800) => noise(o, r, { t, a: dur * .5, d: dur * .3, type: 'bp', f, f1, q: 1.4, g });
 
 // crack: supersonic snap; bark: mid-range muzzle blast; body: low blast; thump: pitched chest hit; mech: [time, gain, pitch]
-// real: recorded layers [slice, rate, gain, drive]; synth: how much synthetic crack and blast stays under them (most of the thump always does)
+// auto: gets one take more than the others. real: recorded layers [slice, rate, gain, drive]; synth: how much synthetic crack and blast stays under them (most of the thump always does)
 const GUNS = [
-  { name: 'AK-47', dur: .85, peak: .95, drive: 3.2, crack: [1500, .007, 1.0], bark: [640, .038, 1.15], body: [950, 170, .06, 1.1], thump: [165, 47, .075, 1.25],
+  { name: 'AK-47', auto: 1, dur: .85, peak: .95, drive: 3.2, crack: [1500, .007, 1.0], bark: [640, .038, 1.3], body: [950, 170, .06, 1.1], thump: [165, 52, .06, .8],
     mech: [[.042, .30, .82], [.078, .24, .70]], taps: [[.092, .30, 1500], [.171, .19, 950], [.268, .11, 650]], tail: [1300, 260, .15, .13],
     real: [['powder', .9, 1.6, 5]], synth: .5 },
-  { name: 'M4', dur: .75, peak: .9, drive: 2.8, crack: [2700, .006, 1.25], bark: [1080, .026, 1.05], body: [1300, 260, .042, .8], thump: [195, 66, .05, .95],
+  { name: 'M4', auto: 1, dur: .75, peak: .9, drive: 2.8, crack: [2700, .006, 1.25], bark: [1080, .026, 1.05], body: [1300, 260, .042, .8], thump: [195, 72, .042, .55],
     mech: [[.034, .26, 1.25], [.062, .22, 1.12]], taps: [[.081, .26, 2100], [.150, .16, 1300], [.235, .09, 850]], tail: [1900, 380, .12, .11],
     real: [['magnum', 1.15, 1.55, 5]], synth: .5 },
   { name: 'AWP', dur: 1.9, peak: .98, drive: 4.2, crack: [1100, .013, 1.2], bark: [390, .075, 1.2], body: [700, 85, .16, 1.5], thump: [115, 31, .2, 2.0],
     mech: [[.12, .10, .6]], taps: [[.118, .40, 1100], [.226, .29, 750], [.372, .20, 520], [.560, .12, 380]], tail: [900, 130, .42, .22],
     real: [['powder', .6, 1.7, 7], ['magnum', .72, 1.2, 5]], synth: .6 },
-  { name: 'MP9', dur: .5, peak: .8, drive: 2.2, crack: [3200, .004, .9], bark: [1450, .017, 1.1], body: [1700, 420, .026, .7], thump: [235, 98, .032, .75],
+  { name: 'MP9', auto: 1, dur: .5, peak: .8, drive: 2.2, crack: [3200, .004, .9], bark: [1450, .017, 1.1], body: [1700, 420, .026, .7], thump: [235, 98, .03, .5],
     mech: [[.026, .30, 1.5], [.047, .24, 1.38]], taps: [[.070, .20, 2300], [.128, .11, 1400]], tail: [2200, 500, .075, .08],
     real: [['pistol', 1.12, 1.4, 5]], synth: .5 },
-  { name: 'Deagle', dur: 1.05, peak: .96, drive: 3.6, crack: [1900, .009, 1.2], bark: [540, .048, 1.3], body: [900, 140, .08, 1.2], thump: [150, 40, .11, 1.6],
+  { name: 'Deagle', dur: 1.05, peak: .96, drive: 3.6, crack: [1900, .009, 1.2], bark: [540, .048, 1.3], body: [900, 140, .08, 1.2], thump: [150, 46, .085, 1.05],
     mech: [[.058, .34, .95], [.104, .28, .84]], taps: [[.100, .33, 1500], [.188, .21, 950], [.300, .12, 600]], tail: [1300, 210, .19, .15],
     real: [['magnum', .76, 1.9, 6]], synth: .55 },
   { name: 'USP', dur: .42, peak: .62, drive: 1.2, crack: null, bark: [1250, .022, .55], body: [2600, 600, .03, .75], thump: [185, 105, .022, .32],
@@ -196,11 +196,11 @@ const GUNS = [
 GUNS[W.NOVA] = { name: 'Nova', dur: 1.2, peak: .96, drive: 3.8, crack: [1250, .012, .9], bark: [470, .06, 1.35], body: [1500, 120, .11, 1.45], thump: [135, 38, .13, 1.7],
   mech: [], taps: [[.105, .34, 1300], [.201, .23, 850], [.325, .13, 560]], tail: [1200, 180, .24, .18], real: [['powder', .72, 1.3, 6], ['magnum', .85, 1.2, 6]], synth: .6 };
 // The big one's little brother: a sharper crack, half the thunder.
-GUNS[W.SCOUT] = { name: 'Scout', dur: 1.3, peak: .92, drive: 3.2, crack: [1900, .009, 1.3], bark: [620, .045, 1.05], body: [900, 150, .085, 1.05], thump: [150, 45, .1, 1.25],
+GUNS[W.SCOUT] = { name: 'Scout', dur: 1.3, peak: .92, drive: 3.2, crack: [1900, .009, 1.3], bark: [760, .04, 1.25], body: [1100, 190, .07, .85], thump: [160, 52, .07, .7],
   mech: [], taps: [[.110, .33, 1500], [.208, .22, 950], [.330, .14, 640]], tail: [1300, 220, .27, .16], real: [['powder', .82, 1.5, 5]], synth: .55 };
-GUNS[W.GLOCK] = { name: 'Glock', dur: .6, peak: .82, drive: 2.3, crack: [2900, .005, 1.0], bark: [1050, .024, 1.1], body: [1500, 330, .034, .85], thump: [205, 80, .042, .85],
+GUNS[W.GLOCK] = { name: 'Glock', dur: .6, peak: .82, drive: 2.3, crack: [2900, .005, 1.0], bark: [1050, .024, 1.1], body: [1500, 330, .034, .85], thump: [205, 86, .036, .55],
   mech: [[.03, .32, 1.3], [.058, .26, 1.15]], taps: [[.076, .22, 2100], [.142, .13, 1300]], tail: [1900, 430, .09, .09], real: [['pistol', .96, 1.6, 5]], synth: .5 };
-GUNS[W.GALIL] = { name: 'Galil', dur: .8, peak: .92, drive: 3, crack: [2100, .0065, 1.1], bark: [820, .031, 1.1], body: [1100, 210, .05, .95], thump: [180, 56, .06, 1.05],
+GUNS[W.GALIL] = { name: 'Galil', auto: 1, dur: .8, peak: .92, drive: 3, crack: [2100, .0065, 1.1], bark: [820, .031, 1.1], body: [1100, 210, .05, .95], thump: [180, 62, .05, .62],
   mech: [[.037, .32, 1.02], [.069, .26, .9]], taps: [[.086, .28, 1800], [.160, .18, 1100], [.250, .1, 750]], tail: [1600, 320, .13, .12], real: [['powder', 1.06, 1.55, 5]], synth: .5 };
 
 function* gun(w, r, rec, v) {
@@ -259,8 +259,8 @@ function* step(surface, r, rec, v) {
       yield* modes(o, [[610, .014, .5], [1130, .010, .4]], { t, g: g * .6, pitch: j });
       yield* noise(o, r, { t: t + .012, a: .008, d: .02, type: 'bp', f: 3600, q: .8, grain: .15, g: g * .25 });
     } else if (surface === 'wood') {
-      yield* modes(o, [[128, .05, 1], [214, .042, .85], [371, .028, .6], [655, .016, .4]], { t, g: g * .75, pitch: j });
-      yield* noise(o, r, { t, d: .006, type: 'bp', f: 1150 * j, q: 1, g: g * .55 });
+      yield* modes(o, [[128, .04, .55], [214, .038, .8], [371, .028, .8], [655, .018, .7], [1040, .011, .5]], { t, g: g * .75, pitch: j });
+      yield* noise(o, r, { t, d: .007, type: 'bp', f: 1700 * j, q: .8, g: g * .8 });
       yield* noise(o, r, { t, a: .002, d: .02, type: 'lp', f: 260, g: g * .4 });
     } else {
       yield* modes(o, [[287, .07, .8], [463, .10, .8], [811, .085, .7], [1370, .07, .6], [2230, .05, .45], [3410, .03, .3]], { t, g: g * .45, pitch: j });
@@ -273,19 +273,24 @@ function* step(surface, r, rec, v) {
 }
 
 /** One-layer-list sounds. With a recording of the same `name` available, it leads and the synth drops to a supporting layer. */
-const simple = (sec, peak, fill, drive = 0, name = '') => function* (r, rec, v) {
+const simple = (sec, peak, fill, drive = 0, name = '', at = 0) => function* (r, rec, v) {
   const o = buf(sec), take = rec?.[name];
   yield* fill(o, r);
   if (take) {
     let p = 1e-9;
     for (let i = 0; i < o.length; i++) p = Math.max(p, Math.abs(o[i]));
     for (let i = 0; i < o.length; i++) o[i] *= .22 / p;
-    yield* sample(o, take[v % take.length], { g: 1, drive: 1.5 });
+    yield* sample(o, take[v % take.length], { t: at, g: 1, drive: 1.5 });
   }
   if (drive) { saturate(o, drive); yield; }
   finish(o, peak);
   return o;
 };
+/** A bolt handle lifted (at once), pulled back, pushed forward and locked, at the given seconds. */
+const boltwork = (back, home, lock) => simple(lock + .15, .85, function* (o, r) {
+  yield* clack(o, r, .002, .55, 1.2, .5); yield* slide(o, r, back - .09, .1, .32, 1800, 3000); yield* clack(o, r, back, .9, .85, .8);
+  yield* slide(o, r, home - .11, .12, .3, 3000, 1900); yield* clack(o, r, home, .8, .95, .9); yield* clack(o, r, lock, 1, 1.1, 1);
+});
 /** Soft mallet note for the musical cues. */
 const bell = (o, t, f, g, d = .28) => modes(o, [[f, d, 1], [f * 2, d * .55, .28], [f * 3.01, d * .35, .16], [f * 5.4, d * .12, .07]], { t, g });
 
@@ -294,6 +299,7 @@ function* wind(r) {
   const sr = WIND_SR, S = (n + fade) / sr;
   yield* noise(x, r, { a: .001, h: S, d: 1, type: 'lp', f: 260, g: .55, sr });
   yield* noise(x, r, { a: .001, h: S, d: 1, type: 'bp', f: 620, q: 1.6, g: .16, sr });
+  yield* noise(x, r, { a: .001, h: S, d: 1, type: 'bp', f: 1500, q: .8, g: .11, sr });      // air round corners and through awnings
   for (let i = 0; i < n; i++) {                        // gusts complete whole cycles, so the loop point is seamless
     if ((i & CHUNK) === CHUNK) yield;
     const p = TAU * i / n, gust = .62 + .24 * Math.sin(p * 2 + 1) + .14 * Math.sin(p * 5);
@@ -420,18 +426,24 @@ const shatter = (sec, lo, hi, pieces, ring, thud) => simple(sec, .9, function* (
 //           ref/roll inverse-distance curve in inches, cut silence distance (0 = carries across the whole map),
 //           air distance at which highs drop by 1/e,
 //           wall how much of an obstacle in the way counts when the engine has to find out by itself (see setOccluder),
-//           v0 contact speed (in/s) at which it sounds as recorded, slower is quieter and duller, send reverb amount, ui: bypasses the compressor so feedback stays crisp under gunfire, flat: cheap panner }
+//           v0 contact speed (in/s) at which it sounds as recorded, slower is quieter and duller, send reverb amount, ui: bypasses the compressor so feedback stays crisp under gunfire, info: so does this when somebody else makes it, flat: cheap panner }
 const D = {
   // handling
-  draw: { g: .4, cut: 600, recs: 1, make: simple(.32, .8, function* (o, r) { yield* noise(o, r, { a: .05, d: .05, type: 'bp', f: 900, f1: 2200, q: .7, g: .4 }); yield* clack(o, r, .13, .8, .95); yield* clack(o, r, .185, .5, 1.2); }, 0, 'draw') },
-  dry: { g: .4, make: simple(.1, .7, function* (o, r) { yield* clack(o, r, .001, .8, 1.35, .3); yield* clack(o, r, .028, .3, 1.6, 0); }) },
-  magout: { g: .5, recs: 1, make: simple(.3, .8, function* (o, r) { yield* clack(o, r, .001, .7, 1.1); yield* slide(o, r, .03, .12, .35, 2400, 1500); yield* clack(o, r, .15, .4, .7, 1); }, 0, 'magout') },
-  magin: { g: .55, recs: 2, make: simple(.32, .85, function* (o, r) { yield* slide(o, r, .0, .1, .3, 1500, 2600); yield* clack(o, r, .1, 1, .8, 1.3); yield* clack(o, r, .128, .55, 1.25); }, 0, 'magin') },
-  bolt: { g: .55, recs: 1, make: simple(.5, .85, function* (o, r) { yield* clack(o, r, .001, .6, 1.05); yield* slide(o, r, .02, .11, .4); yield* clack(o, r, .13, .6, .9); yield* slide(o, r, .17, .07, .35, 3600, 2400); yield* clack(o, r, .235, 1.1, .78, 1.2); }, 0, 'bolt') },
-  pump: { g: .6, recs: 0, make: simple(.42, .88, function* (o, r) { yield* slide(o, r, .0, .06, .3, 1300, 2100); yield* clack(o, r, .045, 1, .62, 1.3); yield* slide(o, r, .17, .06, .3, 2100, 1400); yield* clack(o, r, .215, 1.15, .74, 1.4); yield* modes(o, [[340, .05, .5], [610, .035, .4]], { t: .215, g: .35 }); }) },
-  shellin: { g: .42, n: 2, jit: .05, cut: 900, make: simple(.2, .8, function* (o, r) { yield* slide(o, r, .0, .05, .22, 1500, 2600); yield* clack(o, r, .055, .7, .85, .9); yield* clack(o, r, .085, .45, 1.3, .3); }) },
-  scope: { g: .32, cut: 500, make: simple(.18, .7, function* (o, r) { yield* clack(o, r, .001, .5, 1.5, .2); yield* slide(o, r, .01, .07, .16, 1800, 3200); yield* clack(o, r, .062, .35, 1.8, 0); }) },
-  pin: { g: .5, make: simple(.5, .8, function* (o, r) { yield* clack(o, r, .001, .6, 1.3, .2); yield* modes(o, [[3120, .09, .5], [4770, .13, .45], [6890, .08, .3]], { t: .035, g: .6 }); yield* slide(o, r, .03, .08, .2, 3000, 5200); }) },
+  draw: { g: .4, info: 1, cut: 600, recs: 1, make: simple(.32, .8, function* (o, r) { yield* noise(o, r, { a: .05, d: .05, type: 'bp', f: 900, f1: 2200, q: .7, g: .4 }); yield* clack(o, r, .13, .8, .95); yield* clack(o, r, .185, .5, 1.2); }, 0, 'draw') },
+  dry: { g: .36, info: 1, make: simple(.1, .7, function* (o, r) { yield* clack(o, r, .001, .8, 1.35, .3); yield* clack(o, r, .028, .3, 1.6, 0); }) },
+  magout: { g: .42, info: 1, recs: 1, make: simple(.3, .8, function* (o, r) { yield* clack(o, r, .001, .7, 1.1); yield* slide(o, r, .03, .12, .35, 2400, 1500); yield* clack(o, r, .15, .4, .7, 1); }, 0, 'magout') },
+  magin: { g: .4, info: 1, recs: 2, make: simple(.32, .85, function* (o, r) { yield* slide(o, r, .0, .1, .3, 1500, 2600); yield* clack(o, r, .1, 1, .8, 1.3); yield* clack(o, r, .128, .55, 1.25); }, 0, 'magin') },
+  bolt: { g: .4, info: 1, recs: 1, make: simple(.5, .85, function* (o, r) { yield* clack(o, r, .001, .6, 1.05); yield* slide(o, r, .02, .11, .4); yield* clack(o, r, .13, .6, .9); yield* slide(o, r, .17, .07, .35, 3600, 2400); yield* clack(o, r, .235, 1.1, .78, 1.2); }, 0, 'bolt') },
+  pump: { g: .8, info: 1, make: simple(.44, .88, function* (o, r) { yield* slide(o, r, .0, .06, .3, 1300, 2100); yield* clack(o, r, .045, 1, .7, 1); yield* slide(o, r, .17, .08, .3, 2100, 1400); yield* clack(o, r, .238, 1.15, .82, 1.1); yield* modes(o, [[340, .05, .4], [610, .035, .4]], { t: .238, g: .3 }); }) },
+  // a pistol's or submachine gun's slide pulled back and let go; the carbine's bolt catch slapped; a rifle bolt worked by hand after a shot, and more slowly at the end of a reload
+  rack: { g: .42, info: 1, recs: 1, make: simple(.3, .82, function* (o, r) { yield* slide(o, r, 0, .05, .3, 2200, 3400); yield* clack(o, r, .05, .6, 1.25, .4); yield* clack(o, r, .125, 1, 1.08, .8); }, 0, 'slide', .118) },
+  boltcatch: { g: .42, info: 1, make: simple(.24, .85, function* (o, r) { yield* noise(o, r, { a: .002, d: .012, type: 'bp', f: 800, q: .8, g: .5 }); yield* clack(o, r, .02, 1, .95, 1); yield* clack(o, r, .044, .4, 1.3, .2); }) },
+  boltpull: { g: .5, info: 1, make: boltwork(.15, .34, .45) },
+  boltload: { g: .5, info: 1, make: boltwork(.19, .43, .575) },
+  grip: { g: .24, max: 1, make: simple(.16, .7, function* (o, r) { yield* noise(o, r, { a: .003, d: .022, type: 'bp', f: 520, q: .8, g: 1 }); yield* noise(o, r, { a: .004, d: .02, type: 'bp', f: 2300, q: .8, g: .25 }); yield* clack(o, r, .012, .25, 1.3, 0); }) },
+  shellin: { g: .42, info: 1, n: 2, jit: .05, cut: 900, make: simple(.18, .8, function* (o, r) { yield* slide(o, r, .0, .03, .22, 1500, 2600); yield* clack(o, r, .012, .7, .85, .9); yield* clack(o, r, .045, .45, 1.3, .3); }) },
+  scope: { g: .32, info: 1, cut: 500, make: simple(.18, .7, function* (o, r) { yield* clack(o, r, .001, .5, 1.5, .2); yield* slide(o, r, .01, .07, .16, 1800, 3200); yield* clack(o, r, .062, .35, 1.8, 0); }) },
+  pin: { g: .2, info: 1, make: simple(.5, .8, function* (o, r) { yield* clack(o, r, .001, .6, 1.3, .2); yield* modes(o, [[3120, .09, .5], [4770, .13, .45], [6890, .08, .3]], { t: .035, g: .6 }); yield* slide(o, r, .03, .08, .2, 3000, 5200); }) },
   throw: { g: .45, make: simple(.32, .7, function* (o, r) { yield* noise(o, r, { a: .08, d: .05, type: 'bp', f: 420, f1: 1300, fd: .1, q: 1.3, g: .8 }); yield* noise(o, r, { a: .03, d: .03, type: 'hp', f: 2500, g: .12 }); }) },
   knife: { g: .5, n: 3, jit: .05, make: simple(.26, .75, function* (o, r) { yield* noise(o, r, { a: .05, d: .032, type: 'bp', f: vary(r, 700, .1), f1: 2700, fd: .06, q: 1.7, g: .9 }); yield* noise(o, r, { a: .045, d: .025, type: 'hp', f: 4500, g: .16 }); }) },
   knifehit: { g: .7, n: 2, jit: .05, prio: 3, make: simple(.26, .85, function* (o, r) { yield* noise(o, r, { d: .012, type: 'bp', f: 2300, q: .8, g: .8 }); yield* noise(o, r, { a: .002, d: .035, type: 'lp', f: 420, f1: 150, g: 1 }); yield* noise(o, r, { t: .012, a: .01, d: .03, type: 'bp', f: 1300, q: 1, grain: .1, g: .4 }); }, 1.6) },
@@ -441,6 +453,12 @@ const D = {
     yield* modes(o, [[1874, .035, .45], [2968, .085, .9], [4412, .12, 1], [4467, .11, .55], [6230, .07, .55], [8390, .035, .35]], { g: .5, pitch: vary(r, 1, .012) });
     yield* noise(o, r, { a: .0002, d: .0035, type: 'hp', f: 3200, g: .9 });
     yield* noise(o, r, { d: .016, type: 'bp', f: 520, q: 1, g: .5 }); }, 1.3) },
+  // the same without a helmet: a short wet crack, nothing rings
+  skull: { g: .75, prio: 6, max: 3, n: 2, jit: .04, ref: 500, roll: 1, cut: 0, make: simple(.2, .88, function* (o, r) {
+    yield* noise(o, r, { a: .0002, d: .005, type: 'bp', f: vary(r, 1700, .08), q: .9, g: 1.2 });
+    yield* modes(o, [[930, .016, .8], [1490, .012, .6]], { g: .5, pitch: vary(r, 1, .05) });
+    yield* noise(o, r, { t: .006, a: .003, d: .024, type: 'bp', f: 1250, f1: 480, q: 1, grain: .12, g: .8 });
+    yield* tone(o, { a: .001, d: .02, f: 170, f1: 90, g: .2 }); }, 1.6) },
   // your own round going into cloth and plate: a hard slap with a short body under it, bright enough to be heard over the shot
   thwack: { g: .6, n: 3, jit: .05, prio: 5, max: 3, ref: 500, roll: 1, cut: 0, make: simple(.16, .85, function* (o, r) {
     yield* noise(o, r, { a: .0003, d: .007, type: 'bp', f: vary(r, 2500, .1), q: .8, g: 1 });
@@ -453,7 +471,7 @@ const D = {
     yield* noise(o, r, { d: .006, type: 'bp', f: vary(r, 2700, .2), q: .7, g: 1 });
     yield* noise(o, r, { d: .024, type: 'lp', f: vary(r, 520, .15), g: .7 });
     yield* noise(o, r, { t: .02, a: .015, d: .05, type: 'hp', f: 2600, grain: .012, g: .45 }); }, 1.4) },
-  bounce: { g: .55, n: 2, jit: .08, prio: 3, max: 4, ref: 200, roll: 1.2, cut: 2000, make: simple(.32, .85, function* (o, r) { yield* modes(o, [[742, .03, .8], [1385, .045, .8], [2470, .04, .6], [3890, .025, .4]], { g: .4, pitch: vary(r, 1, .05) }); yield* noise(o, r, { d: .018, type: 'lp', f: 330, g: .9 }); yield* noise(o, r, { d: .004, type: 'hp', f: 2500, g: .4 }); }) },
+  bounce: { g: .55, info: 1, n: 2, jit: .08, prio: 3, max: 4, ref: 200, roll: 1.2, cut: 2000, make: simple(.32, .85, function* (o, r) { yield* modes(o, [[742, .03, .8], [1385, .045, .8], [2470, .04, .6], [3890, .025, .4]], { g: .4, pitch: vary(r, 1, .05) }); yield* noise(o, r, { d: .018, type: 'lp', f: 330, g: .9 }); yield* noise(o, r, { d: .004, type: 'hp', f: 2500, g: .4 }); }) },
   explosion: { g: 1.1, n: 2, jit: .05, prio: 9, max: 3, ref: 750, roll: .8, cut: 0, air: 3800, wall: .5, send: .7, make: simple(2.6, .98, function* (o, r) {
     yield* noise(o, r, { a: .0003, d: .02, type: 'hp', f: 900, g: 1 });
     yield* noise(o, r, { a: .001, d: .19, type: 'lp', f: 1600, f1: 110, fd: .11, g: 1.5 });
@@ -487,7 +505,7 @@ const D = {
     yield* noise(o, r, { a: .0008, d: .02, type: 'lp', f: vary(r, 520, .1), f1: 130, g: 1 });
     yield* noise(o, r, { t: .003, a: .003, d: .016, type: 'bp', f: 1150, f1: 500, q: 1.4, g: .5 });
     yield* noise(o, r, { t: .012, a: .004, d: .018, type: 'bp', f: 1700, q: 1, grain: .06, g: .25 }); }, 1.7) },
-  ricochet: { g: .4, n: 4, jit: .12, prio: 3, max: 3, ref: 260, roll: 1, cut: 3200, air: 2400, send: .3, make: simple(.75, .8, function* (o, r) {
+  ricochet: { g: .22, n: 4, jit: .12, prio: 3, max: 3, ref: 260, roll: 1, cut: 3200, air: 2400, send: .3, make: simple(.75, .8, function* (o, r) {
     const f = vary(r, 3300, .2), f1 = f * vary(r, .33, .2), d = vary(r, .13, .2);
     yield* modes(o, [[f * 1.3, .02, .6], [f * 2.1, .015, .4]], { g: .6 });
     yield* noise(o, r, { a: .0002, d: .003, type: 'hp', f: 2500, g: .7 });
@@ -541,18 +559,18 @@ const D = {
     yield* modes(o, SHADE, { g: .45, pitch: vary(r, 1, .06), damp: .8 });
     yield* noise(o, r, { d: .003, type: 'hp', f: 2600, g: .5 });
     yield* modes(o, SHADE, { t: vary(r, .09, .2), g: .1, pitch: 1.02, damp: .7 }); }) },
-  land: { g: .6, n: 2, jit: .06, prio: 4, make: simple(.3, .85, function* (o, r) { yield* tone(o, { a: .002, d: .035, f: 135, f1: 58, g: .9 }); yield* noise(o, r, { a: .001, d: .03, type: 'lp', f: 480, f1: 200, g: .9 }); yield* noise(o, r, { t: .008, a: .01, d: .04, type: 'bp', f: 2300, q: .7, grain: .2, g: .3 }); }) },
+  land: { g: .6, info: 1, n: 2, jit: .06, prio: 4, make: simple(.3, .85, function* (o, r) { yield* tone(o, { a: .002, d: .035, f: 135, f1: 58, g: .9 }); yield* noise(o, r, { a: .001, d: .03, type: 'lp', f: 480, f1: 200, g: .9 }); yield* noise(o, r, { t: .008, a: .01, d: .04, type: 'bp', f: 2300, q: .7, grain: .2, g: .3 }); }) },
   // people: close-range sounds, never audible further than a footstep
-  voice_hurt: { g: .36, n: 4, jit: .03, prio: 5, max: 3, ref: 130, roll: 1.25, cut: 1000, air: 1500, make: vocal(HURT, .85) },
-  voice_death: { g: .4, n: 4, jit: .03, prio: 6, max: 3, ref: 140, roll: 1.25, cut: 1150, air: 1500, make: vocal(DEATH, .85) },
-  gear: { g: .45, n: 4, jit: .1, prio: 1, max: 5, flat: 1, wall: 1, ref: 110, roll: 1.4, cut: 650, air: 1200, send: 0, make: simple(.26, .8, function* (o, r) {
+  voice_hurt: { info: 1, g: .36, n: 4, jit: .03, prio: 5, max: 3, ref: 130, roll: 1.25, cut: 1000, air: 1500, make: vocal(HURT, .85) },
+  voice_death: { info: 1, g: .4, n: 4, jit: .03, prio: 6, max: 3, ref: 140, roll: 1.25, cut: 1150, air: 1500, make: vocal(DEATH, .85) },
+  gear: { g: .45, info: 1, n: 4, jit: .1, prio: 1, max: 5, flat: 1, wall: 1, ref: 110, roll: 1.4, cut: 650, air: 1200, send: 0, make: simple(.26, .8, function* (o, r) {
     const t = vary(r, .03, .5);                        // sleeve over vest and back, a strap, a buckle now and then
     yield* noise(o, r, { a: .022, d: .022, type: 'bp', f: vary(r, 1500, .2), f1: 2600, fd: .04, q: .6, g: .7 });
     yield* noise(o, r, { t: .06 + t, a: .02, d: .026, type: 'bp', f: vary(r, 2100, .2), f1: 1300, fd: .05, q: .7, g: .5 });
     yield* noise(o, r, { t: .01, a: .02, d: .05, type: 'hp', f: 3500, grain: .03, g: .22 });
     yield* noise(o, r, { t, a: .004, d: .018, type: 'lp', f: 330, g: .45 });
     yield* modes(o, STEEL, { t: t + .02, g: .02 + .05 * r(), pitch: vary(r, .9, .2), damp: .5 }); }) },
-  jump: { g: .4, n: 2, jit: .07, prio: 2, make: simple(.22, .75, function* (o, r) { yield* noise(o, r, { a: .012, d: .03, type: 'bp', f: 700, f1: 1500, q: .8, g: .7 }); yield* noise(o, r, { a: .002, d: .02, type: 'lp', f: 260, g: .6 }); }) },
+  jump: { g: .4, info: 1, n: 2, jit: .07, prio: 2, make: simple(.22, .75, function* (o, r) { yield* noise(o, r, { a: .012, d: .03, type: 'bp', f: 700, f1: 1500, q: .8, g: .7 }); yield* noise(o, r, { a: .002, d: .02, type: 'lp', f: 260, g: .6 }); }) },
   flashbang: { g: 1, n: 2, jit: .04, prio: 9, max: 3, ref: 600, roll: .9, cut: 0, air: 3200, wall: .5, send: .7, make: simple(.8, .97, function* (o, r) {
     yield* tone(o, { a: .0002, d: .002, f: 2100, f1: 500, fd: .0015, g: 1.2 });
     yield* noise(o, r, { a: .0002, d: .013, type: 'hp', f: 1700, g: 1.3 });
@@ -569,12 +587,18 @@ const D = {
   ears: { g: .11, ui: 1, prio: 9, max: 1, send: 0, make: simple(2.5, .7, function* (o) {
     yield* tone(o, { a: .03, h: .25, d: .5, f: 5480, g: 1 });
     yield* tone(o, { a: .05, h: .2, d: .42, f: 5507, g: .45 }); }) },             // slow beating: inside the head, not a beep
+  // a sparrow streets away, now and then: thin and high, nothing like a step
+  bird: { g: .035, n: 4, jit: .06, prio: 0, max: 1, wall: 0, ref: 600, roll: .8, cut: 0, air: 2600, send: 1, make: simple(.7, .6, function* (o, r) {
+    const n = 2 + Math.floor(r() * 3), f = vary(r, 3900, .12);
+    for (let i = 0; i < n; i++) { const t = i * vary(r, .15, .15), up = r() < .5 ? .8 : 1.22; yield* tone(o, { t, a: .012, h: .012, d: .012, f: f * up, f1: f * vary(r, 1, .05), fd: .018, g: .5 + .5 * r() }); } }) },
   // cues and interface
   round_start: { g: .38, ui: 1, prio: 9, send: .3, make: simple(.7, .75, function* (o, r) { yield* noise(o, r, { a: .001, d: .03, type: 'lp', f: 300, g: .6 }); yield* bell(o, 0, 293.7, .6, .12); yield* bell(o, .13, 440, .5, .13); }) },
   round_win: { g: .42, ui: 1, prio: 9, send: .4, make: simple(1.2, .78, function* (o) { yield* bell(o, 0, 293.7, .5, .2); yield* bell(o, .12, 370, .45, .2); yield* bell(o, .24, 440, .55, .21); yield* bell(o, .24, 146.8, .35, .2); }) },
   round_lose: { g: .42, ui: 1, prio: 9, send: .4, make: simple(1.2, .78, function* (o) { yield* bell(o, 0, 293.7, .5, .2); yield* bell(o, .17, 233.1, .5, .21); yield* bell(o, .17, 116.5, .4, .21); }) },
   spawn: { g: .32, ui: 1, make: simple(.6, .7, function* (o, r) { yield* noise(o, r, { a: .12, d: .07, type: 'bp', f: 500, f1: 2100, fd: .15, q: 1.2, g: .3 }); yield* bell(o, .08, 392, .4, .12); yield* bell(o, .16, 587.3, .5, .13); }) },
   respawn: { g: .32, ui: 1, make: simple(.55, .7, function* (o) { yield* bell(o, 0, 440, .4, .1); yield* bell(o, .08, 659.3, .5, .13); }) },
+  // the planted bomb: has to be found by ear from the other end of a site
+  beep: { g: .26, info: 1, prio: 6, ref: 260, roll: 1.1, cut: 3200, air: 2600, send: .25, make: simple(.11, .7, function* (o) { yield* tone(o, { a: .002, h: .055, d: .008, f: 2090, g: 1 }); yield* tone(o, { a: .002, h: .055, d: .006, f: 4180, g: .16 }); }) },
   tick: { g: .3, ui: 1, make: simple(.09, .7, function* (o) { yield* tone(o, { a: .001, d: .014, f: 1046.5, g: 1 }); yield* tone(o, { a: .001, d: .006, f: 2790, g: .3 }); }) },
   win: { g: .5, ui: 1, prio: 9, send: .5, make: simple(1.9, .8, function* (o) { let i = 0; for (const f of [392, 493.9, 587.3, 784]) { yield* bell(o, i++ * .11, f, .5, .3); } for (const f of [196, 392, 493.9, 784, 987.8]) { yield* bell(o, .46, f, .3, .32); } }) },
   lose: { g: .5, ui: 1, prio: 9, send: .5, make: simple(1.7, .8, function* (o) { let i = 0; for (const f of [440, 392, 329.6]) { yield* bell(o, i++ * .16, f, .5, .28); } for (const f of [110, 220, 261.6, 329.6]) { yield* bell(o, .48, f, .3, .26); } }) },
@@ -582,19 +606,19 @@ const D = {
   hover: { g: .12, ui: 1, prio: 1, max: 2, make: simple(.045, .6, function* (o) { yield* tone(o, { a: .001, d: .006, f: 1700, f1: 1500, g: 1 }); }) },
   chat: { g: .25, ui: 1, make: simple(.2, .7, function* (o) { yield* tone(o, { a: .002, d: .022, f: 880, g: .7 }); yield* tone(o, { t: .05, a: .002, d: .025, f: 1318.5, g: .7 }); }) },
 };
-const SHOT_GAIN = [.92, .84, 1.12, .7, 1.0, .5], FAR_GAIN = [1.25, .68, 1.1, .42, 1.1];     // far: measured so that a shot is as loud at any distance as its near sound alone was
-SHOT_GAIN[W.NOVA] = 1.05; SHOT_GAIN[W.SCOUT] = 1; SHOT_GAIN[W.GLOCK] = .74; SHOT_GAIN[W.GALIL] = .88; FAR_GAIN[W.NOVA] = 1.15; FAR_GAIN[W.SCOUT] = 1.05; FAR_GAIN[W.GLOCK] = .5; FAR_GAIN[W.GALIL] = .95;
+const SHOT_GAIN = [.64, .66, 1.3, .6, .78, .54], FAR_GAIN = [.8, .52, 1.2, .34, .85];     // far: measured so that a shot is as loud at any distance as its near sound alone was
+SHOT_GAIN[W.NOVA] = .98; SHOT_GAIN[W.SCOUT] = .78; SHOT_GAIN[W.GLOCK] = .6; SHOT_GAIN[W.GALIL] = .66; FAR_GAIN[W.NOVA] = 1.05; FAR_GAIN[W.SCOUT] = .82; FAR_GAIN[W.GLOCK] = .4; FAR_GAIN[W.GALIL] = .66;
 GUNS.forEach((G, w) => {
   D['shot' + w] = w === 5
     ? { g: SHOT_GAIN[w], n: 3, jit: .025, prio: 7, max: 5, ref: 200, roll: 1.1, cut: 1900, air: 1500, send: .12, recs: 3, make: (r, rec, v) => gun(w, r, rec, v) }
-    : { g: SHOT_GAIN[w], n: 3, jit: .025, prio: 8, max: 5, ref: w === 2 ? 750 : 520, roll: .85, cut: 0, air: w === 2 ? 2600 : 1900, send: w === 2 ? .8 : .45, recs: 3, make: (r, rec, v) => gun(w, r, rec, v) };
+    : { g: SHOT_GAIN[w], n: 3, jit: .025, prio: 8, max: 5, ref: w === 2 ? 750 : 520, roll: .85, cut: 0, air: w === 2 ? 2600 : 1900, send: w === 2 ? .7 : .45, recs: G.auto ? 4 : 3, make: (r, rec, v) => gun(w, r, rec, v) };
 });
 // Below footsteps in priority: a rolling boom must never cost anyone the sound of a step.
 GUNS.forEach((G, w) => { if (w !== 5) D['far' + w] = { g: FAR_GAIN[w], n: 2, jit: .03, prio: 3, max: 2, ref: D['shot' + w].ref, roll: .85, cut: 0, air: 4000, send: .5, make: r => far(w, r) }; });
 for (const s of ['sand', 'stone', 'wood', 'metal'])
-  D['step_' + s] = { g: { sand: .6, stone: .58, wood: .62, metal: .55 }[s], n: 4, jit: .06, prio: 4, max: 10, recs: s === 'sand' || s === 'stone' ? 6 : 0, make: (r, rec, v) => step(s, r, rec, v) };
+  D['step_' + s] = { g: { sand: .6, stone: .58, wood: .62, metal: .55 }[s], n: 4, jit: .06, info: 1, prio: 4, max: 10, ref: 200, roll: 1.1, air: 900, send: .25, recs: s === 'sand' || s === 'stone' ? 6 : 0, make: (r, rec, v) => step(s, r, rec, v) };
 D.wind = { g: 1, loop: true, sr: WIND_SR, make: wind };
-for (const k in D) D[k] = Object.freeze({ n: 1, jit: 0, prio: 3, max: 6, ref: 130, roll: 1.25, cut: 1150, air: 1700, send: .1, wall: D[k].flat ? 0 : 1, v0: 250, ui: 0, flat: 0, sr: SR, loop: false, recs: 0, ...D[k] });
+for (const k in D) D[k] = Object.freeze({ n: 1, jit: 0, info: 0, prio: 3, max: 6, ref: 130, roll: 1.25, cut: 1150, air: 1700, send: .1, wall: D[k].flat ? 0 : 1, v0: 250, ui: 0, flat: 0, sr: SR, loop: false, recs: 0, ...D[k] });
 export const SOUNDS = Object.freeze(D);
 
 const hash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h; };
@@ -615,11 +639,15 @@ export function audibility(s, d) {
   const inv = d <= s.ref ? 1 : s.ref / (s.ref + s.roll * (d - s.ref));
   return inv * edge(s, d);
 }
+/** The direct sound dies away with distance much faster than its echo: how much more of a sound goes to the reverb. */
+export const wetness = (s, d) => Math.min(4, 1 + d / (s.ref * 2.5));
 const edge = (s, d) => s.cut === 0 || !(d > s.cut * .75) ? 1 : Math.max(0, 1 - (d - s.cut * .75) / (s.cut * .25));
 
 export const SOUND_SPEED = 13500;          // in/s
 /** Low-pass cutoff after `d` inches of air, an obstacle (occ 0..1) and a soft contact (bright 0..1). */
 export const cutoff = (s, d, occ = 0, bright = 1) => Math.min(20000, Math.max(320, 19000 * bright * Math.exp(-d / s.air - 3.3 * occ)));
+/** How loud your own walk is to yourself. */
+const WALK = .22;
 /** Share of the distant report in a shot heard from `d` inches: 0 up close, most of it across the map. */
 export const farness = d => { const u = Math.min(1, Math.max(0, (d - 800) / 2200)); return u * u * (3 - 2 * u); };
 /** How deep a player's voice is, as a playback rate: the same person always sounds the same, a few semitones apart from others. */
@@ -627,11 +655,20 @@ export const voiceRate = id => .9 + .2 * ((hash(String(id)) >>> 8) % 97) / 96;
 /** What a contact at `speed` in/s does to a sound: louder and brighter with energy. Returns gain; brightness is its square root, at most 1. */
 export const contact = (s, speed) => Math.min(1.35, Math.pow(Math.max(0, speed) / s.v0, .8));
 
+// Moments of the reload and draw animations (hits and tracks in models/viewmodel.js). A sound starts early by as much as its own knock comes late.
+const HANDS = [.47, .47, .59, .37, .37, .31]; HANDS[W.NOVA] = .5; HANDS[W.SCOUT] = .53; HANDS[W.GLOCK] = .31;
+const RIFLE = [.17, .59, 'bolt', .855, .238], SNIPER = [.15, .52, 'boltload', .756, 0], PISTOL = [.12, .58, 'rack', .855, .125], CUES = [RIFLE, [.17, .59, 'boltcatch', .815, .02], SNIPER, PISTOL, PISTOL, PISTOL];
+CUES[W.SCOUT] = SNIPER; CUES[W.GLOCK] = PISTOL; CUES[W.GALIL] = RIFLE;
+/** When the parts of a reload with a magazine are heard: { out, in, bolt } seconds after its start, and the name of the last sound. */
+export function reloadCues(w, sec) { const [o, i, name, b, lead] = CUES[w] || RIFLE; return { out: Math.max(0, o * sec - .1), in: i * sec - .082, bolt: b * sec - lead, name }; }
+/** Seconds from a shot to the sound of the hand on a rifle's bolt. */
+export const BOLT_AT = []; BOLT_AT[W.AWP] = .575; BOLT_AT[W.SCOUT] = .54;
+
 // ---------------------------------------------------------------- engine
 
-const VOICES = 32, SLICE_MS = 2, CLOSE = 350;
+const VOICES = 32, SLICE_MS = 2, CLOSE = 350, INFO = 1.35, BEHIND = .65;       // INFO: as loud as the way through the limiter when nothing else sounds
 const ORDER = ['click', 'hover', 'shot0', 'shot1', 'shot5', 'shot2', 'shot4', 'shot3', 'shot16', 'shot17', 'shot14', 'shot15', 'step_sand', 'step_stone', 'step_wood', 'step_metal',
-  'hit', 'headshot', 'thwack', 'hurt', 'kill', 'draw', 'magout', 'magin', 'bolt', 'land', 'jump', 'voice_hurt', 'voice_death', 'gear', 'impact', 'bullet_crack', 'impact_stone', 'impact_sand', 'impact_wood', 'impact_metal', 'flesh', 'shell_stone', 'shell_sand'];
+  'hit', 'headshot', 'skull', 'thwack', 'hurt', 'kill', 'draw', 'grip', 'magout', 'magin', 'bolt', 'rack', 'boltcatch', 'boltpull', 'pump', 'land', 'jump', 'voice_hurt', 'voice_death', 'gear', 'impact', 'bullet_crack', 'impact_stone', 'impact_sand', 'impact_wood', 'impact_metal', 'flesh', 'shell_stone', 'shell_sand'];
 
 export function createAudio() {
   const root = globalThis, Ctx = root.AudioContext || root.webkitAudioContext, doc = root.document;
@@ -640,7 +677,7 @@ export function createAudio() {
   const voices = Array.from({ length: VOICES }, () => ({ src: null, key: '', prio: 0, t: 0, own: false, who: 0, x: 0, y: 0, z: 0, gain: null, filter: null, panner: null, send: null }));
   const L = { x: 0, y: 0, z: 0, fx: 0, fy: 0, fz: -1, ux: 0, uy: 1, uz: 0, dirty: true };
   const stats = { voices: 0, ready: 0, total: 0, maxSliceMs: 0, synthMs: 0, stolen: 0, recorded: 0 };
-  let ctx = null, bus, uiBus, revBus, openBus, hallBus, muffle, hallOn = false, hallIdle = 0, space = 0, master, windBus = null, volume = .8, windOn = false, unlockedAt = -1e9, spatial = 0, occluder = null, lastHurt = -9;
+  let ctx = null, bus, uiBus, infoBus, revIn, revBus, openBus, hallBus, muffle, muffleInfo, hallOn = false, hallIdle = 0, space = 0, master, windBus = null, volume = .8, windOn = false, unlockedAt = -1e9, spatial = 0, occluder = null, lastHurt = -9, birds = 0;
   const spoke = new Float64Array(64).fill(-9);      // when each player (by hashed id) last cried out
 
   // ---- lazy synthesis: a few ms per idle slice, most needed sounds first
@@ -716,7 +753,7 @@ export function createAudio() {
     const mk = g => { const n = ctx.createGain(); n.gain.value = g; return n; };
     bus = mk(.8); uiBus = mk(1); revBus = mk(1); master = mk(volume * volume);
     const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -14; comp.knee.value = 8; comp.ratio.value = 8; comp.attack.value = .003; comp.release.value = .14;
+    comp.threshold.value = -13; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = .003; comp.release.value = .1;
     const post = mk(.9 / 4), clip = ctx.createWaveShaper(), N = 4097, curve = new Float32Array(N);
     for (let i = 0; i < N; i++) {            // unity up to 0.6, then a smooth knee that can never exceed 0.98
       const x = (i / (N - 1) * 2 - 1) * 4, a = Math.abs(x);
@@ -724,11 +761,16 @@ export function createAudio() {
     }
     clip.curve = curve;
     const uiIn = mk(1 / 4);
-    muffle = ctx.createBiquadFilter(); muffle.type = 'lowpass'; muffle.Q.value = 0; muffle.frequency.value = 20000;
+    const dull = () => { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 0; f.frequency.value = 20000; return f; };
+    muffle = dull(); muffleInfo = dull();
+    // What other people give away (steps, reloads) goes past the limiter: your own shots must not push them down.
+    infoBus = mk(INFO); infoBus.connect(muffleInfo); muffleInfo.connect(uiBus);
     bus.connect(muffle); muffle.connect(comp); comp.connect(post); post.connect(clip); uiBus.connect(uiIn); uiIn.connect(clip);
     clip.connect(master); master.connect(ctx.destination);
     // Convolvers need a buffer at the context's own rate, so their responses can only be made now.
-    openBus = mk(1); hallBus = mk(0); revBus.connect(openBus);
+    openBus = mk(1); hallBus = mk(0);
+    const thin = ctx.createBiquadFilter(); thin.type = 'highpass'; thin.Q.value = 0; thin.frequency.value = 170;     // a rumbling echo hides steps and blurs direction
+    revIn = mk(1); revIn.connect(thin); thin.connect(revBus); revBus.connect(openBus);
     const reverb = (input, hall) => ({ make: () => reverbIR(rng(hall ? 78 : 77), ctx.sampleRate, hall), done: ([l, r]) => idle(() => {   // own slice: assigning the buffer runs FFTs
       const b = ctx.createBuffer(2, l.length, ctx.sampleRate), conv = ctx.createConvolver();
       b.getChannelData(0).set(l); b.getChannelData(1).set(r);
@@ -756,13 +798,22 @@ export function createAudio() {
   }
   /** Stunned hearing: the world mix goes dull and quiet at once and clears over up to 2.5 s. Interface sounds are untouched. */
   function deafen(k) {
-    const f = muffle.frequency, t = ctx.currentTime, low = 18000 * Math.pow(.14, k), from = f.value;
+    const t = ctx.currentTime, low = 18000 * Math.pow(.14, k), from = muffle.frequency.value;
     if (low > from) return;                                   // already duller than this
+    dim(muffle.frequency, bus.gain, .8, k, t, low, from); dim(muffleInfo.frequency, infoBus.gain, INFO, k, t, low, from);
+  }
+  function dim(f, g, full, k, t, low, from) {
     f.cancelScheduledValues(t); f.setValueAtTime(from, t); f.exponentialRampToValueAtTime(low, t + .03);
     f.setValueAtTime(low, t + .03 + .6 * k); f.exponentialRampToValueAtTime(20000, t + .1 + 2.4 * k);
-    const g = bus.gain, full = .8;
     g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(full * (1 - .35 * k), t + .03);
     g.setValueAtTime(full * (1 - .35 * k), t + .03 + .6 * k); g.linearRampToValueAtTime(full, t + .1 + 2.4 * k);
+  }
+  function chirp() {
+    clearTimeout(birds); if (!windOn || !ctx) return;
+    birds = setTimeout(chirp, 7000 + Math.random() * 16000);
+    if (space > .5 || doc?.hidden) return;
+    const a = Math.random() * TAU, d = 1400 + Math.random() * 1200;
+    start('bird', false, L.x + Math.cos(a) * d, L.y + 250, L.z + Math.sin(a) * d, 1);
   }
   const windLevel = () => .05 * (1 - .65 * space);
   function wake() {
@@ -822,6 +873,8 @@ export function createAudio() {
       if (!(dist < 1e6)) return null;        // also rejects NaN
       if (near) { occ = 0; if (dist > CLOSE) { const k = CLOSE / dist; x = L.x + (x - L.x) * k; y = L.y + (y - L.y) * k; z = L.z + (z - L.z) * k; dist = CLOSE; } }
       gain *= edge(s, dist);
+      const c = dist > 1 ? ((x - L.x) * L.fx + (y - L.y) * L.fy + (z - L.z) * L.fz) / dist : 0;
+      if (c < 0) bright *= 1 + BEHIND * c;       // the ear's own shadow, a little stronger than the HRTF has it
       if (occ === undefined && occluder && s.wall && gain >= .004) occ = occluder(x, y, z) * s.wall;
     }
     occ = occ > 0 ? Math.min(1, occ) : 0;
@@ -851,8 +904,8 @@ export function createAudio() {
       tail.connect(p); tail = p;
       if (!spatial++ || L.dirty) applyListener();
     }
-    tail.connect(near || s.ui && own ? uiBus : bus);
-    if (s.send) { const e = n.send = ctx.createGain(); e.gain.value = s.send * Math.min(2.5, 1 + dist / 2500); tail.connect(e); e.connect(revBus); }
+    tail.connect(near || s.ui && own ? uiBus : s.info && !own ? infoBus : bus);
+    if (s.send) { const e = n.send = ctx.createGain(); e.gain.value = s.send * wetness(s, own ? 0 : dist) * (own ? 1 - .1 * space : 1); tail.connect(e); e.connect(revIn); }
     v.src = src; v.key = name; v.prio = s.prio + (own ? 1 : 0); v.t = at; v.own = own; v.who = 0; v.x = x; v.y = y; v.z = z;
     stats.voices++;
     src._voice = v; src._nodes = n; src.onended = ended;
@@ -924,19 +977,21 @@ export function createAudio() {
     },
     /** occ, here and below: 0 clear line to the listener .. 1 fully behind solid walls. */
     shot(w, x, y, z, own, occ) {
-      if (own || w === 5 || !isGun(w)) return void start(isGun(w) ? 'shot' + w : w === 6 ? 'knife' : 'throw', !!own, x, y, z, 1, occ);
+      const g = .93 + Math.random() * .14;                            // with pitch and take: no two shots of a burst alike
+      if (own || w === 5 || !isGun(w)) return void start(isGun(w) ? 'shot' + w : w === 6 ? 'knife' : 'throw', !!own, x, y, z, g, occ);
       const k = farness(Math.hypot(x - L.x, y - L.y, z - L.z));       // NaN stays NaN and start() refuses it
-      start('shot' + w, false, x, y, z, Math.sqrt(1 - .8 * k), occ);
-      if (k > .02) start('far' + w, false, x, y, z, Math.sqrt(k), occ);
+      start('shot' + w, false, x, y, z, g * Math.sqrt(1 - .8 * k), occ);
+      if (k > .02) start('far' + w, false, x, y, z, g * Math.sqrt(k), occ);
     },
     /** loud: false = walking or crouched, true/undefined = running, or a 0..1 gain. */
     step(mat, x, y, z, own, loud = true, occ) {
-      const k = loud === true ? 1 : loud === false ? .3 : loud;
-      start(stepSound(mat), !!own, x, y, z, k * (own ? .45 : 1.5), occ);
+      const k = loud === true ? 1 : loud === false ? own ? WALK : 0 : loud; if (!k) return; // walking is silent to everybody else, as in CS:GO
+      start(stepSound(mat), !!own, x, y, z, k * (own ? .36 : 1), occ);
       if (k > .5) start('gear', !!own, x, y, z, k * (own ? .35 : 1), occ);           // running shakes what you carry, sneaking does not
     },
-    land(x, y, z, own, speed = 250, occ) {
+    land(x, y, z, own, speed = 250, occ, mat) {
       const k = Math.min(1.25, .3 + speed / 600);
+      if (mat !== undefined) start(stepSound(mat), !!own, x, y, z, k * (own ? .36 : .9), occ);
       start('land', !!own, x, y, z, k * (own ? .7 : 1.3), occ);
       start('gear', !!own, x, y, z, k * (own ? .4 : 1.5), occ, -1, .02);
     },
@@ -955,9 +1010,11 @@ export function createAudio() {
       if (!e.alive) return;
       const y = e.y + 50;
       if (weapon !== e.weapon) { if (!isNade(weapon)) start('draw', false, e.x, y, e.z, .6); }
-      else if (reloading !== e.reloading) start(WEAPONS[weapon].shells ? reloading ? 'gear' : 'pump' : reloading ? 'magout' : 'bolt', false, e.x, y, e.z, .7);
+      else if (reloading !== e.reloading) { if (WEAPONS[weapon].shells) start(reloading ? 'gear' : 'pump', false, e.x, y, e.z, .7); }      // magazines: the game plays reloadCues()
       else if (scoped && !e.scoped) start('scope', false, e.x, y, e.z, .8);
     },
+    /** Your own gun comes up: cloth and sling at once, the pat of the second hand when it gets there. */
+    draw(w) { start('draw', true, 0, 0, 0, 1); if (isGun(w)) start('grip', true, 0, 0, 0, 1, 0, -1, HANDS[w] ?? HANDS[0]); },
     /** f(x, y, z) -> 0..1 tells how much stands between the listener and a sound whose caller did not say. */
     setOccluder(f) { occluder = typeof f === 'function' ? f : null; },
     /** 'ears' takes gain = blindness 0..1 and also muffles the world for a moment.
@@ -979,7 +1036,7 @@ export function createAudio() {
       if (ctx) applySpace(.12);
     },
     ambient(on) {
-      windOn = !!on;
+      windOn = !!on; clearTimeout(birds); if (on && ctx) birds = setTimeout(chirp, 5000);
       if (windBus) windBus.gain.setTargetAtTime(on ? windLevel() : 0, ctx.currentTime, .6); else startWind();
     },
   };

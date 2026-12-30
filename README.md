@@ -1,6 +1,6 @@
 # Sandline
 
-A first-person shooter that runs in the browser: Source-style movement, spray patterns, fourteen weapons, rigid-body physics, bots and online multiplayer. Modes: free for all, team deathmatch, round-based elimination and bomb defusal with money and a buy menu (blue defends, orange attacks, everybody changes sides after round six; B to buy, hold E to plant or defuse). Maps: a desert town, a harbour, a railway depot and a hillside village.
+A first-person shooter that runs in the browser: Source-style movement, spray patterns, fourteen weapons, rigid-body physics, bots and online multiplayer. Modes: free for all, team deathmatch, round-based elimination and bomb defusal with money and a buy menu (blue defends, orange attacks, everybody changes sides after round six; B to buy, R there buys what fits your money, hold E to plant or defuse). Maps: a desert town, a harbour, a railway depot and a hillside village.
 
 ![Watching a bot win a fight in team deathmatch](docs/fight.jpg)
 

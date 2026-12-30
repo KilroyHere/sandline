@@ -323,9 +323,10 @@ export function createEffects({ scene, camera, world, sampleLight, U, material, 
       emit(K.puff, x, y, z, -dx * 34 + spread(8), 12, -dz * 34 + spread(8), .3, g, g * .95, g * .85, .3, .8, 4.5, -10);
     },
     splat(x, y, z, nx, ny, nz) { shade(x + nx * 2, y + ny * 2, z + nz * 2); decal(D.blood, x, y, z, nx, ny, nz, 3 + rnd() * 2.5, .055 * lit[0], .008 * lit[1], .006 * lit[2]); },
-    muzzle(x, y, z, dx, dy, dz) {
-      const s = .7 + rnd() * .5; light(x + dx * 6, y + dy * 6, z + dz * 6, 190, 1.7, 1.05, .48, .045); // no two flashes are the same size
-      emit(K.flash, x + dx * 3, y + dy * 3, z + dz * 3, dx * 60, dy * 60, dz * 60, .036, 3.6, 1.9, .7, .85, 4.6 * s, 5.8 * s); emit(K.glow, x + dx * 4, y + dy * 4, z + dz * 4, 0, 0, 0, .045, .9, .5, .2, .28, 15, 11);
+    // k: how much the gun flashes. Burning gas leaves as a star at the muzzle and a longer tongue ahead of it.
+    muzzle(x, y, z, dx, dy, dz, k = 1) {
+      const s = (.75 + rnd() * .5) * k; light(x + dx * 6, y + dy * 6, z + dz * 6, 150 + 60 * k, 1.7 * k, 1.05 * k, .48 * k, .05); // no two flashes are the same size
+      emit(K.flash, x + dx * 3, y + dy * 3, z + dz * 3, dx * 60, dy * 60, dz * 60, .036, 3.6, 1.9, .7, .9, 6.4 * s, 7.6 * s); emit(K.flash, x + dx * 8, y + dy * 8, z + dz * 8, dx * 90, dy * 90, dz * 90, .03, 3.2, 1.6, .55, .7, 3.8 * s, 4.8 * s); emit(K.glow, x + dx * 4, y + dy * 4, z + dz * 4, 0, 0, 0, .05, .9, .5, .2, .3, 20 * s, 14 * s);
       emit(K.puff, x + dx * 8, y + dy * 8, z + dz * 8, dx * 70 + spread(5), dy * 70 + 8, dz * 70 + spread(5), .45, .55, .53, .50, .10, 1.6, 8, 14);
       const e = camera.position; if ((x - e.x) ** 2 + (y - e.y) ** 2 + (z - e.z) ** 2 < 3600) { heat = Math.min(12, heat + 1); lastShot = time; barrel.set(x - e.x, y - e.y, z - e.z).applyQuaternion(turn.copy(camera.quaternion).invert()); }
       if (time > kickAt) { // the blast lifts sand when the gun is close to it

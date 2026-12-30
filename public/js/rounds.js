@@ -130,18 +130,26 @@ export class Rounds {
 // Raw damage of the bomb at a distance. Walls do not help against this one, running does.
 export const bombDamage = d => (d >= BLAST ? 0 : 500 * Math.exp(-d * d / (2 * (BLAST / 3) ** 2)));
 
-// What a bot buys, in order. ctx: { attacking, last (no use saving), awp (nobody has one yet), roll 0..1, level }
-export function shopping(p, { attacking, last, awp, roll, level = 1 }) {
+// What a side does with its money this round, together: 'buy' when at least half of them get a rifle and a vest, otherwise 'save', now and then
+// 'force' with what there is. purses: everybody's, people included. Not asked in the pistol round.
+export function teamPlan(purses, { attacking, last, roll }) {
+  const cost = (attacking ? 2700 : 3100) + 650, able = p => p.money >= cost || p.primary >= 0 && p.primary !== 3 && p.primary !== W.NOVA; let n = 0, sum = 0; for (const p of purses) { if (able(p)) n++; sum += p.money; }
+  return n >= purses.length / 2 ? 'buy' : last || roll < .22 && sum / purses.length > 1700 ? 'force' : 'save';
+}
+// What a bot buys, in order. ctx: { attacking, last (no use saving), awp (nobody has one yet), roll 0..1, level, plan: teamPlan() or nothing, then everybody for himself }
+export function shopping(p, { attacking, last, awp, roll, level = 1, plan }) {
   const list = [], rifle = attacking ? 0 : 1, cost = attacking ? 2700 : 3100, nades = level ? (roll < .5 ? [9, 8, 7] : [8, 7, 9]) : []; let m = p.money;
   const add = i => { const c = i === HELMET && p.armor >= 100 ? 350 : ITEM.get(i).price; if (c <= m) { list.push(i); m -= c; return true; } return false; };
   const armour = () => p.armor >= 60 && p.helmet || add(HELMET) || p.armor >= 60 || add(VEST), extras = keep => { if (!attacking && !p.kit && m - 400 >= keep && roll < .75) add(KIT); for (const n of nades) if (m - 300 >= keep && !(p.nades >> n - 7 & 1)) add(n); };
+  if (plan === 'save' && p.money < cost * 2 + 650 && p.money > START && !last) { if (p.primary >= 0) armour(); else if (m >= 2400 && roll > .7) add(4); return list; } // all of them, or it is no use
+  if (plan === 'force' || plan === 'buy' && p.primary < 0 && m < cost + 650) last = true;
   const small = p.primary === 3 || p.primary === W.NOVA; // good for a round, no reason not to buy a rifle
   if (p.primary >= 0 && !small || small && m < cost + 1000) { armour(); extras(last ? 0 : 1500); return list; } // carried a gun over
   if (awp && level && roll > .82 && m >= 5750) { add(2); armour(); extras(0); return list; }
   if (m >= cost + 650) { add(rifle); armour(); extras(0); return list; }
   if (m <= START) { roll < .55 || level === 0 ? add(VEST) : roll < .75 ? attacking ? (add(W.GLOCK), add(8), add(9)) : (add(KIT), add(8)) : add(4); return list; } // pistol round
   if (attacking && m >= 2450 && (last || roll < .6)) { add(W.GALIL); armour(); extras(last ? 0 : 900); return list; } // the cheap rifle now beats the good one later
-  if (last || m >= 2600 && roll < .45) { if (m >= 2350 && level && roll > .3 && roll < .4) { add(W.SCOUT); armour(); } else if (m >= 1900) { add(roll < .2 ? W.NOVA : 3); armour(); } else if (m >= 1350) { add(4); add(VEST); } else add(4) || add(VEST); extras(last ? 0 : 900); return list; } // force
+  if (last || m >= 2600 && roll < .45) { if (m >= 2350 && level && roll > .3 && roll < .4) { add(W.SCOUT); armour(); } else if (m >= 1900) { add(roll < .1 && !attacking ? W.NOVA : 3); armour(); } else if (m >= 1350) { add(4); add(VEST); } else add(4) || add(VEST); extras(last ? 0 : 900); return list; } // force
   if (m >= 2100 && roll > .7) add(4); // saving: at most a better pistol
   return list;
 }

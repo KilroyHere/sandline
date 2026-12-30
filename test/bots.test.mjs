@@ -51,6 +51,16 @@ test('nav: routes are shortest without a seed and vary with one; nearest is exac
     let m = Infinity; for (let i = 0; i < NAV.length; i++) m = Math.min(m, D(i)); assert.ok(D(nav.nearest(x, y, z)) - m < 0.01);
   }
 });
+test('one floor over another: the depot\'s footbridge is crossed both ways, and the yard below it is another place', async () => {
+  const depot = await loadMap('depot'), w = new World(depot.build(), depot), n = new Nav(depot.baked.NAV, depot.poi), up = n.nearest(-32, 176, -96), low = n.nearest(-32, 0, -96), out = [];
+  assert.equal(n.y[up], 176); assert.equal(n.y[low], 0); assert.equal(n.at(-32, -96, 170), up); assert.equal(n.at(-32, -96, 10), low); assert.ok(n.path(low, up, out) > 6 && n.path(up, low, out) > 6);
+  for (const [from, to] of [[[-352, 0, -416], [352, 0, 288]], [[352, 0, 288], [-352, 0, -416]], [[-352, 0, -416], [-32, 176, 32]], [[-32, 176, 32], [-32, 0, 160]]]) for (let s = 0; s < 6; s++) {
+    const a = { id: 'a', body: newBody(from[0], from[1] + .5, from[2]), yaw: 0, pitch: 0, weapon: 0, ammo: 30, reloading: false, hp: 100, brain: new BotBrain(n, w, s & 3, s * 7 + 1) }, b = a.body, goal = n.nearest(...to); let i = 0, high = 0;
+    n.len.forEach((v, k) => { if (n.y[n.link[k]] > 100) n.len[k] = v * .2; }); a.brain.setGoal(b, goal); // the bridge made attractive
+    for (; i < 64 * 14 && !(Math.hypot(b.x - to[0], b.z - to[2]) < 40 && Math.abs(b.y - to[1]) < 20); i++) { const c = a.brain.think(a, [], DT, i * DT); a.yaw = c.yaw; step(w, b, c, DT); high = Math.max(high, b.y); if (a.brain.goal !== goal) a.brain.setGoal(b, goal); }
+    assert.ok(i < 64 * 14, `${from} to ${to}, seed ${s}: at ${[b.x, b.y, b.z].map(Math.round)}`); if (from[1] === to[1]) assert.ok(high > 170, 'over the bridge');
+  }
+});
 test('bots roam for 60 s without getting stuck and see most of the map', () => {
   const rnd = rng(21), zones = new Set(), all = new Set(), zone = (x, z) => Math.floor(x / 256) + ',' + Math.floor(z / 256); let worst = 0, moved = 0;
   for (const n of NAV) all.add(zone(n[0], n[2]));
@@ -82,7 +92,7 @@ const reaction = (level, seed) => { // time until it responds and until the firs
   for (let i = 1; i < 64 * 5; i++) { const c = tick(a, e, i * DT); if (!seen && a.brain.state === 'fight') seen = i * DT; if (c.fire) return [seen, i * DT]; } return [seen, 9];
 };
 test('reaction time falls with difficulty', () => {
-  const want = [0.65, 0.47, 0.32, 0.21], fire = [];
+  const want = [0.74, 0.47, 0.32, 0.21], fire = [];
   for (let l = 0; l < 4; l++) {
     const r = Array.from({ length: 150 }, (_, s) => reaction(l, s * 7 + 1)), see = r.map(v => v[0]).sort((a, b) => a - b), shot = r.map(v => v[1]).sort((a, b) => a - b);
     console.log(`  difficulty ${l}: responds ${(see[75] * 1000).toFixed()} ms (${(see[7] * 1000).toFixed()}..${(see[142] * 1000).toFixed()}), first shot ${(shot[75] * 1000).toFixed()} ms`);
@@ -262,4 +272,13 @@ test('nine bots fit the frame budget', () => {
     for (const a of bots) { step(world, a.body, a.brain.cmd, TICK); step(world, a.body, a.brain.cmd, TICK); if (a.brain.cmd.fire && i % 6 === 0) a.ammo = a.ammo > 1 ? a.ammo - 1 : 30; }
   }
   const us = total / calls * 1000; console.log(`  think: ${us.toFixed(1)} us mean, worst frame of nine ${peak.toFixed(2)} ms`); assert.ok(us < 120, us + ' us');
+});
+
+test('nobody guards a wall: a view through one moves to the nearest open direction, a clear view stays', () => {
+  const see = (b, a, l) => world.trace(b.x, b.y + 60, b.z, b.x - Math.sin(a) * l, b.y + 60, b.z - Math.cos(a) * l).f * l; let shut = 0, better = 0;
+  for (let n = 0; n < nav.count; n += 7) for (let k = 0; k < 6; k++) {
+    const b = { x: nav.x[n], y: nav.y[n], z: nav.z[n] }, a = k * 1.047, q = BotBrain.prototype.openView.call({ world }, b, a), f = see(b, a, 1200);
+    if (f > 421) assert.ok(Math.abs(q - a) < 1e-9); else { shut++; assert.ok(see(b, q, 1200) >= f - 1); if (see(b, q, 1200) > 400) better++; }
+  }
+  assert.ok(shut > 50 && better > shut * .6, `${better} of ${shut}`);
 });
