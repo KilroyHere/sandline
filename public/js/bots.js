@@ -3,6 +3,7 @@
 // from a sight line inside its field of view, a sound, or being hit.
 import { MOVE } from './physics.js';
 import { W, isGun, isNade } from './weapons.js';
+import { stepNade } from './combat.js';
 
 const GRID = 64, PI = Math.PI, TAU = PI * 2;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -145,12 +146,13 @@ const SKILL = {
   omega: [9, 12, 15, 19],               // stiffness of the aiming hand
   damp: [0.5, 0.56, 0.62, 0.7],         // below 1 overshoots
   rate: [5, 6.5, 9, 12],                // fastest turn, rad/s
-  err0: [6 * D, 4.2 * D, 2.6 * D, 1.5 * D], // aim error on first contact
-  err1: [1.5 * D, 0.95 * D, 0.5 * D, 0.24 * D], // what it settles to
+  err0: [7 * D, 4.6 * D, 2.8 * D, 1.6 * D], // aim error on first contact
+  err1: [2.4 * D, 1.25 * D, 0.6 * D, 0.3 * D], // what it settles to
   settle: [0.9, 0.65, 0.42, 0.26],
   lag: [0.17, 0.12, 0.075, 0.04],       // how late a change of direction is noticed
   recoil: [0.25, 0.45, 0.7, 0.88],      // share of recoil pulled back
-  head: [0.08, 0.18, 0.4, 0.65],
+  head: [0, 0.06, 0.25, 0.5],
+  low: [30, 24, 18, 14],                // how far under the eyes the middle of the body is aimed at: a spray climbs from there
   still: [0.55, 0.3, 0.12, 0.04],       // chance to forget to move between bursts
   wait: [0.2, 0.13, 0.07, 0.03],        // extra time between bursts
 };
@@ -169,6 +171,7 @@ const ROAM = 'roam', HOLD = 'hold', HUNT = 'hunt', FIGHT = 'fight';
 const SLOTS = 16, NOBODY = [];
 // A thrown grenade as the caller launches it: speed along the view plus a fixed pitch offset and lift.
 const THROW = { speed: 720, gravity: 320, tilt: 0.12, lift: 60, ahead: 14, drop: 4 };
+const FLIGHT = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, fuse: 0 }; // a throw thought through
 const HE = 7, FLASH = 8, SMOKE = 9, NADES = [0, 1, 2, 2]; // grenades per life by difficulty
 
 // View pitch that lands a grenade `d` units away and `dy` higher than the eye on the low arc, NaN if out of reach.
@@ -231,7 +234,8 @@ export class BotBrain {
     this.sprayUntil = -9; this.blind = 0; this.blindFire = -9; this.blindYaw = 0; this.blindBack = false;
     this.care = this.late = false; this.hp = 100; this.sent = 0; this.blocked = false; this.yieldUntil = -9; this.passSide = 1;
     this.friends.fill(null); this.friendAt = 0;
-    this.job = null; this.jobKey = -1;
+    this.cover = -1; this.covers = 0; this.handsOn = false;
+    this.job = null; this.jobKey = -1; this.way = (this.rnd() * 1e9) | 1;
   }
 
   // loud: 1 or true for gunfire, 0 or false for footsteps, anything between is fine. Only sounds of enemies should be sent.
@@ -259,11 +263,11 @@ export class BotBrain {
       this.fresh = false; this.yaw = wrap(me.yaw || 0); this.pitch = me.pitch || 0; this.px = b.x; this.pz = b.z; this.stuckAt = t; this.primary = me.weapon;
     }
     const eyeY = b.y + b.eye, speed = Math.sqrt(b.vx * b.vx + b.vz * b.vz);
-    if (me.primary >= 0) this.primary = me.primary;
+    if (me.primary !== undefined) this.primary = me.primary >= 0 ? me.primary : me.secondary; // no rifle: whatever pistol there is, bought a moment ago perhaps
     // The caller zeroes f and s while a round is frozen. That is not being stuck.
     const frozen = this.sent && c.f === 0 && c.s === 0;
     if (frozen) { this.stuckAt = t; this.stuck = 0; this.deadline = t + 3; }
-    this.hp = me.hp; this.late = me.mode === 2 && me.timeLeft < 28; this.care = me.mode === 2 && !this.late;
+    this.hp = me.hp; this.dry = me.reloading || this.fullMag > 0 && me.ammo < this.fullMag * 0.2; this.late = me.mode === 2 && me.timeLeft < 28; this.care = me.mode === 2 && !this.late;
     this.allies = me.allies || NOBODY; // whereabouts of teammates are common knowledge, those of others are not
     if (me.allies && (this.n & 15) === this.phase) this.watchFriends(me.allies, b);
     const blind = me.blind > 0.25;
@@ -288,10 +292,11 @@ export class BotBrain {
     else if (t < this.sprayUntil && isGun(me.weapon)) this.sprayAt(me, eyeY, speed, dt);
     else {
       this.travel(me, eyeY, speed);
-      if (me.nades && t > this.nadeTry) { this.nadeTry = t + 0.25; this.considerNade(me, eyeY); }
+      if (me.nades && this.job && this.job.toss) { if ((this.n & 3) === 0) this.toss(me, eyeY); }
+      else if (me.nades && t > this.nadeTry) { this.nadeTry = t + 0.25; this.considerNade(me, eyeY); }
       this.lookAround(me, eyeY, dt);
       const mag = this.fullMag;
-      if (!me.reloading && mag && (me.ammo <= 0 || (me.ammo < mag * 0.6 && t - this.lost > 1.4) || (me.ammo < mag * 0.9 && t - this.lost > 5 && t - this.alert > 5))) c.reload = true;
+      if (!me.reloading && mag && (me.ammo <= 0 || (me.ammo < mag * 0.3 && t - this.lost > 0.4) || (me.ammo < mag * 0.6 && t - this.lost > 1.4) || (me.ammo < mag * 0.9 && t - this.lost > 5 && t - this.alert > 5))) c.reload = true;
     }
     this.chooseWeapon(me);
     this.giveWay(b);
@@ -320,6 +325,7 @@ export class BotBrain {
     const c = this.cmd, second = me.secondary, fighting = this.state === FIGHT;
     if (this.nade) { c.weapon = this.nade; c.reload = c.scope = false; if (me.weapon !== this.nade) c.fire = false; return; }
     c.weapon = c.weapon === second && this.primary !== second && (fighting || this.t - this.lost < 1.5) && !(me.weapon === second && me.ammo <= 0) ? second : this.primary;
+    if (this.primary === W.NOVA && second >= 0) { const d = fighting ? this.engagedDist : this.sure && this.t - this.lost < 4 ? Math.hypot(this.lx - me.body.x, this.lz - me.body.z) : 0; if (fighting ? d < 1e4 && (me.weapon === second ? d > 480 : d > 620) : d > 800) c.weapon = second; else if (c.weapon === second && d < 480) c.weapon = W.NOVA; }
     if (fighting && second >= 0 && me.weapon === this.primary && me.ammo <= 0 && !me.reloading && this.engagedDist < 700) c.weapon = second;
     if (c.weapon !== me.weapon) c.fire = c.reload = c.scope = false;
     else if (c.weapon === second && c.weapon !== this.primary) c.reload = false;
@@ -399,11 +405,15 @@ export class BotBrain {
     this.err = Math.max(this.err, SKILL.err0[L] * (s.ready ? 0.35 : back ? 0.5 : 1)); this.ex = this.gauss(); this.ey = this.gauss(); this.ex1 = this.ex * 0.4; this.ey1 = this.ey * 0.4; this.errAt = this.t + 0.2;
     this.aimHead = this.rnd() < SKILL.head[L];
     this.engagedDist = 1e4; this.burst = 0; this.shooting = false; this.pause = this.t; this.strafeUntil = 0; this.strafe = this.rnd() < 0.5 ? -1 : 1; this.crouch = false;
+    this.cover = -1; this.covers = 0;
   }
   lose(s) {
     this.lx = s.x + s.pvx * 0.25; this.ly = s.y; this.lz = s.z + s.pvz * 0.25; this.sure = true; this.lost = this.t; this.goal = -1;
     const patient = this.late ? 0.15 : this.care ? 0.65 : 0.45;
     this.waitUntil = this.t + (this.rnd() < patient ? this.range(0.8, 2.4) : this.range(0.1, 0.4)); // hold the angle, or go after them
+    if (this.job && this.job.anchor) this.waitUntil = this.t + this.range(3, 6); // he will come round that corner again
+    if (this.primary === W.NOVA && this.care) this.waitUntil = this.t + this.range(2.5, 4.5); // a shotgun waits for company
+    if (this.dry) this.waitUntil = Math.max(this.waitUntil, this.t + 2.6); // reload first
     if (this.care && this.hp < 35) this.waitUntil = this.t + this.range(2.5, 4.5); // one life: let them come
     this.huntUntil = Math.max(this.waitUntil, this.t) + this.range(4, 8);
     this.nadeRoll = this.rnd();
@@ -418,6 +428,7 @@ export class BotBrain {
     if (t > this.glanceTo + 0.8 && d < 1300) this.glance(x, this.sy + 58, z, t + SKILL.react[this.level] * 0.8, this.range(0.6, 1.3));
     if (t > this.investigate) {
       this.investigate = t + this.range(3, 7);
+      if (this.job && (this.job.anchor || d > 700)) return; // heard, but there is something to do: a look that way is enough
       if (this.rnd() < 0.25 + 0.6 * (1 - d / reach)) { this.suspect(x, this.sy, z, 3 + d / 160); if (d < 700 && this.rnd() < 0.2 + this.level * 0.12) this.quiet = t + this.range(1.5, 3); }
       else if (d < 600 && this.state === ROAM && this.rnd() < 0.5) { this.state = HOLD; this.scan = -1; this.holdA = this.holdB = Math.atan2(-dx, -dz); this.holdLen = 0; this.holdUntil = t + this.range(1.2, 2.8); this.holdDuck = false; }
     }
@@ -435,7 +446,7 @@ export class BotBrain {
       }
     }
     this.goal = node; this.wp = 0; this.look = 0; this.pathAt = this.t;
-    const ok = nav.path(a, node, this.route, (this.rnd() * 1e9) | 1) > 0;
+    const ok = nav.path(a, node, this.route, this.job?.way || this.way) > 0; // the same way again after a stop: a new one each time sends people back and forth
     this.setDeadline(b); return ok;
   }
   setDeadline(b) {
@@ -447,13 +458,14 @@ export class BotBrain {
   takeJob(j, b) {
     if (j !== this.job || j && j.key !== this.jobKey) { this.job = j; this.jobKey = j ? j.key : -1; if (this.state === ROAM || this.state === HOLD) { this.state = ROAM; this.goal = -1; this.route.length = 0; } }
     if (!j || this.state === FIGHT || this.nade) return; const far = (j.x - b.x) ** 2 + (j.z - b.z) ** 2 > 6400;
-    if (j.urgent ? far && (this.state === HUNT || this.state === HOLD) : this.state === HUNT && (this.lx - j.x) ** 2 + (this.lz - j.z) ** 2 > j.leash * j.leash) { this.state = ROAM; this.goal = -1; this.route.length = 0; }
+    if (j.urgent ? far && (this.state === HUNT || this.state === HOLD) : this.state === HUNT && !(this.t < this.waitUntil) && (this.lx - j.x) ** 2 + (this.lz - j.z) ** 2 > j.leash * j.leash) { this.state = ROAM; this.goal = -1; this.route.length = 0; }
   }
   // Planting and defusing: walk the last steps, stand still, look at it, hold the key. An enemy in view comes first unless time is short.
   work(me, eyeY, speed, dt) {
     const j = this.job, b = me.body, dx = j.x - b.x, dz = j.z - b.z, d = Math.hypot(dx, dz); if (j.act !== 'plant' && j.act !== 'defuse' || d > 110 || Math.abs(j.y - b.y) > 60) return false;
     if (this.state === FIGHT && !j.force || this.nade || this.t - this.lost < (j.force ? 0 : 0.6)) return false;
-    if (d > 40) { if (!this.world.clear(b.x, b.y + 24, b.z, j.x, j.y + 24, j.z)) return false; this.mx = dx / d; this.mz = dz / d; }
+    if (d < 14) this.handsOn = true; else if (d > 40) this.handsOn = false; // right up to it: the line round a site runs close by some places
+    if (!this.handsOn && (j.act === 'plant' || d > 40)) { if (!this.world.clear(b.x, b.y + 24, b.z, j.x, j.y + 24, j.z)) return false; this.mx = dx / d; this.mz = dz / d; }
     else { this.brake(b, speed); this.cmd.use = speed < 60; this.cmd.duck = j.act === 'defuse' && speed < 60; this.stuckAt = this.t; }
     this.turn(d > 12 ? Math.atan2(-dx, -dz) : this.yaw, d > 40 ? -0.2 : -0.9, 7, 5, 0, 0, dt); return true;
   }
@@ -477,7 +489,7 @@ export class BotBrain {
       if (ok) for (const o of this.allies) if (o.alive !== false && o !== b && (o.x - nav.x[n]) ** 2 + (o.z - nav.z[n]) ** 2 < 150 * 150) ok = false; // taken
       if (ok) break;
     }
-    this.recent[this.recentAt++ & 3] = pick; this.goalLong = long;
+    this.recent[this.recentAt++ & 3] = pick; this.goalLong = long; this.way = (this.rnd() * 1e9) | 1;
     this.nadeRoll = this.rnd();
     if (!this.late && this.rnd() < (this.care ? 0.35 : 0.12)) this.quiet = this.t + this.range(1.5, 4);
     return this.setGoal(b, pick);
@@ -514,7 +526,7 @@ export class BotBrain {
     if (this.state === HUNT && this.sure && this.level > 0 && !(t < this.quiet)) { // slow down for the last corner
       const q = Math.hypot(this.lx - b.x, this.lz - b.z); if (q < 260 && q > 90) c.walk = true;
     }
-    if (t < this.quiet) c.walk = true;
+    if (t < this.quiet || this.job && this.job.quiet && this.state === ROAM && (this.job.x - b.x) ** 2 + (this.job.z - b.z) ** 2 < 160000) c.walk = true; // the last stretch to the meeting place without a sound
   }
 
   arrive(b) {
@@ -555,7 +567,7 @@ export class BotBrain {
         }
         const s = ++this.stuck; this.side = this.rnd() < 0.5 ? -1 : 1;
         if (s >= 4) { this.stuck = 0; this.goal = -1; this.route.length = 0; this.wp = 0; this.state = ROAM; this.sideUntil = t + 0.5; }
-        else { this.jumpAt = t; if (s >= 2) this.duckUntil = t + 0.55; if (s >= 3) { if (this.goal >= 0) this.setGoal(b, this.goal); this.sideUntil = t + 0.3; } }
+        else { this.jumpAt = t; if (s >= 2) this.duckUntil = t + 0.55; if (s >= 3) { this.way = (this.rnd() * 1e9) | 1; if (this.goal >= 0) this.setGoal(b, this.goal); this.sideUntil = t + 0.3; } }
       }
     }
     if (t < this.sideUntil) { const x = this.mx || -Math.sin(this.yaw), z = this.mz || -Math.cos(this.yaw); this.mx = x * 0.4 - z * this.side; this.mz = z * 0.4 + x * this.side; }
@@ -677,6 +689,13 @@ export class BotBrain {
     else if (speed < ACCURATE[w] && Math.abs(wrap(yaw - this.yaw)) < 0.05 + 20 / d) this.cmd.fire = AUTO[w] ? true : this.pulse(RATE[w]);
   }
 
+  // Before going in together, the squad asks for a grenade: the first of its places that can be reached from here gets one.
+  toss(me, eyeY) {
+    const j = this.job, T = j.toss, b = me.body; if (this.thrown >= NADES[this.level] || !(me.nades[T.kind] > 0)) { j.toss = null; return; }
+    if (me.reloading || !b.ground || this.state === FIGHT) return; const p = T.at[T.i++]; if (!p) { j.toss = null; return; }
+    const y = p[4] || 0, d = Math.hypot(p[0] - b.x, p[1] - b.z); this.fxTo = p[0]; this.fyTo = y + 62; this.fzTo = p[1]; if (d < 260 || d > 1150) return;
+    if (this.plan(T.kind, b, eyeY, p[0], y + (T.kind === FLASH ? 70 : 6), p[1], T.kind === FLASH ? 260 : 150, me.nades)) j.toss = null;
+  }
   considerNade(me, eyeY) {
     const t = this.t, L = this.level, b = me.body, N = me.nades, route = this.route, nav = this.nav;
     if (this.thrown >= NADES[L] || t < this.nadeNext || me.reloading || !b.ground || this.state === FIGHT) return;
@@ -690,6 +709,7 @@ export class BotBrain {
       // Flash the corner the route turns round, then follow it in.
       if (N[FLASH] > 0 && (this.sure || L > 1) && this.wp < route.length && gone < 8 && d > 260 && d < 900 && this.nadeRoll > 0.45 - L * 0.1) {
         const n = route[Math.min(this.wp + 1, route.length - 1)], x = nav.x[n], z = nav.z[n], q = Math.hypot(x - b.x, z - b.z);
+        this.fxTo = this.lx; this.fyTo = this.ly + 62; this.fzTo = this.lz;
         if (q > 230 && q < 700 && !this.world.clear(b.x, eyeY, b.z, this.lx, this.ly + 50, this.lz)) this.plan(FLASH, b, eyeY, x, nav.y[n] + 40, z, 130, N);
       }
     } else if (this.state === ROAM && teams && N[SMOKE] > 0 && this.goalLong && this.goal >= 0 && this.nadeRoll < 0.4) {
@@ -714,8 +734,24 @@ export class BotBrain {
       if (r.f < 1) { px += (X - px) * r.f; pz += (Z - pz) * r.f; if ((px - x) ** 2 + (pz - z) ** 2 > miss * miss || (px - b.x) ** 2 + (pz - b.z) ** 2 < 220 * 220) return false; break; }
       px = X; py = Y; pz = Z;
     }
+    if (w !== HE && !this.worthIt(w, b, eyeY, Math.atan2(-dx, -dz), pitch, x, y, z)) return false;
     this.nade = w; this.nadeHeld = -1; this.nadeStart = this.t; this.nadePressed = 0; this.nadeLeft = N[w]; this.nadeYaw = Math.atan2(-dx, -dz); this.nadePitch = pitch; this.nadeX = x; this.nadeY = y; this.nadeZ = z; return true;
   }
+  // Where will it go off, bounces and all? A flash has to be seen by them and not by us, a smoke has to lie where it was meant to.
+  worthIt(w, b, eyeY, yaw, pitch, x, y, z) {
+    const g = FLIGHT, W = this.world, v = THROW.speed, c = Math.cos(pitch + THROW.tilt), sy = Math.sin(yaw), cy = Math.cos(yaw), dyn = W.dyn; let n = 0; W.dyn = NOBODY;
+    g.x = b.x - sy * THROW.ahead; g.y = eyeY - THROW.drop; g.z = b.z - cy * THROW.ahead; g.vx = -sy * c * v; g.vy = Math.sin(pitch + THROW.tilt) * v + THROW.lift; g.vz = -cy * c * v; g.fuse = 1.6;
+    while (g.fuse > 0 || w === SMOKE && n < 160 && g.vx * g.vx + g.vy * g.vy + g.vz * g.vz > 900) { stepNade(W, g, 1 / 48); n++; }
+    W.dyn = dyn; if (w === SMOKE) return (g.x - x) ** 2 + (g.z - z) ** 2 < 32400 && Math.abs(g.y - y) < 60;
+    this.popX = g.x; this.popY = g.y; this.popZ = g.z;
+    for (const o of this.allies) { // the others get a shout and turn away; who is busy, or has only his own ears, must not be in its light
+      if (o === b || o.body === b || o.alive === false || o.brain && o.brain.state !== FIGHT) continue;
+      if ((o.x - g.x) ** 2 + (o.z - g.z) ** 2 < 2.2e6 && W.clear(o.x, o.y + 60, o.z, g.x, g.y + 6, g.z)) return false;
+    }
+    return (x - g.x) ** 2 + (z - g.z) ** 2 < 1e6 && W.clear(this.fxTo, this.fyTo, this.fzTo, g.x, g.y + 6, g.z);
+  }
+  // "Flash!": somebody on our side says so, and gives the place.
+  lookAway(x, z) { this.away = this.t + 1.7; this.awayYaw = Math.atan2(x - this.px, z - this.pz); }
   throwNade(me, speed, dt) {
     const t = this.t, b = me.body, c = this.cmd, w = this.nade;
     if (me.nades && me.nades[w] < this.nadeLeft) return this.nadeDone(t, true);
@@ -732,7 +768,7 @@ export class BotBrain {
   }
   nadeDone(t, ok) {
     if (ok) this.thrown++;
-    if (ok && this.nade === FLASH) { this.away = t + 1.65; this.awayYaw = wrap(this.nadeYaw + (this.rnd() < 0.5 ? -2.4 : 2.4)); this.pauseUntil = t + 1.5; }
+    if (ok && this.nade === FLASH) { this.lookAway(this.popX, this.popZ); this.pauseUntil = t + 1.5; for (const o of this.allies) if (o.brain && o.brain !== this && o.alive !== false) o.brain.lookAway(this.popX, this.popZ); }
     if (ok && this.nade === SMOKE) this.pauseUntil = t + 2; // let it bloom, then cross
     this.nade = 0; this.nadePressed = 0; this.nadeNext = t + (ok ? this.range(10, 18) : 4); this.nadeRoll = this.rnd(); this.huntUntil += 1.5; this.deadline = t + 6;
   }
@@ -748,7 +784,7 @@ export class BotBrain {
     const seen = 1 - Math.exp(-dt / SKILL.lag[L]); s.pvx += (s.vx - s.pvx) * seen; s.pvz += (s.vz - s.pvz) * seen;
     const lag = SKILL.lag[L], ax = dx + (s.pvx - s.vx) * lag, az = dz + (s.pvz - s.vz) * lag;
     const head = s.head && (!s.chest || (this.aimHead && w !== 2 && this.shots < 4)), size = head ? 4.5 : 9;
-    const ay = s.y + s.eye + (head ? 1 : -14) - eyeY, d2 = ax * ax + az * az;
+    const ay = s.y + s.eye + (head ? 1 : s.chest ? -SKILL.low[L] : -8) - eyeY, d2 = ax * ax + az * az;
     this.err = SKILL.err1[L] + (this.err - SKILL.err1[L]) * Math.exp(-dt / SKILL.settle[L]);
     if (t > this.errAt) { this.errAt = t + this.range(0.14, 0.42); this.ex1 = this.gauss(); this.ey1 = this.gauss(); }
     const ease = 1 - Math.exp(-dt * 7); this.ex += (this.ex1 - this.ex) * ease; this.ey += (this.ey1 - this.ey) * ease;
@@ -771,7 +807,8 @@ export class BotBrain {
     if (t > this.strafeUntil) {
       this.strafe = this.rnd() < 0.78 ? -this.strafe : this.strafe; this.strafeUntil = t + (close ? this.range(0.18, 0.45) : this.range(0.25, 0.65)); this.stand = armed && this.rnd() < SKILL.still[L];
     }
-    if (shooting && !run) this.brake(b, speed);
+    if (d > 200 && (!armed && s.vis || w === W.NOVA && d > 560 && this.care) && this.stepBack(b, s)) { /* nothing to shoot with, or nothing that reaches that far: round the corner */ }
+    else if (shooting && !run) this.brake(b, speed);
     else if (!this.stand) {
       const push = !armed ? -0.6 : d > NEAR[w] ? 0.8 : d > 1500 && !SNIPER[w] ? 0.5 : 0;
       this.mx = -uz * this.strafe + ux * push; this.mz = ux * this.strafe + uz * push;
@@ -803,6 +840,18 @@ export class BotBrain {
     if (SNIPER[w] && c.scope && this.scoped < 0.42 - L * 0.07) return;
     if (SNIPER[w] && !c.scope && d > 280 || w === W.NOVA && d > 900) return;
     c.fire = AUTO[w] ? true : this.pulse(RATE[w] * 0.5);
+  }
+  // A place two steps away that this enemy cannot see: one guess, one sight line per call. True while on the way there.
+  stepBack(b, s) {
+    const nav = this.nav, w = this.world;
+    if (this.cover < 0) {
+      if (this.covers++ > 30) return false; let n = nav.at(b.x, b.z, b.y); if (n < 0) return false;
+      for (let k = this.covers & 1; k < 2; k++) { const f = nav.first[n]; n = nav.link[f + (this.rnd() * (nav.first[n + 1] - f) | 0)]; }
+      const x = nav.x[n], y = nav.y[n], z = nav.z[n]; if ((x - s.x) ** 2 + (z - s.z) ** 2 < 22500 || w.clear(s.x, s.y + s.eye, s.z, x, y + 60, z) || !nav.walkable(w, b.x, b.y, b.z, n)) return false;
+      this.cover = n;
+    }
+    const dx = nav.x[this.cover] - b.x, dz = nav.z[this.cover] - b.z, l = Math.hypot(dx, dz); if (l < 14) return false;
+    this.mx = dx / l; this.mz = dz / l; return true;
   }
   // Semi-automatic trigger: pull until the shot goes off (or a short time passes), then let go before the next pull.
   pulse(rest) {

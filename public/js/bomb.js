@@ -1,7 +1,7 @@
 // Bomb defusal inside a running match: joins the rules (rounds.js) and the bots' plan (squad.js) to Game.
 // The host decides everything here; clients only say "I hold the use key" (a flag) and "I want this" (an event).
 import { TICK } from './physics.js';
-import { Rounds, B, T, WHY, HALF, LIMIT, LAST, BLAST, START, ATT, SIDE, bombDamage, packGear, shopping } from './rounds.js';
+import { Rounds, B, T, WHY, HALF, LIMIT, LAST, BLAST, START, ATT, SIDE, bombDamage, packGear, shopping, teamPlan } from './rounds.js';
 import { Squad } from './squad.js';
 import { BombView } from './bombview.js';
 import * as THREE from './vendor/three.module.min.js';
@@ -70,7 +70,9 @@ export class BombMode {
     const key = m.id + ':' + m.round; if (e.shopped === key || m.left > T.freeze - 1 - (+e.id.slice(1) || 0) * .35) return; e.shopped = key; const a = this.attacking(e), R = this.rules, p = R.purse(e.id);
     let awp = true; for (const o of this.g.list) if (o !== e && o.team === e.team && R.purse(o.id).primary === 2) awp = false;
     const point = Math.max(m.sa, m.sb) >= LIMIT - 1, last = point || m.round === HALF || m.round === LAST;
-    for (const i of shopping(p, { attacking: a, last, awp, roll: Math.random(), level: m.diff })) R.buy(e.id, i, a); this.outfit(e);
+    if (this.planKey !== key) { this.planKey = key; this.plans = ['', '', '']; } const plans = this.plans; // the first to shop on either side asks the others
+    if (!plans[e.team] && m.round % HALF !== 1) plans[e.team] = teamPlan(this.g.list.filter(o => o.team === e.team).map(o => R.purse(o.id)), { attacking: a, last, roll: Math.random() });
+    for (const i of shopping(p, { plan: plans[e.team], attacking: a, last, awp, roll: Math.random(), level: m.diff })) R.buy(e.id, i, a); this.outfit(e);
   }
   // Somebody wants something. Only in the freeze, only the living, only for their own money and side.
   buy(e, item) {

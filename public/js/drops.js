@@ -47,10 +47,12 @@ export class Drops {
     if (g.match.mode === 3) { const p = g.bomb.rules.purse(e.id); if (isPrimary(d.w)) { e.swap = p.primary; p.primary = d.w; } else { e.swap = p.secondary; p.secondary = d.w; } if (e.owned) e.gear = packGear(p); }
     if (e.owned) this.got(e, d.w, d.mag, d.res); else g.tellGot(e, d);
   }
+  // A person on his side stands as near to it, or has just put it there: that one is his.
+  wanted(e, d) { const g = this.g; for (const o of g.list) if (o !== e && o.kind !== 'bot' && o.alive && !g.isFoe(o, e) && g.time - d.at < 12 && off(o, d) < Math.min(420, off(e, d) + 120)) return true; return false; }
   // A bot without a real gun goes for one it can see nearby, as a place to be (see BotBrain.takeJob).
   fetch(e) {
     const s = e.gun.slots[0], have = s < 0 ? 0 : RANK[s]; if (have > 2 || !this.list.length || e.use) return null; let best = null, far = 520;
-    for (const d of this.list) { if (!isPrimary(d.w) || RANK[d.w] <= have || Math.abs(e.y - d.y) > REACH_Y) continue; const l = off(e, d); if (l < REACH) { this.grant(e, d.id); return null; } if (l < far && this.g.world.clear(e.x, e.y + 60, e.z, d.x, d.y + 12, d.z)) { far = l; best = d; } }
+    for (const d of this.list) { if (!isPrimary(d.w) || RANK[d.w] <= have || Math.abs(e.y - d.y) > REACH_Y || this.wanted(e, d)) continue; const l = off(e, d); if (l < REACH) { this.grant(e, d.id); return null; } if (l < far && this.g.world.clear(e.x, e.y + 60, e.z, d.x, d.y + 12, d.z)) { far = l; best = d; } }
     if (!best) return null; const j = e.fetching ??= { key: 0, on: true, act: '', x: 0, y: 0, z: 0, fx: NaN, fz: NaN, urgent: false, force: false, long: false, leash: 900, anchor: false }; j.key = -2 - best.id; j.x = best.x; j.y = best.y; j.z = best.z; return j;
   }
 
