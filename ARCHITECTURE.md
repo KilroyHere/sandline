@@ -136,6 +136,8 @@ Every bone's local -Y axis points toward its child joint in bind pose (pelvis/sp
 `model.hit(part, dx,dz, power)` additive flinch of the struck region, 150-300 ms. `model.groundAt = (x,y,z) => height` optional foot planting callback.
 ## render.js actor shader: owned by models agent in phase 2. Must support USE_SKINNING and USE_INSTANCING (instanceMatrix, optional instanceColor) in actorMaterial, all precompiled.
 ## audio.js additions (agent: audio): every onSound name above, plus ricochet, flesh, impact_stone impact_sand impact_wood impact_metal impact_cloth, bullet_crack (near miss), breath of silence rules unchanged.
+Mix: `bus` (own sounds, all gunfire, blasts) goes through the limiter. `infoBus` (sounds with `info`, made by somebody else: steps, reloads, landings, voices, the bomb) goes past it, so your own fire never pushes them down; keep new give-away sounds on it. `uiBus` is feedback.
+`A.draw(w)` own gun comes up. `A.land(..., occ, mat)` adds the floor. `A.step(..., loud = false)`: a walk, heard faintly by yourself and by nobody else. `reloadCues(w, sec)` and `BOLT_AT` hold the moments of the animations in viewmodel.js: change them together. Every map calls `A.setSpace(0..1)` for its own covered places.
 ## Lead: combat.js/weapons.js (materials, penetration, ricochet), physics.js (solid players), game.js/main.js integration.
 
 # Phase 3: tactics

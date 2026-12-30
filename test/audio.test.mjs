@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SOUNDS, SPRITE, cutSprite, SR, render, synth, reverbIR, rng, stepSound, audibility, cutoff, contact, SOUND_SPEED, farness, voiceRate, createAudio } from '../public/js/audio.js';
+import { SOUNDS, SPRITE, cutSprite, SR, render, synth, reverbIR, rng, stepSound, audibility, cutoff, contact, SOUND_SPEED, farness, voiceRate, createAudio, wetness, reloadCues } from '../public/js/audio.js';
 import { readFileSync, statSync, readdirSync } from 'node:fs';
 import { MAT } from '../public/js/map.js';
+import { GUN_IDS, WEAPONS, W } from '../public/js/weapons.js';
 
-const CONTRACT = 'draw dry magout magin bolt scope hit headshot kill hurt knife knifehit pin bounce explosion impact spawn tick win lose click hover chat respawn shell_stone shell_sand shell_wood shell_metal gundrop magdrop bodyfall prop_wood prop_metal prop_ceramic prop_cardboard glass_break pot_break lamp ricochet flesh impact_stone impact_sand impact_wood impact_metal impact_cloth bullet_crack flashbang ears smoke_pop round_start round_win round_lose voice_hurt voice_death gear far0 far1 far2 far3 far4'.split(' ');
+const CONTRACT = 'draw dry magout magin bolt scope hit headshot kill hurt knife knifehit pin bounce explosion impact spawn tick win lose click hover chat respawn shell_stone shell_sand shell_wood shell_metal gundrop magdrop bodyfall prop_wood prop_metal prop_ceramic prop_cardboard glass_break pot_break lamp ricochet flesh impact_stone impact_sand impact_wood impact_metal impact_cloth bullet_crack flashbang ears smoke_pop round_start round_win round_lose voice_hurt voice_death gear far0 far1 far2 far3 far4 rack boltcatch boltpull boltload grip pump shellin beep skull bird'.split(' ');
 const t0 = performance.now(), all = [];
 for (const name of Object.keys(SOUNDS)) for (let v = 0; v < SOUNDS[name].n; v++) all.push({ name, v, data: render(name, v) });
 const total = performance.now() - t0;
@@ -180,21 +181,25 @@ test('distance turns a bark into a boom', () => {
 // Enough of an AudioContext to see what the engine starts, and with which values.
 function fakeContext(log) {
   const param = () => { let v = 0; const p = { get value() { return v; }, set value(x) { assert.ok(Number.isFinite(x)); v = x; } }; for (const m of ['setValueAtTime', 'linearRampToValueAtTime', 'exponentialRampToValueAtTime', 'setTargetAtTime']) p[m] = (x, t) => { assert.ok(Number.isFinite(x) && Number.isFinite(t)); v = x; }; p.cancelScheduledValues = () => {}; return p; };
-  const node = () => { const n = { connect(o) { n.to = o; }, disconnect() {} }; for (const k of ['gain', 'frequency', 'Q', 'threshold', 'knee', 'ratio', 'attack', 'release', 'pan', 'playbackRate', 'positionX', 'positionY', 'positionZ']) n[k] = param(); return n; };
+  const node = () => { const n = { connect(o) { n.to = o; n.first ??= o; }, disconnect() {} }; for (const k of ['gain', 'frequency', 'Q', 'threshold', 'knee', 'ratio', 'attack', 'release', 'pan', 'playbackRate', 'positionX', 'positionY', 'positionZ']) n[k] = param(); return n; };
   return class {
     state = 'running'; currentTime = 0; sampleRate = SR; destination = node(); listener = { setPosition() {}, setOrientation() {} };
-    constructor() { log.ctx = this; for (const k of ['Gain', 'BiquadFilter', 'DynamicsCompressor', 'WaveShaper', 'Convolver', 'Panner', 'StereoPanner']) this['create' + k] = node; }
+    constructor() { log.ctx = this; for (const k of ['Gain', 'BiquadFilter', 'DynamicsCompressor', 'WaveShaper', 'Convolver', 'Panner', 'StereoPanner']) this['create' + k] = () => { const n = node(); n.kind = k; return n; }; }
     createBuffer(c, n) { const d = Array.from({ length: c }, () => new Float32Array(n)); return { length: n, getChannelData: i => d[i] }; }
     createBufferSource() { const n = node(); n.start = t => { assert.ok(!(t < 0)); if (n.buffer.length > 1) log.push(n); }; n.stop = () => { n.stopped = true; }; return n; }
     resume() { return Promise.resolve(); }
   };
 }
 
-test('engine: one cry per burst, silent head shots, walls, bad numbers', async () => {
-  const log = [], keep = globalThis.AudioContext; globalThis.AudioContext = fakeContext(log); let A;
+async function engine(log) {
+  const keep = globalThis.AudioContext; globalThis.AudioContext = fakeContext(log); let A;
   try { A = createAudio(); } finally { if (keep) globalThis.AudioContext = keep; else delete globalThis.AudioContext; }
   for (let i = 0; i < 1500 && !(A.stats.ready && A.stats.ready === A.stats.total); i++) await new Promise(r => setTimeout(r, 5));
-  A.unlock(); A.listener(0, 64, 0, 0, 0); const go = (t, f) => { log.length = 0; log.ctx.currentTime = t; f(); return log.length; };
+  A.unlock(); A.listener(0, 64, 0, 0, 0); return A;
+}
+
+test('engine: one cry per burst, silent head shots, walls, bad numbers', async () => {
+  const log = [], A = await engine(log), go = (t, f) => { log.length = 0; log.ctx.currentTime = t; f(); return log.length; };
   assert.equal(go(1, () => { for (let i = 0; i < 6; i++) A.pain('b1', 30, 100, 60, 0); }), 1, 'a spray is one cry'); const cry = log[0];
   assert.equal(go(1.05, () => A.pain('b2', 30, 100, 60, 0)), 0, 'no choir'); assert.equal(go(1.3, () => A.pain('b2', 30, 100, 60, 0)), 1);
   assert.equal(go(1.4, () => A.die('b1', false, 100, 50, 0)), 2, 'thud and last breath'); assert.ok(cry.stopped, 'death ends the cry of pain');
@@ -203,5 +208,40 @@ test('engine: one cry per burst, silent head shots, walls, bad numbers', async (
   assert.equal(go(7, () => A.shot(0, 500, 60, 0, false)), 1); assert.equal(go(8, () => A.shot(0, 2500, 60, 0, false)), 2, 'near and far layer'); assert.equal(go(9, () => A.shot(0, 0, 0, 0, true)), 1);
   const cut = () => log[0].to.to.frequency.value; go(10, () => A.jump(300, 0, 0, false)); const open = cut(); A.setOccluder(() => .75); go(11, () => A.jump(300, 0, 0, false)); assert.ok(cut() < open / 3, 'a wall muffles'); A.setOccluder(() => NaN); go(12, () => A.jump(300, 0, 0, false)); A.setOccluder(null);
   const e = { alive: true, x: 100, y: 0, z: 0, weapon: 0, reloading: false, scoped: false };
-  assert.equal(go(13, () => A.handling(e, 0, false, false)), 0); assert.equal(go(14, () => A.handling(e, 0, true, false)), 1); assert.equal(go(15, () => A.handling(e, 2, false, false)), 1); assert.equal(go(16, () => A.handling({ ...e, alive: false }, 2, true, true)), 0);
+  assert.equal(go(13, () => A.handling(e, 0, false, false)), 0); assert.equal(go(14, () => A.handling(e, 0, true, false)), 0, 'the game plays a magazine reload, part by part'); assert.equal(go(14.5, () => A.handling({ ...e, weapon: W.NOVA }, W.NOVA, true, false)), 1); assert.equal(go(15, () => A.handling(e, 2, false, false)), 1); assert.equal(go(16, () => A.handling({ ...e, alive: false }, 2, true, true)), 0);
+});
+
+const rms = (x, a = 0, b = x.length) => { let e = 0; for (let i = a; i < b; i++) e += x[i] * x[i]; return Math.sqrt(e / (b - a)); }, dB = x => 20 * Math.log10(x);
+test('levels in order: AWP, Nova, the rifles, the pistols, and the USP well below everything', () => {
+  const level = w => dB(SOUNDS['shot' + w].g * rms(get('shot' + w), 0, SR * .1)), L = Object.fromEntries(GUN_IDS.map(w => [w, level(w)]));
+  for (const w of GUN_IDS) { if (w !== W.AWP) assert.ok(L[W.AWP] > L[w] + 1.5, 'AWP over ' + w); if (w !== W.AWP && w !== W.NOVA) assert.ok(L[W.NOVA] > L[w], 'Nova over ' + w); if (w !== W.USP) assert.ok(L[w] > L[W.USP] + 5, 'USP under ' + w); }
+  for (const n of ['magin', 'bolt', 'rack', 'pin', 'draw', 'pump']) assert.ok(dB(SOUNDS[n].g * rms(get(n), 0, SR * .3)) < L[W.AK] - 5, n + ' is no gunshot');
+});
+
+const power = (x, lo, hi, sr) => band(x, lo, hi, sr) / x.length / (1 << Math.ceil(Math.log2(x.length)));     // per sample, whatever the length
+test('a running enemy at 900 units stands clear of the wind, at the frequencies that tell where he is', () => {
+  const wind = get('wind'), W8 = 8000, air = .05 * Math.sqrt(power(wind, 300, 3000, W8));
+  for (const n of ['step_sand', 'step_stone', 'step_wood', 'step_metal']) for (let v = 0; v < 4; v++) {
+    const x = get(n, v).slice(0, SR * .1), s = SOUNDS[n].g * audibility(SOUNDS[n], 900) * Math.sqrt(power(x, 300, 3000)); assert.ok(dB(s / air) > 12, `${n}#${v} ${dB(s / air).toFixed(1)} dB over the wind`);
+  }
+  assert.ok(wetness(SOUNDS.step_stone, 900) > 1.5 * wetness(SOUNDS.step_stone, 100), 'more echo from afar');
+});
+
+test('engine: enemy steps go round the limiter, are duller behind you, and no two shots of a burst are alike', async () => {
+  const log = [], A = await engine(log), via = n => { const k = []; for (let i = 0; n && i < 12; i++, n = n.first) k.push(n.kind); return k.join(' '); }, limited = n => via(n).includes('DynamicsCompressor');
+  const go = (t, f) => { log.length = 0; log.ctx.currentTime = t; f(); return log[0]; };
+  assert.ok(limited(go(1, () => A.shot(0, 0, 0, 0, true)))); assert.ok(!limited(go(2, () => A.step(4, 300, 0, 0, false)))); assert.ok(limited(go(3, () => A.step(4, 0, 0, 0, true))));
+  assert.ok(!limited(go(3.5, () => A.play('headshot', { x: 300, y: 60, z: 0, near: true }))), 'your own hits stay past it too');
+  const cut = z => go(4 - z / 1e3, () => A.step(4, 0, 0, z, false)).to.to.frequency.value; const ahead = cut(-400), behind = cut(400); assert.ok(behind < .6 * ahead && behind > 2000, `${ahead} ${behind}`);
+  const loud = n => n.to.gain.value; const run = loud(go(6, () => A.step(4, 0, 0, 0, true, true))), walk = loud(go(7, () => A.step(4, 0, 0, 0, true, false))); assert.ok(walk > 0 && walk < .25 * run, 'you hear your own walk, faintly'); assert.equal(go(8, () => A.step(4, 60, 0, 0, false, false)), undefined, 'nobody else does, however close');
+  const shots = []; for (let i = 0; i < 12; i++) { const n = go(10 + i * .1, () => A.shot(0, 0, 0, 0, true)); shots.push([n.buffer, n.playbackRate.value, loud(n)]); }
+  for (let i = 1; i < 12; i++) assert.ok(shots[i][0] !== shots[i - 1][0] && shots[i][1] !== shots[i - 1][1] && shots[i][2] !== shots[i - 1][2]); assert.ok(new Set(shots.map(s => s[0])).size >= 3);
+  A.ambient(false);
+});
+
+test('a reload is heard part by part, and stops when the reload does', async () => {
+  for (const w of GUN_IDS) if (!WEAPONS[w].shells) { const s = WEAPONS[w].reload, q = reloadCues(w, s); assert.ok(q.out >= 0 && q.out < q.in && q.in < q.bolt && q.bolt < s && SOUNDS[q.name], WEAPONS[w].name); }
+  const { Game } = await import('../public/js/game.js'), heard = [], g = { time: 0, eyes: null, A: { play: n => heard.push(n) }, cues: Game.prototype.cues, cue: Game.prototype.cue }, e = { x: 0, y: 0, z: 0, reloading: true };
+  g.cue(e, W.GLOCK, 2.2); for (; g.time < 2.2; g.time += 1 / 60) g.cues(e); assert.deepEqual(heard, ['magout', 'magin', 'rack']);
+  heard.length = 0; g.cue(e, W.AK, 2.4); for (; g.time < 6; g.time += 1 / 60) { if (g.time > 3) e.reloading = false; g.cues(e); } assert.deepEqual(heard, ['magout']);
 });

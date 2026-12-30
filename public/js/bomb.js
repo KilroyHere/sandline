@@ -94,7 +94,7 @@ export class BombMode {
   tick(dt) {
     const g = this.g, R = this.rules, b = R.bomb; if (this.shown < 0) this.shown = b.state; if (b.state !== this.shown) this.changed(this.shown);
     if (!g.host && b.actor) b.progress = Math.min(R.needs(b.actor), b.progress + dt); // smooth between two messages
-    if (b.state === B.planted && g.match.rs === 1 && g.time > this.beepAt) { this.beepAt = g.time + Math.max(.12, .1 + .9 * g.match.left / T.fuse); this.beepOn = g.time + .09; g.A.play('tick', { x: b.x, y: b.y + 8, z: b.z, gain: 2.4 }); }
+    if (b.state === B.planted && g.match.rs === 1 && g.time > this.beepAt) { this.beepAt = g.time + Math.max(.12, .1 + .9 * g.match.left / T.fuse); this.beepOn = g.time + .09; g.A.play('beep', { x: b.x, y: b.y + 8, z: b.z }); }
   }
   // The same on every screen, whoever decided it.
   changed(was) {
