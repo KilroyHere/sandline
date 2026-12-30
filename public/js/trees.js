@@ -20,10 +20,10 @@ export function growWood(trees, m, bark, light) {
       if (k) for (let i = 0; i < sides; i++) { const A = base + i, B = row + i; m.idx.push(A, A + 1, B, B, A + 1, B + 1); } base = row;
     }); };
   for (const [kind, x, y, z, s = 1] of trees) {
-    if (kind === 'cypress') { tube([[x, y - 1, z, 12.5], [x, y + 9, z, 10.4], [x, y + 40, z, 10]], 8, light(x + 14, y + 20, z + 12), .05, .8); continue; } if (kind !== 'olive') continue;
-    const { r, lumps, top } = crown(x, y, z, s), L = light(x + 14, y + 40, z + 12), D = L.map(c => c * .72); // it grows darker up in the leaves
-    tube([[x, y - 2, z, 17.5], [x, y + 6, z, 13.6], [x, y + 20, z, 11.4], [x, y + 40, z, 10.8], [x, y + 62, z, 11.2], [x, y + 74, z, 8]], 9, L, .1, .95); // round the brush, which has a radius of 8
-    for (const [cx, cy, cz, R] of lumps) { const by = cy - R * .2, mx = (r() - .5) * 9, mz = (r() - .5) * 9; tube([[top[0], top[1] - 4, top[2], 5.8 * s], [top[0] + (cx - top[0]) * .5 + mx, top[1] + (by - top[1]) * .42, top[2] + (cz - top[2]) * .5 + mz, 4.1 * s], [cx, by, cz, 1.7 * s]], 6, D, .06, .9); }
+    if (kind === 'cypress') { tube([[x, y - 1, z, 12.5], [x, y + 9, z, 10.4], [x, y + 40, z, 10]], 8, light(x + 14, y + 20, z + 12), .05, .8); continue; } const near = kind === 'olive'; if (!near && kind !== 'bush') continue;
+    const { r, lumps, top } = crown(x, y, z, s), L = near ? light(x + 14, y + 40, z + 12) : [.62, .56, .46], D = L.map(c => c * .72); // it grows darker up in the leaves
+    tube([[x, y - 2, z, 17.5], [x, y + 6, z, 13.6], [x, y + 20, z, 11.4], [x, y + 40, z, 10.8], [x, y + 62, z, 11.2], [x, y + 74, z, 8]], near ? 9 : 5, L, .1, .95); // round the brush, which has a radius of 8
+    for (const [cx, cy, cz, R] of near ? lumps : lumps.slice(0, 3)) { const by = cy - R * .2, mx = (r() - .5) * 9, mz = (r() - .5) * 9; tube([[top[0], top[1] - 4, top[2], 5.8 * s], [top[0] + (cx - top[0]) * .5 + mx, top[1] + (by - top[1]) * .42, top[2] + (cz - top[2]) * .5 + mz, 4.1 * s], [cx, by, cz, 1.7 * s]], 6, D, .06, .9); }
   }
 }
 

@@ -87,6 +87,7 @@ export function builders() {
       if (!(o.win ?? 'nsew').includes(s)) continue; const beams = o.gap ? n * 2 : Math.floor((b - a) / (o.beam ?? 72)); // protruding roof beams
       for (let i = 0; i < beams; i++) {
         const c = a + (b - a) * (i + .5) / beams, y = h - 48;
+        if (!o.gap && y < (o.wy ?? 138) + 72 && Array.from({ length: n }, (_, k) => a + (b - a) * (k + .5) / n).some(w => Math.abs(w - c) < 40)) continue; // on a low house, none across a window
         if (s === 'n') deco(c - 5, z0 - 18, c + 5, z0, y, y + 10, M.wood); if (s === 's') deco(c - 5, z1, c + 5, z1 + 18, y, y + 10, M.wood);
         if (s === 'w') deco(x0 - 18, c - 5, x0, c + 5, y, y + 10, M.wood); if (s === 'e') deco(x1, c - 5, x1 + 18, c + 5, y, y + 10, M.wood);
       }
