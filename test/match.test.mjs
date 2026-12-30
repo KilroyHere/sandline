@@ -79,7 +79,7 @@ test('watching: an onlooker takes no part, sees through living eyes, and leaves 
   for (const mode of ['ffa', 'elim', 'bomb']) {
     const { g } = client(new Hub(), 'w'), held = []; g.view.equip = w => { g.view.weapon = w; }; assert.equal(await g.start({ ...opt({ net: null }, 'Me', { bots: 5, difficulty: 3, gameMode: mode }), watch: true }), true);
     assert.equal(g.list.length, 6); assert.ok(!g.list.includes(g.me) && g.rows().every(r => !r.me && r.bot), 'only bots play'); if (mode !== 'ffa') assert.deepEqual([1, 2].map(t => g.list.filter(e => e.team === t).length), [3, 3]);
-    for (let i = 0; i < 60 * 60; i++) {
+    for (let i = 0; i < 60 * 60 || i < 60 * 240 && !held.includes('Fighting'); i++) { // a careful bomb round can start slowly
       g.frame(1 / 60); const e = g.spec; if (i % 500 === 499) { const n = g.nextSpec(e), back = n && g.nextSpec(n, -1); assert.ok(!n || n.alive && (back === e || !e.alive || n === e)); g.spec = n || e; }
       assert.ok(Object.values(g.cam).every(Number.isFinite)); assert.ok(!g.me.alive && !g.list.includes(g.me));
       if (e?.alive && g.held === e && g.spec === e) { assert.equal(g.view.weapon, e.weapon, 'the gun in view is the gun in hand'); assert.ok(Math.hypot(g.cam.x - e.x, g.cam.z - e.z) < 12); held.push(g.doing(e)); }

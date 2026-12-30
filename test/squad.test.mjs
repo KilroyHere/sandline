@@ -74,3 +74,7 @@ test('a person who walks at a bot standing in a doorway gets through', () => {
     world.dyn = []; world.self = null; assert.ok(t < 3.5, `seed ${s}: ${t}`);
   }
 });
+test('the shotgun gets the closest corner of its site', () => {
+  const S = new Squad(nav, town, rng(4)), R = new Rounds(town.sites), l = five(DEF, 1300, -100); S.lone = false; R.bomb.state = B.carried; R.bomb.carrier = 'x'; l[0].gun.slots = [W.NOVA, 5]; S.plan(l, R, 100, true, 1);
+  const j = l[0].job, H = S.places.sites[j.s].hold.map(h => Math.hypot(h[0] - h[2], h[1] - h[3])); if (S.posts.get(l[0].id).mid) return; assert.equal(H[j.k], Math.min(...H));
+});

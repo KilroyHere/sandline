@@ -1,6 +1,6 @@
 // What each bot is there for in bomb defusal. The host plans a few times a second and hands every bot a job: a place, where to
 // look from there, and what to do on arrival. Moving, aiming and fighting stay with BotBrain. No drawing, no network.
-import { B, T, ATT, DEF } from './rounds.js';
+import { B, T, ATT, DEF } from './rounds.js'; import { W } from './weapons.js';
 
 // The places come from the map, as `plan`: { sites: [A, B], mid, safe }, every place [x, z, look x, look z, floor height if not 0].
 //   sites[i].rally: 5, where attackers gather. plant: 3, where the bomb goes. hold: 5, where defenders wait, out of sight from the rally and
@@ -89,8 +89,8 @@ export class Squad {
     const near = this.near, size = this.size, n = bots.length, posts = this.posts, S = this.sites; near[0] = near[1] = 0; let heard = 0;
     for (const o of list) {
       if (o.team === team || !o.alive) continue; const s = Math.hypot(o.x - S[0].x, o.z - S[0].z) < Math.hypot(o.x - S[1].x, o.z - S[1].z) ? 0 : 1, d = Math.hypot(o.x - S[s].x, o.z - S[s].z); if (d > 1100) continue;
-      let how = 0; for (const e of bots) if (e.brain?.target?.id === o.id) { how = o.id === b.carrier ? 3 : 1; break; } else if (d < 900 && Math.hypot(o.vx || 0, o.vz || 0) > 145 && Math.hypot(o.x - e.x, o.z - e.z) < EAR) how = -1;
-      if (how > 0) near[s] += how; else if (how && !(heard >> s & 1)) { heard |= 1 << s; near[s]++; } // feet are feet, one pair or four. The one with the bomb tells where they are going
+      let how = 0; for (const e of bots) if (e.brain?.target?.id === o.id) { how = d > 750 ? -1 : o.id === b.carrier ? 3 : 1; break; } else if (d < 900 && Math.hypot(o.vx || 0, o.vz || 0) > 145 && Math.hypot(o.x - e.x, o.z - e.z) < EAR) how = -1;
+      if (how > 0) near[s] += how; else if (how && !(heard >> s & 1)) { heard |= 1 << s; near[s]++; } // feet are feet, one pair or four, and so are people far outside. The one with the bomb at the door tells where they are going
     }
     for (let s = 0; s < 2; s++) if (near[s]) { if (now - this.alarm[s] > 9) this.since[s] = now; size[s] = now - this.alarm[s] > 9 ? near[s] : Math.max(size[s], near[s]); this.alarm[s] = now; } else if (now - this.alarm[s] > 9) size[s] = 0;
     const hot = size[0] === size[1] ? -1 : size[0] > size[1] ? 0 : 1; // noise at both: everybody stays where he is
@@ -104,7 +104,8 @@ export class Squad {
     bots.forEach((e, i) => {
       const p = posts.get(e.id), help = hot >= 0 && !p.mid && p.s !== hot && (size[hot] > 3 && now > this.since[hot] + 6 || c[1 - hot] > 1 && i === bots.findIndex(o => posts.get(o.id).s !== hot && !posts.get(o.id).mid)), s = help || p.mid ? hot : p.s;
       if (p.mid && hot < 0) return this.set(e, '', this.places.mid[this.shift & 1], false, false, 500);
-      let slot = p.slot; for (let k = 0; k < 5 && bots.some(o => o !== e && o.job?.on && o.job.s === s && o.job.k === slot); k++) slot = (slot + 1) % 5; // a corner of his own
+      let slot = p.slot; if (e.gun?.slots?.[0] === W.NOVA) this.places.sites[s].hold.forEach((h, k, l) => { if (Math.hypot(h[0] - h[2], h[1] - h[3]) < Math.hypot(l[slot][0] - l[slot][2], l[slot][1] - l[slot][3])) slot = k; }); // a shotgun wants the closest corner
+      for (let k = 0; k < 5 && bots.some(o => o !== e && o.job?.on && o.job.s === s && o.job.k === slot); k++) slot = (slot + 1) % 5; // a corner of his own
       const j = this.set(e, '', this.places.sites[s].hold[slot], help || p.mid, false, 0); j.s = s; j.k = slot;
     });
   }
