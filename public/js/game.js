@@ -689,7 +689,7 @@ export class Game {
   }
   poseModel(e, dt) {
     const S = this.pose ??= { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, ground: true, duckAmt: 0, reloading: false, alive: true, protect: false };
-    S.x = e.rx ?? e.x; S.y = e.kind === 'me' ? e.y : e.ry ?? e.y; S.z = e.rz ?? e.z; S.yaw = e.yaw; S.pitch = e.pitch; S.vx = e.vx; S.vz = e.vz; S.ground = e.ground; S.duckAmt = e.duckAmt; S.reloading = e.reloading; S.alive = e.alive; S.hp = e.hp; S.protect = e.protect; S.stride = this.stepOf(e); e.model.update(dt, S); if (e.alive) e.hull = e.model.hull(e.hull);
+    S.x = e.rx ?? e.x; S.y = e.kind === 'me' ? e.y : e.ry ?? e.y; S.z = e.rz ?? e.z; S.yaw = e.kind === 'bot' && e.prev.yaw !== undefined ? lerpA(e.prev.yaw, e.yaw, e.frac) : e.yaw; S.pitch = e.pitch; S.vx = e.vx; S.vz = e.vz; S.ground = e.ground; S.duckAmt = e.duckAmt; S.reloading = e.reloading; S.alive = e.alive; S.hp = e.hp; S.protect = e.protect; S.stride = this.stepOf(e); e.model.update(dt, S); if (e.alive) e.hull = e.model.hull(e.hull);
   }
   floorY(e) { if (e.ground) return e.ry ?? e.y; const r = this.world.trace(e.x, e.y + 10, e.z, e.x, e.y - 200, e.z); return e.y + 10 - 210 * r.f; }
   nadeDraw(dt) { for (let i = 0; i < 6; i++) { const m = this.nadeMeshes[i], g = this.nades[i]; m.visible = !!g; if (!g) continue; m.geometry = this.nadeGeo[g.kind]; m.position.set(g.x, g.y, g.z); g.spin += dt * Math.min(14, Math.hypot(g.vx, g.vz) * .03); m.rotation.set(g.spin, g.spin * .7, 0); } }

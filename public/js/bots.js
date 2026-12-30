@@ -232,7 +232,7 @@ export class BotBrain {
     this.nade = 0; this.nadeHeld = -1; this.nadeStart = 0; this.nadePressed = 0; this.nadeLeft = 0; this.nadeYaw = this.nadePitch = 0;
     this.thrown = 0; this.nadeNext = this.t + this.range(4, 9); this.nadeTry = 0; this.nadeRoll = 1; this.away = this.pauseUntil = -9; this.awayYaw = 0;
     this.sprayUntil = -9; this.blind = 0; this.blindFire = -9; this.blindYaw = 0; this.blindBack = false;
-    this.care = this.late = false; this.hp = 100; this.sent = 0; this.blocked = false; this.yieldUntil = this.asideUntil = -9; this.jam = 0; this.passSide = 1; this.asideX = this.asideZ = this.pressedAt = 0;
+    this.care = this.late = false; this.hp = 100; this.sent = 0; this.blocked = false; this.yieldUntil = this.asideUntil = this.stepUntil = -9; this.halting = false; this.stepX = this.stepZ = 0; this.wayX = this.wayZ = 0; this.wayAt = -9; this.jam = 0; this.passSide = 1; this.asideX = this.asideZ = this.pressedAt = 0;
     this.friends.fill(null); this.friendAt = 0;
     this.cover = -1; this.covers = 0; this.handsOn = this.crossing = false;
     this.job = null; this.jobKey = -1; this.way = (this.rnd() * 1e9) | 1;
@@ -279,7 +279,7 @@ export class BotBrain {
     if (this.sound) this.listen(b);
 
     c.jump = c.duck = c.walk = c.fire = c.reload = c.scope = c.use = false; c.autoHop = false;
-    this.mx = this.mz = 0;
+    this.mx = this.mz = 0; this.halting = false;
     const T = this.target;
     if (T) this.state = FIGHT;
     else if (this.state === FIGHT) { this.state = HUNT; this.goal = -1; }
@@ -302,6 +302,7 @@ export class BotBrain {
     this.giveWay(b);
     if (!frozen) this.unstick(b, speed);
 
+    if (b.ground && !this.blocked) this.settle(t); // squeezing past somebody comes first
     // world direction to keys
     const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
     c.f = -sy * this.mx - cy * this.mz; c.s = cy * this.mx - sy * this.mz;
@@ -561,8 +562,14 @@ export class BotBrain {
     this.holdA = p / 12 * TAU + 0.13; this.holdB = (q < 0 ? p : q) / 12 * TAU + 0.13; this.holdLen = this.rays[p]; this.scan = -1;
   }
 
+  // Fingers are not that quick: nobody turns right round and back again within a fifth of a second. Until then the keys are let go.
+  settle(t) {
+    const l = Math.hypot(this.mx, this.mz); if (l < 0.05) return; const x = this.mx / l, z = this.mz / l;
+    if (this.wayX * x + this.wayZ * z < -0.17) { if (t - this.wayAt < 0.2) { this.mx = this.mz = 0; return; } this.wayAt = t; }
+    this.wayX = x; this.wayZ = z;
+  }
   brake(b, speed) { // tap the opposite keys until nearly still
-    if (speed > 38 && b.ground) { this.mx = -b.vx / speed; this.mz = -b.vz / speed; } else this.mx = this.mz = 0;
+    this.halting = true; if (speed > 38 && b.ground) { this.mx = -b.vx / speed; this.mz = -b.vz / speed; } else this.mx = this.mz = 0;
   }
 
   unstick(b, speed) {
@@ -651,6 +658,7 @@ export class BotBrain {
     this.blocked = false; if (this.state === FIGHT && this.burst > 0) return;
     const list = this.world.dyn && this.world.dyn.length ? this.world.dyn : this.allies, t = this.t; let m = Math.sqrt(this.mx * this.mx + this.mz * this.mz), pressed = false;
     if (t < this.asideUntil && this.state !== FIGHT && !this.nade && !this.cmd.use) { this.mx = this.asideX; this.mz = this.asideZ; return; }
+    if (t < this.stepUntil && this.state !== FIGHT && this.halting) { this.mx = this.stepX; this.mz = this.stepZ; return; }
     for (let i = 0; i < list.length; i++) {
       const o = list[i]; if (o === b || o.body === b || o.alive === false) continue;
       const rx = o.x - b.x, rz = o.z - b.z, d2 = rx * rx + rz * rz; if (d2 > 9216 || d2 < 1 || Math.abs(o.y - b.y) > 70) continue;
@@ -658,7 +666,7 @@ export class BotBrain {
       const d = Math.sqrt(d2), nx = rx / d, nz = rz / d, ox = o.vx ?? o.body?.vx ?? 0, oz = o.vz ?? o.body?.vz ?? 0;
       if (m < 0.1) {
         if (this.state !== FIGHT && d < 80 && -(ox * nx + oz * nz) > 50) { // they want to get past
-          const q = Math.sqrt(ox * ox + oz * oz), side = (rx * oz - rz * ox) > 0 ? 1 : -1; if (o.brain) { this.mx = oz / q * side; this.mz = -ox / q * side; m = 1; } else this.aside(b, ox / q, oz / q, side);
+          const q = Math.sqrt(ox * ox + oz * oz), side = (rx * oz - rz * ox) > 0 ? 1 : -1; if (o.brain) { this.stepX = this.mx = oz / q * side; this.stepZ = this.mz = -ox / q * side; this.stepUntil = t + 0.25; m = 1; } else this.aside(b, ox / q, oz / q, side);
         } else if (this.state !== FIGHT && !o.brain && d < 56 && o.yaw === o.yaw && nx * Math.sin(o.yaw) + nz * Math.cos(o.yaw) > 0.6) { // a person stands right there, looking at us: he cannot get past
           if (!this.pressedAt) this.pressedAt = t; if (t - this.pressedAt > 0.35) this.aside(b, -Math.sin(o.yaw), -Math.cos(o.yaw), (rz * Math.sin(o.yaw) - rx * Math.cos(o.yaw)) > 0 ? 1 : -1);
           pressed = true;
@@ -828,9 +836,9 @@ export class BotBrain {
     if (isNade(w)) { this.mx = -uz * this.strafe; this.mz = ux * this.strafe; return; } // still holding a grenade
     if (w === 6) { this.mx = ux; this.mz = uz; c.fire = d < 66 && offYaw < 0.4 && this.pulse(0.12); return; }
     const close = d < 260, run = NEAR[w] ? d < 520 : close && this.shots < 12;
-    const shooting = armed && (this.burst > 0 || t > this.pause - 0.13);
+    const shooting = armed && (this.burst > 0 || t > this.pause - (speed < 60 ? 0.28 : 0.13)); // no time for a step before the next burst: stay put
     if (t > this.strafeUntil) {
-      this.strafe = this.rnd() < 0.78 ? -this.strafe : this.strafe; this.strafeUntil = t + (close ? this.range(0.18, 0.45) : this.range(0.25, 0.65)); this.stand = armed && this.rnd() < SKILL.still[L];
+      this.strafe = this.rnd() < 0.78 ? -this.strafe : this.strafe; this.strafeUntil = t + (close ? this.range(0.3, 0.6) : this.range(0.35, 0.8)); this.stand = armed && this.rnd() < SKILL.still[L];
     }
     this.crossing = d > 1200 && this.level > 0 && this.job !== null && this.job.anchor && (this.job.x - b.x) ** 2 + (this.job.z - b.z) ** 2 > 14400;
     if (this.crossing && this.runOn(b)) { this.burst = 0; this.pause = t; return; } // not a duel to stop for on the way to a post

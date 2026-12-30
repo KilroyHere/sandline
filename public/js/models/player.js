@@ -167,7 +167,7 @@ export class PlayerModel {
 
   reset() {
     this.fall.active = false; this.ragdoll = false; this.strike = 0; this.swap = 0; this.clock = Math.random() * 20; this.lungs = this.clock; this.effort = 0; this.breath = 0; this.kneel = 0; this.limp = 0; this.limpSide = 1; this.brace = 0; this.hurt = 0; this.rest = 0; this.quiet = 9; this.wx = 0; this.wz = 0;
-    this.phase = 0; this.gait = 0; this.legYaw = 0; this.airborne = 0; this.duck = 0; this.reload = 0; this.reloadClock = 0; this.vx = 0; this.vz = 0; this.ax = 0; this.az = 0;
+    this.phase = 0; this.steady = 0; this.gait = 0; this.legYaw = 0; this.airborne = 0; this.duck = 0; this.reload = 0; this.reloadClock = 0; this.vx = 0; this.vz = 0; this.ax = 0; this.az = 0;
     this.moving = false; this.backwards = false; this.dirX = 0; this.dirZ = -1; this.wasGround = true; this.fallSpeed = 0; this.lastY = null; this.fresh = true; this.headYaw = 0; this.lastYaw = null;
     for (const s of this.springs) s.reset();
     this.mesh.boundingSphere.center.set(0, 36, 0);
@@ -260,15 +260,16 @@ export class PlayerModel {
   updateHeading(dt, lx, lz, speed) {
     let goal = 0;
     if (speed > 25) {
-      const k = this.dirX * lx + this.dirZ * lz < -0.3 * speed ? 1 : approach(14, dt); // a reversal is a new direction, not a turn
+      const back = this.dirX * lx + this.dirZ * lz < -0.3 * speed, k = back ? 1 : approach(14, dt); // a reversal is a new direction, not a turn
+      this.steady = back ? 0 : Math.min(1, this.steady + dt * 1.6);
       this.dirX += (lx / speed - this.dirX) * k; this.dirZ += (lz / speed - this.dirZ) * k;
       const l = Math.hypot(this.dirX, this.dirZ) || 1; this.dirX /= l; this.dirZ /= l;
       let a = Math.atan2(-this.dirX, -this.dirZ);
       this.backwards = Math.abs(a) > (this.backwards ? 1.45 : 1.85); // hysteresis keeps pure strafes from flickering
       if (this.backwards) a = angleDelta(a - PI);
-      goal = clamp(a, -0.95, 0.95);
-    } else goal = angleDelta((this.legs[0].yaw + this.legs[1].yaw) / 2 - this.root.rotation.y) * 0.6 || 0;
-    this.legYaw += clamp(goal - this.legYaw, -1, 1) * approach(10, dt);
+      const most = 0.38 + 0.57 * smooth(this.steady); goal = clamp(a, -most, most); // side steps keep the hips on the target; only a longer run that way turns them
+    } else { this.steady = Math.max(0, this.steady - dt * 4); goal = angleDelta((this.legs[0].yaw + this.legs[1].yaw) / 2 - this.root.rotation.y) * 0.6 || 0; }
+    this.legYaw += clamp(goal - this.legYaw, -0.6, 0.6) * approach(8, dt);
   }
 
   /** Decides which foot is on the ground and moves the other one. Foot positions are world space. */
@@ -280,28 +281,31 @@ export class PlayerModel {
     if (moving && !this.moving) { // the trailing foot leaves first
       const back = l => (l.x - s.x) * wx + (l.z - s.z) * wz;
       this.phase = back(legs[0]) < back(legs[1]) ? duty : (duty + 0.5) % 1;
+      for (const l of legs) if (!l.down) this.liftOff(l, 0); // a foot in the air goes on from where it is
     }
     if (!moving && this.moving && ground && this.gait > 0.5) { this.brace = 1; this.braceX = wx; this.braceZ = wz; this.braceFoot = (legs[0].x - legs[1].x) * wx + (legs[0].z - legs[1].z) * wz > 0 ? -1 : 1; } // the front foot takes the weight
+    if (!moving && this.moving) for (const l of legs) if (!l.down) this.liftOff(l, 0);
     this.moving = moving;
     if (moving) {
       this.phase = (this.phase + speed * dt / stride) % 1;
       if (s.stride >= 0) { let e = s.stride - this.phase * 2 % 1; e -= Math.round(e); this.phase = (this.phase + e * 0.5 * approach(4, dt) + 1) % 1; } // feet land when the footstep sounds
     }
     this.stance = duty * PI;
-    const narrow = 1 - run * 0.55, heading = yaw + (moving ? this.legYaw : 0);
+    const narrow = 1 - run * 0.55, heading = yaw + (moving ? this.legYaw : 0), pass = moving ? this.dirX * (1 - Math.abs(this.legYaw) / 1.1) * 4 : 0, most = (420 + speed * 2) * dt; // pass: sideways, one foot goes in front of the other and not through it
+    const slack = 11 + 13 * clamp(Math.max(-(this.ax * this.vx + this.az * this.vz) / Math.max(speed, 30) / 500, 1.4 - speed / 100), 0, 1); // a foot planted too far ahead is left alone, he comes to it; starting and stopping he leans over the planted foot and does not drag it
     for (const l of legs) {
       const { side } = l, splay = -side * 0.16;
       // Where this foot wants to stand when the body is at rest.
-      const rx = side * (5.4 * narrow + duck * 1.2), rz = moving ? 0 : side > 0 ? 3.4 + duck * 9.5 : -2.6 - duck * 5.5, c = Math.cos(heading), n = Math.sin(heading);
+      const rx = side * (5.4 * narrow + duck * 1.2), rz = moving ? side * pass : side > 0 ? 3.4 + duck * 9.5 : -2.6 - duck * 5.5, c = Math.cos(heading), n = Math.sin(heading);
       let tx = s.x + rx * c + rz * n, tz = s.z + rz * c - rx * n;
       if (!moving && this.brace > 0.35 && side === this.braceFoot) { tx += this.braceX * 8; tz += this.braceZ * 8; }
-      l.pitch = 0;
+      l.pitch = 0; const ox = l.x, oz = l.z, high = l.lift;
       if (still) { this.plant(l, tx, tz, heading + splay, s.y, ground); if (ground) continue; l.down = true; l.lift = 0; continue; }
       let u = this.phase + (side > 0 ? 0.5 : 0); if (u >= 1) u -= 1;
       if (moving && u < duty) {
         if (!l.down) { l.down = true; l.lift = 0; }
         const t = u / duty, ix = tx + wx * (ahead - t) * contact, iz = tz + wz * (ahead - t) * contact, d = Math.hypot(ix - l.x, iz - l.z);
-        if (d > 60) this.plant(l, ix, iz, heading, s.y, true); else if (d > 11) { const k = (1 - 11 / d) * approach(16, dt); l.x += (ix - l.x) * k; l.z += (iz - l.z) * k; } // sharp turns only
+        if (d > 120) this.plant(l, ix, iz, heading, s.y, true); else if (d > slack && (d > 45 || (ix - l.x) * wx + (iz - l.z) * wz > -0.5 * d)) { const k = Math.min((1 - slack / d) * approach(16, dt), most / d); l.x += (ix - l.x) * k; l.z += (iz - l.z) * k; } // sharp turns only
         l.pitch = t > 0.55 ? -(t - 0.55) * (0.7 + run * 1.0) : 0.26 * run * Math.max(0, 1 - t * 5);
         if (this.backwards) l.pitch *= -0.35;
         l.lift = l.pitch < 0 ? Math.sin(-l.pitch) * TOE : 0;
@@ -314,20 +318,21 @@ export class PlayerModel {
         tx += s.vx * left + wx * contact * ahead; tz += s.vz * left + wz * contact * ahead;
         this.swing(l, t, tx, tz, heading + splay * 0.4, s.y, Math.pow(t, 1 - 0.12 * run)); // running, the knee folds and pulls the foot through as soon as it is off
         const far = (l.x - s.x) * wx + (l.z - s.z) * wz - 17; if (far > 0 && run > 0) { l.x -= wx * far * 0.6 * run; l.z -= wz * far * 0.6 * run; } // the shin hangs from a bent knee, it is not thrown out in front
-        const high = Math.sin(PI * Math.pow(t, 0.8 + run * 0.08)); // the heel comes up behind, then the knee carries the foot through
-        l.lift = high * (2.6 + run * (this.backwards ? 6 : 11.5)) * (1 - duck * 0.35) + (1 - t) * (0.7 + run) * TOE * 0.4;
-        l.pitch = this.backwards ? high * 0.25 : -1.0 * run * Math.sin(PI * Math.min(1, t * 1.3)) * (t < 0.77 ? 1 : 0) - (0.32 + 0.42 * run) * Math.max(0, 1 - t * 4) + 0.26 * run * t * t;
+        const go = Math.hypot(l.x - ox, l.z - oz); if (go > most && go < 120) { l.x = ox + (l.x - ox) * most / go; l.z = oz + (l.z - oz) * most / go; } // no leg is quicker than this, however suddenly he turns round
+        const arc = Math.sin(PI * Math.pow(t, 0.8 + run * 0.08)); // the heel comes up behind, then the knee carries the foot through
+        l.lift = arc * (2.6 + run * (this.backwards ? 6 : 11.5)) * (1 - duck * 0.35) + (1 - t) * (0.7 + run) * TOE * 0.4;
+        l.pitch = this.backwards ? arc * 0.25 : -1.0 * run * Math.sin(PI * Math.min(1, t * 1.3)) * (t < 0.77 ? 1 : 0) - (0.32 + 0.42 * run) * Math.max(0, 1 - t * 4) + 0.26 * run * t * t;
         continue;
       }
       if (l.down) l.lift = 0;
       // Standing: finish the step in progress, then correct one foot at a time when it has drifted off.
       const other = legs[side > 0 ? 0 : 1], off = Math.hypot(tx - l.x, tz - l.z), twist = Math.abs(angleDelta(heading + splay - l.yaw));
-      if (off > 60) { this.plant(l, tx, tz, heading + splay, s.y, true); continue; }
+      if (off > 120) { this.plant(l, tx, tz, heading + splay, s.y, true); continue; }
       if (l.down && other.down && (off > 5.2 || twist > 0.62)) this.liftOff(l, 0);
       if (!l.down) {
         l.t = Math.min(1, l.t + dt / STEP_TIME);
         this.swing(l, l.t, tx, tz, heading + splay, s.y);
-        l.lift = Math.sin(PI * l.t) * Math.min(3, 1 + off * 0.12); l.pitch = -0.25 * Math.sin(PI * l.t) * (1 - l.t);
+        l.lift = Math.max(Math.sin(PI * l.t) * Math.min(3, 1 + off * 0.12), l.t < 1 ? high - 90 * dt : 0); l.pitch = -0.25 * Math.sin(PI * l.t) * (1 - l.t);
         if (l.t >= 1) { l.down = true; l.lift = 0; l.pitch = 0; }
       }
       if (side > 0 && duck > 0.02) { const up = 0.85 * duck + 0.3 * this.kneel; l.pitch -= up; l.lift += Math.sin(up) * TOE; } // rear heel up when kneeling
