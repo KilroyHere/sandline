@@ -442,6 +442,10 @@ async function staticWorld(brushes, world) {
   for (let i = 0; i < n; i++) if (nl[i * 4 + 3] === LAYER.pave) { let near = 0; if (g.nor[i * 3 + 1] > .9) { const x = g.pos[i * 3], y = g.pos[i * 3 + 1], z = g.pos[i * 3 + 2]; for (const b of dunes) if (Math.abs(b.y1 - y) < 1) near = Math.max(near, 1 - Math.hypot(Math.max(b.min[0] - x, 0, x - b.max[0]), Math.max(b.min[2] - z, 0, z - b.max[2])) / 130); } tinted[i * 4 + 3] = 127.5 + near * 127; }
   return { parts: [g.pos, nl, g.uv, tinted, g.idx, lm, g.edge], pos: g.pos, nor: g.nor, light, map: lightTexture(map, g.height) };
 }
+function around(pos, list) { // the box round these corners
+  let a = 1e9, b = 1e9, c = 1e9, d = -1e9, e = -1e9, f = -1e9; for (let k = 0; k < list.length; k++) { const i = list[k] * 3, x = pos[i], y = pos[i + 1], z = pos[i + 2]; if (x < a) a = x; if (x > d) d = x; if (y < b) b = y; if (y > e) e = y; if (z < c) c = z; if (z > f) f = z; }
+  return new THREE.Box3(new THREE.Vector3(a, b, c), new THREE.Vector3(d, e, f));
+}
 // The walls and what is fixed to them in one set of buffers, triangles sorted into a coarse grid. The chunks draw front to back, off-screen ones are skipped.
 function chunked(parts, extra, BOUNDS) {
   const [pos, nl, uv, light, from, lm, edge] = parts.map((a, i) => { const b = extra[i], out = new a.constructor(a.length + b.length); out.set(a); out.set(b, a.length); if (i === 4) for (let k = a.length, n = parts[0].length / 3; k < out.length; k++) out[k] += n; return out; });
@@ -454,7 +458,7 @@ function chunked(parts, extra, BOUNDS) {
   for (const bin of bins) {
     if (!bin.length) continue; idx.set(bin, o);
     const c = new THREE.BufferGeometry(); for (const k in all.attributes) c.setAttribute(k, all.attributes[k]); c.setIndex(all.index); c.setDrawRange(o, bin.length); o += bin.length;
-    const box = new THREE.Box3(), v = new THREE.Vector3(); for (const i of bin) box.expandByPoint(v.fromArray(pos, i * 3)); c.boundingBox = box; c.boundingSphere = box.getBoundingSphere(new THREE.Sphere()); chunks.push(c);
+    const box = around(pos, bin); c.boundingBox = box; c.boundingSphere = box.getBoundingSphere(new THREE.Sphere()); chunks.push(c);
   }
   return { all, chunks };
 }
@@ -515,7 +519,7 @@ function skyline(m, map) {
 }
 
 // Palm crowns and strings of pennants, all in one mesh that sways in the vertex shader.
-const tmpV = new THREE.Vector3(), tmpM = new THREE.Matrix4(), tmpF = new THREE.Frustum();
+const tmpM = new THREE.Matrix4(), tmpF = new THREE.Frustum();
 // before leaves are drawn: only from the first strip in view to the last
 const inView = strips => function (gl, scene, camera) {
   tmpF.setFromProjectionMatrix(tmpM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); let a = 0, b = 0;
@@ -563,13 +567,14 @@ function foliage({ palms, bunting = [], trees = [] }, extra) {
   }
   extra(tri);
   // what is cut out goes last and gets a shader of its own: one that can discard makes the chip shade all that lies behind, too
-  const whole = [], open = []; for (let i = 0; i < pos.length / 3; i += 3) (nor[i * 4 + 3] === CUT.sprig || nor[i * 4 + 3] === CUT.spray ? open : whole).push(i, i + 1, i + 2);
-  const strip = i => Math.floor(pos[i * 3] / 160); for (const list of [whole, open]) list.sort((a, b) => strip(a - a % 3) - strip(b - b % 3) || a - b); // strips across the map, for inView
-  const order = [...whole, ...open], pick = (list, n, T) => { const out = new T(order.length * n); order.forEach((i, k) => { for (let c = 0; c < n; c++) out[k * n + c] = list[i * n + c]; }); return out; };
+  // Both in strips across the map, so that only those in view need drawing
+  const W = 160, bins = [new Map(), new Map()]; for (let i = 0; i < pos.length / 3; i += 3) { const b = bins[+(nor[i * 4 + 3] === CUT.sprig || nor[i * 4 + 3] === CUT.spray)], k = Math.floor(pos[i * 3] / W); if (!b.has(k)) b.set(k, []); b.get(k).push(i, i + 1, i + 2); }
+  const n = pos.length / 3, order = new Uint32Array(n); let o = 0;
+  const [whole, open] = bins.map(b => { const from = o, strips = [...b.keys()].sort((p, q) => p - q).map(k => { const list = b.get(k), box = around(pos, list), start = o; order.set(list, o); o += list.length; return { from: start, to: o, box: box.expandByScalar(12) }; }); return { from, count: o - from, strips }; }); // 12: the wind
+  const pick = (list, c, T) => { const out = new T(n * c); for (let k = 0, q = 0; k < n; k++) for (let p = order[k] * c, e = p + c; p < e; p++) out[q++] = list[p]; return out; };
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pick(pos, 3, Float32Array), 3)); g.setAttribute('normal', new THREE.BufferAttribute(pick(nor, 4, Int8Array), 4, true)); g.setAttribute('color', new THREE.BufferAttribute(pick(col, 4, Uint8Array), 4, true));
   const part = (from, count) => { if (!count) return null; const h = new THREE.BufferGeometry(); for (const k in g.attributes) h.setAttribute(k, g.attributes[k]); h.setDrawRange(from, count); return h; };
-  const strips = (list, start) => { const out = []; list.forEach((i, k) => { let t = out.at(-1); if (!t || t.id !== strip(i - i % 3)) out.push(t = { id: strip(i - i % 3), from: start + k, to: 0, box: new THREE.Box3() }); t.to = start + k + 1; t.box.expandByPoint(tmpV.fromArray(pos, i * 3)); }); for (const t of out) t.box.expandByScalar(12); return out; }; // the wind
-  return { all: g, whole: part(0, whole.length), open: part(whole.length, open.length), wholeStrips: strips(whole, 0), openStrips: strips(open, whole.length) };
+  return { all: g, whole: part(whole.from, whole.count), open: part(open.from, open.count), wholeStrips: whole.strips, openStrips: open.strips };
 }
 
 // ------------------------------------------------------------------ baked light lookup

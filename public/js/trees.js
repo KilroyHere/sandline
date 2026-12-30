@@ -33,7 +33,9 @@ export function growTrees(trees, pos, nor, col) {
   let r = rng(31), cut = CUT.none; const put = (p, n, c, w) => { pos.push(p[0], p[1], p[2]); nor.push(n[0] * 127, n[1] * 127, n[2] * 127, cut); for (let k = 0; k < 3; k++) col.push(Math.sqrt(Math.min(1, c[k])) * 255); col.push(w * 255); };
   // a sprig: a triangle from p along d, lit as part of the crown (n), so crowns read as round masses and not as confetti
   const leaf = (p, d, len, wide, n, c, w) => { let sx = d[1] * n[2] - d[2] * n[1], sy = d[2] * n[0] - d[0] * n[2], sz = d[0] * n[1] - d[1] * n[0]; const l = Math.hypot(sx, sy, sz) || 1, k = wide / l; sx *= k; sy *= k; sz *= k;
-    put([p[0] - sx, p[1] - sy, p[2] - sz], n, c, w); put([p[0] + sx, p[1] + sy, p[2] + sz], n, c, w); put([p[0] + d[0] * len, p[1] + d[1] * len, p[2] + d[2] * len], n, [c[0] * 1.25, c[1] * 1.25, c[2] * 1.3], Math.min(1, w + .1)); };
+    const X = n[0] * 127, Y = n[1] * 127, Z = n[2] * 127, a = Math.sqrt(Math.min(1, c[0])) * 255, b = Math.sqrt(Math.min(1, c[1])) * 255, e = Math.sqrt(Math.min(1, c[2])) * 255; w *= 255; // all three corners at once: there are tens of thousands of these
+    pos.push(p[0] - sx, p[1] - sy, p[2] - sz, p[0] + sx, p[1] + sy, p[2] + sz, p[0] + d[0] * len, p[1] + d[1] * len, p[2] + d[2] * len); nor.push(X, Y, Z, cut, X, Y, Z, cut, X, Y, Z, cut);
+    col.push(a, b, e, w, a, b, e, w, Math.min(255, a * 1.118), Math.min(255, b * 1.118), Math.min(255, e * 1.14), Math.min(255, w + 25.5)); };
   const unit = () => { const y = r() * 2 - 1, a = r() * 6.2832, h = Math.sqrt(1 - y * y); return [Math.cos(a) * h, y, Math.sin(a) * h]; };
   const olive = (x, y, z, s, far = 0) => { // far: fewer and larger sprigs
     const c = crown(x, y, z, s); cut = CUT.sprig;
