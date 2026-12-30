@@ -92,7 +92,7 @@ const reaction = (level, seed) => { // time until it responds and until the firs
   for (let i = 1; i < 64 * 5; i++) { const c = tick(a, e, i * DT); if (!seen && a.brain.state === 'fight') seen = i * DT; if (c.fire) return [seen, i * DT]; } return [seen, 9];
 };
 test('reaction time falls with difficulty', () => {
-  const want = [0.65, 0.47, 0.32, 0.21], fire = [];
+  const want = [0.74, 0.47, 0.32, 0.21], fire = [];
   for (let l = 0; l < 4; l++) {
     const r = Array.from({ length: 150 }, (_, s) => reaction(l, s * 7 + 1)), see = r.map(v => v[0]).sort((a, b) => a - b), shot = r.map(v => v[1]).sort((a, b) => a - b);
     console.log(`  difficulty ${l}: responds ${(see[75] * 1000).toFixed()} ms (${(see[7] * 1000).toFixed()}..${(see[142] * 1000).toFixed()}), first shot ${(shot[75] * 1000).toFixed()} ms`);

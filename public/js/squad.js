@@ -6,7 +6,7 @@ import { B, T, ATT, DEF } from './rounds.js';
 //   sites[i].rally: 5, where attackers gather. plant: 3, where the bomb goes. hold: 5, where defenders wait, out of sight from the rally and
 //   in sight of the way in. guard: 5, where attackers watch over a planted bomb. stage: 4, where defenders meet before they retake the site
 //   mid: 2, for a defender between the sites. safe: a handful beyond the bomb's reach, one of them never far from anywhere
-const STEP = 1, LURK = .5; // seconds between two attackers going in; how often one stays at the other site
+const STEP = 1, LURK = .7; // seconds between two attackers going in; how often one stays at the other site
 const EAR = 900; // running feet carry this far, as in Game.noise
 const SPEED = 205; // a bot on its way, corners included
 

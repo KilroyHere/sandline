@@ -66,3 +66,11 @@ test('a flash is not thrown into the eyes of a friend who is fighting, and the o
   for (let p = -.2; p < .8; p += .05) { mate.brain.state = 'roam'; if (!b.worthIt(8, a.body, eye, -Math.PI / 2, p, A + 700, 60, Z)) continue; ok++; mate.brain.state = 'fight'; if (world.clear(mate.x, 60, Z, b.popX, b.popY + 6, b.popZ)) assert.equal(b.worthIt(8, a.body, eye, -Math.PI / 2, p, A + 700, 60, Z), false); } assert.ok(ok > 0);
   b.lookAway(b.px + 400, b.pz); assert.ok(b.away > b.t); assert.ok(Math.abs(Math.cos(b.awayYaw) - Math.cos(Math.PI / 2)) < .01 && Math.sin(b.awayYaw) > .9, 'the other way');
 });
+test('a person who walks at a bot standing in a doorway gets through', () => {
+  for (let s = 0; s < 12; s++) {
+    const z = 640 + s % 6 * 13, mk = (x, z, yaw) => { const body = newBody(x, .5, z); return { body, yaw, alive: true, get x() { return body.x; }, get y() { return body.y; }, get z() { return body.z; }, get vx() { return body.vx; }, get vz() { return body.vz; }, eye: 64, pitch: 0, weapon: 0, primary: 0, secondary: 5, ammo: 30, hp: 100 }; };
+    const b = mk(-464, z, Math.PI / 2 * (s & 1 ? 1 : -1)), h = mk(-600, z + (s % 5 - 2) * 4, -Math.PI / 2); b.brain = new BotBrain(nav, world, s & 3, s + 1); b.allies = [h]; b.job = { key: 1, on: true, act: '', x: -464, y: 0, z, fx: -900, fz: z, urgent: false, leash: 0, anchor: true, long: false }; world.dyn = [b, h]; let t = 0;
+    for (; t < 8 && h.x < -400; t += DT) { const c = b.brain.think(b, [], DT, t); b.yaw = c.yaw; for (let k = 0; k < 2; k++) { world.self = b; step(world, b.body, c, TICK); world.self = h; if (t > 1) step(world, h.body, { f: 1, s: 0, yaw: h.yaw, max: 215 }, TICK); } }
+    world.dyn = []; world.self = null; assert.ok(t < 3.5, `seed ${s}: ${t}`);
+  }
+});
