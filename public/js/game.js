@@ -51,7 +51,7 @@ class Entity {
 export class Game {
   constructor({ R, A, ui, world, view }) {
     Object.assign(this, { R, A, ui, world, view }); this.sim = null; world.smokes = this.smokes = []; this.corpses = [];
-    this.ents = new Map(); this.list = []; this.me = null; this.active = false; this.free = []; this.peers = new Map(); this.fight = new Map();
+    this.ents = new Map(); this.list = []; this.me = null; this.n = 0; this.active = false; this.free = []; this.peers = new Map(); this.fight = new Map();
     this.nades = []; this.nadeMeshes = []; this.nadeGeo = { 7: gunGeometry(7).body, 8: (gunGeometry(8) || gunGeometry(7)).body, 9: (gunGeometry(9) || gunGeometry(7)).body };
     for (let i = 0; i < 6; i++) { const m = new THREE.Mesh(gunGeometry(7).body, R.actorMaterial); m.userData.light = { sun: 1, r: .4, g: .4, b: .4 }; m.visible = false; m.frustumCulled = false; R.scene.add(m); this.nadeMeshes.push(m); }
     for (let i = 0; i < 10 + CORPSES; i++) this.free.push(this.makeModel());

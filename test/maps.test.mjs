@@ -11,7 +11,7 @@ const TOWN = { tris: 56172, brushes: 1188, bytes: 497e3 }; // the measure for th
 async function match(id, seed) {
   Math.random = rng(seed); const m = await loadMap(id), { x: X, z: Z } = m.bounds, g = game(m), out = { att: 0, def: 0, a: 0, b: 0, kills: 0, error: '' }, trail = new Map(); let rs = -1, sa = 0, sb = 0, planted = false;
   await g.start({ net: null, code: 'x', name: 'A', gameMode: 'bomb', bots: 9, difficulty: 2, loadout: { primary: 0, secondary: 5 }, watch: true, map: id }); const { rules } = g.bomb;
-  for (let i = 0; i < 128 * 60 * 17 && !out.error; i++) {
+  for (let i = 0; i < 128 * 60 * 22 && !out.error; i++) {
     g.tick(++g.n); const M = g.match; if (M.rs === 1 && rules.bomb.state === B.planted && !planted) { planted = true; const n = m.sites.findIndex(s => Math.hypot(s.x - rules.bomb.x, s.z - rules.bomb.z) < 400); if (n < 0) out.error = 'planted off the sites'; else out[n ? 'b' : 'a']++; }
     if (M.rs === 2 && rs === 1) { if (M.sa > sa) out.def++; else if (M.sb > sb) out.att++; } if (M.rs === 0) planted = false; sa = M.sa; sb = M.sb; rs = M.rs;
     if (i % 128 === 0) for (const e of g.list) if (e.alive) {
