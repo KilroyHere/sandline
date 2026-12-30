@@ -645,7 +645,7 @@ export async function createRenderer(canvas, world, onProgress = () => {}, { deb
     width = w; height = h; camera.aspect = viewCamera.aspect = w / h; camera.updateProjectionMatrix(); viewCamera.updateProjectionMatrix(); apply(r); pace.scale = r; pace.hold(1.5);
   }
   // Auto quality: see pace.js. Soldiers switching to their lighter mesh closer in is the lever for machines held back by geometry.
-  const pace = new Pacer({ limits, apply, lighten: () => { const u = actorMaterial.userData; if ((u.lod ?? 1) <= .25) return false; u.lod = Math.max(.25, (u.lod ?? 1) * .6); return true; } });
+  const pace = new Pacer({ limits, apply, lighten: () => { const u = actorMaterial.userData; if ((u.lod ?? 1) <= .25) return false; u.lod = Math.max(.25, (u.lod ?? 1) * .6); return true; }, enrich: () => { actorMaterial.userData.lod = 1; } });
 
   function setQuality(name) {
     if (!QUALITY[name] || name === qualityName) return; const old = quality; quality = QUALITY[name]; qualityName = name; pace.every = 1; pace.ceiling = 9; pace.hold(1); actorMaterial.userData.lod = name === 'low' ? .5 : 1;

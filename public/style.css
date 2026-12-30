@@ -299,7 +299,7 @@ kbd { display: inline-block; min-width: 1.7em; padding: .1em .45em; border-radiu
   #feed { right: 1rem; top: 5.1rem; } #feed li { height: 1.7rem; padding: 0 .5rem; gap: .4rem; } #feed li span { max-width: 4.6rem; } #feed li .ic { height: .8rem; } #feed li:nth-last-child(n + 5) { display: none; }
   #chat { left: 1rem; bottom: 4.7rem; width: min(17rem, 44vw); } #chat li:nth-last-child(n + 4) { display: none; }
   #prot { bottom: calc(50% + 3.4rem); } #frz { height: 2.4rem; top: 5.4rem; } #frz b { font-size: 1.9rem; } .arc { left: -9rem; top: -9rem; width: 18rem; height: 18rem; }
-  #rel { top: 2.4rem; } #conf { top: 5.2rem; font-size: 1.5rem; } #ban .in { min-width: 20rem; padding: .6rem 1.6rem .8rem; } #ban b { font-size: 3rem; } #spec { bottom: 1rem; height: 3.3rem; padding: 0 .8rem; } #spec b { font-size: 1.5rem; }
+  #rel { top: 2.4rem; } #conf { top: 5.2rem; font-size: 1.5rem; } #ban .in { min-width: 20rem; padding: .6rem 1.6rem .8rem; } #ban b { font-size: 3rem; } #spec { bottom: 7rem; height: 3.3rem; padding: 0 .8rem; } #spec b { font-size: 1.5rem; }
   #death { width: 21rem; margin-left: -10.5rem; bottom: 5rem; padding: .6rem 1rem .9rem; } #death b { font-size: 1.9rem; max-width: 12rem; } #death .ic { height: 1.7rem; max-width: 6.4rem; } #death .ft { margin-top: .2rem; }
   #score { max-height: calc(100% - 1rem); padding: .7rem 1rem 1rem; } #score > header { margin-bottom: .2rem; } #score .r { height: 1.6rem; } #score h2, #load h2 { font-size: 1.8rem; } #score .cols { gap: .7rem; } #score .r, #score .h { padding: 0 .5rem; }
   #load { padding: .6rem .9rem .9rem; max-width: calc(100vw - 1.4rem); } #load header { margin-bottom: .4rem; } #load .grid, #load .grid.two { gap: .35rem; } #load .grid.two { margin-top: .35rem; }
