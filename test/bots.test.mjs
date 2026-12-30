@@ -51,6 +51,16 @@ test('nav: routes are shortest without a seed and vary with one; nearest is exac
     let m = Infinity; for (let i = 0; i < NAV.length; i++) m = Math.min(m, D(i)); assert.ok(D(nav.nearest(x, y, z)) - m < 0.01);
   }
 });
+test('one floor over another: the depot\'s footbridge is crossed both ways, and the yard below it is another place', async () => {
+  const depot = await loadMap('depot'), w = new World(depot.build(), depot), n = new Nav(depot.baked.NAV, depot.poi), up = n.nearest(-32, 176, -96), low = n.nearest(-32, 0, -96), out = [];
+  assert.equal(n.y[up], 176); assert.equal(n.y[low], 0); assert.equal(n.at(-32, -96, 170), up); assert.equal(n.at(-32, -96, 10), low); assert.ok(n.path(low, up, out) > 6 && n.path(up, low, out) > 6);
+  for (const [from, to] of [[[-352, 0, -416], [352, 0, 288]], [[352, 0, 288], [-352, 0, -416]], [[-352, 0, -416], [-32, 176, 32]], [[-32, 176, 32], [-32, 0, 160]]]) for (let s = 0; s < 6; s++) {
+    const a = { id: 'a', body: newBody(from[0], from[1] + .5, from[2]), yaw: 0, pitch: 0, weapon: 0, ammo: 30, reloading: false, hp: 100, brain: new BotBrain(n, w, s & 3, s * 7 + 1) }, b = a.body, goal = n.nearest(...to); let i = 0, high = 0;
+    n.len.forEach((v, k) => { if (n.y[n.link[k]] > 100) n.len[k] = v * .2; }); a.brain.setGoal(b, goal); // the bridge made attractive
+    for (; i < 64 * 14 && !(Math.hypot(b.x - to[0], b.z - to[2]) < 40 && Math.abs(b.y - to[1]) < 20); i++) { const c = a.brain.think(a, [], DT, i * DT); a.yaw = c.yaw; step(w, b, c, DT); high = Math.max(high, b.y); if (a.brain.goal !== goal) a.brain.setGoal(b, goal); }
+    assert.ok(i < 64 * 14, `${from} to ${to}, seed ${s}: at ${[b.x, b.y, b.z].map(Math.round)}`); if (from[1] === to[1]) assert.ok(high > 170, 'over the bridge');
+  }
+});
 test('bots roam for 60 s without getting stuck and see most of the map', () => {
   const rnd = rng(21), zones = new Set(), all = new Set(), zone = (x, z) => Math.floor(x / 256) + ',' + Math.floor(z / 256); let worst = 0, moved = 0;
   for (const n of NAV) all.add(zone(n[0], n[2]));

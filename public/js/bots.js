@@ -11,7 +11,7 @@ const wrap = a => { a = (a + PI) % TAU; return a < 0 ? a + PI : a - PI; };
 // ---------------------------------------------------------------- navigation
 
 export class Nav {
-  // NAV: [x, y, z, ...neighbour indices] per node, on a regular 64 unit grid with one floor per column.
+  // NAV: [x, y, z, ...neighbour indices] per node, on a regular 64 unit grid. Where one floor lies over another a column has a node on each.
   // poi: the map's places worth being, [x, y, z, weight, 1 = long view]
   constructor(NAV, poi = []) {
     this.poi = poi; this.pull = poi.reduce((s, p) => s + p[3], 0); const n = this.count = NAV.length;
@@ -31,10 +31,10 @@ export class Nav {
       this.len[k] = Math.hypot(this.x[m] - this.x[i], this.y[m] - this.y[i], this.z[m] - this.z[i]) * (1 + Math.max(0, 11 - NAV[m].length) * 0.03);
     }
     this.x0 = x0; this.z0 = z0; this.w = Math.round((x1 - x0) / GRID) + 1; this.h = Math.round((z1 - z0) / GRID) + 1;
-    this.cell = new Int32Array(this.w * this.h).fill(-1);
+    this.cell = new Int32Array(this.w * this.h).fill(-1); this.over = new Int32Array(n); // over: another node in the same column, or -1
     this.region = new Uint8Array(n);
     for (let i = 0; i < n; i++) {
-      this.cell[this.cx(this.x[i]) + this.cz(this.z[i]) * this.w] = i;
+      const c = this.cx(this.x[i]) + this.cz(this.z[i]) * this.w; this.over[i] = this.cell[c]; this.cell[c] = i;
       this.region[i] = (Math.floor((this.x[i] - x0) / 320) * 7 + Math.floor((this.z[i] - z0) / 320) * 29) & 63;
     }
     // A* scratch. `seen` holds the query number, so nothing has to be cleared between queries.
@@ -44,8 +44,11 @@ export class Nav {
   }
   cx(x) { return Math.round((x - this.x0) / GRID); }
   cz(z) { return Math.round((z - this.z0) / GRID); }
-  // Node whose cell contains the point, or -1.
-  at(x, z) { const a = this.cx(x), b = this.cz(z); return a < 0 || b < 0 || a >= this.w || b >= this.h ? -1 : this.cell[a + b * this.w]; }
+  // Node whose cell contains the point, the floor closest to y, or -1.
+  at(x, z, y) {
+    const a = this.cx(x), b = this.cz(z); if (a < 0 || b < 0 || a >= this.w || b >= this.h) return -1;
+    let n = this.cell[a + b * this.w]; for (let o = n; o >= 0; o = this.over[o]) if (Math.abs(this.y[o] - y) < Math.abs(this.y[n] - y)) n = o; return n;
+  }
 
   // Index of the closest node. Height differences count double.
   nearest(x, y, z) {
@@ -57,9 +60,10 @@ export class Nav {
         const edge = j === b - r || j === b + r, s = edge || r === 0 ? 1 : 2 * r;
         for (let i = a - r; i <= a + r; i += s) {
           if (i < 0 || i >= this.w) continue;
-          const n = this.cell[i + j * this.w]; if (n < 0) continue;
-          const dx = this.x[n] - x, dy = (this.y[n] - y) * 2, dz = this.z[n] - z, d = dx * dx + dy * dy + dz * dz;
-          if (d < bd) { bd = d; best = n; }
+          for (let n = this.cell[i + j * this.w]; n >= 0; n = this.over[n]) {
+            const dx = this.x[n] - x, dy = (this.y[n] - y) * 2, dz = this.z[n] - z, d = dx * dx + dy * dy + dz * dz;
+            if (d < bd) { bd = d; best = n; }
+          }
         }
       }
     }
@@ -124,7 +128,7 @@ export class Nav {
     const lo = MOVE.step + 1, h = (MOVE.stand - lo) / 2, base = Math.max(y, Y) + lo + h;
     if (y > 8) { // on a raised floor: make sure it carries on all the way
       const steps = Math.ceil(Math.hypot(X - x, Z - z) / 24);
-      for (let i = 1; i < steps; i++) { const c = this.at(x + (X - x) * i / steps, z + (Z - z) * i / steps); if (c < 0 || Math.abs(this.y[c] - Y) > 8) return false; }
+      for (let i = 1; i < steps; i++) { const c = this.at(x + (X - x) * i / steps, z + (Z - z) * i / steps, Y); if (c < 0 || Math.abs(this.y[c] - Y) > 8) return false; }
     }
     const dyn = world.dyn; world.dyn = NOBODY; // people move out of the way, walls do not
     const ok = world.trace(x, base, z, X, base, Z, MOVE.half, h, MOVE.half).f === 1;
