@@ -79,7 +79,7 @@ test('watching: an onlooker takes no part, sees through living eyes, and leaves 
   for (const mode of ['ffa', 'elim', 'bomb']) {
     const { g } = client(new Hub(), 'w'), held = []; g.view.equip = w => { g.view.weapon = w; }; assert.equal(await g.start({ ...opt({ net: null }, 'Me', { bots: 5, difficulty: 3, gameMode: mode }), watch: true }), true);
     assert.equal(g.list.length, 6); assert.ok(!g.list.includes(g.me) && g.rows().every(r => !r.me && r.bot), 'only bots play'); if (mode !== 'ffa') assert.deepEqual([1, 2].map(t => g.list.filter(e => e.team === t).length), [3, 3]);
-    for (let i = 0; i < 60 * 60; i++) {
+    for (let i = 0; i < 60 * 60 || i < 60 * 300 && !held.includes('Fighting'); i++) { // a careful round can start slowly: at least a minute, and until there was a fight
       g.frame(1 / 60); const e = g.spec; if (i % 500 === 499) { const n = g.nextSpec(e), back = n && g.nextSpec(n, -1); assert.ok(!n || n.alive && (back === e || !e.alive || n === e)); g.spec = n || e; }
       assert.ok(Object.values(g.cam).every(Number.isFinite)); assert.ok(!g.me.alive && !g.list.includes(g.me));
       if (e?.alive && g.held === e && g.spec === e) { assert.equal(g.view.weapon, e.weapon, 'the gun in view is the gun in hand'); assert.ok(Math.hypot(g.cam.x - e.x, g.cam.z - e.z) < 12); held.push(g.doing(e)); }
@@ -106,4 +106,9 @@ test('settings survive a joiner who arrives while the maker has the tab hidden',
   p = b.g.start(opt(b, 'Bo', bo)); await spin(hub, [b], 1300, away); assert.equal(await p, true); await spin(hub, [b], 500, away);
   assert.deepEqual(rules(b.g), [1, 5, 3]); assert.equal(b.g.match.id, id, 'the same match'); assert.deepEqual([a.g.host, b.g.host], [false, true], 'whoever is looking hosts'); b.g.upkeep(); assert.equal(b.g.list.filter(e => e.kind === 'bot').length, 4);
   await spin(hub, [a, b], 600); assert.deepEqual(rules(a.g), [1, 5, 3], 'and when the maker returns'); assert.deepEqual([a.g.host, b.g.host], [true, false]); a.g.stop(); b.g.stop();
+});
+test('a death only a departed host knew of does not leave an enemy invisible for the rest of the round', async () => {
+  const hub = new Hub(), a = client(hub, 'a1'), b = client(hub, 'b2'); await a.g.start(opt(a, 'Ann')); a.g.cheats.stop = true; const join = b.g.start(opt(b, 'Bo')); await spin(hub, [a], 1900); await join; await spin(hub, [a, b], 400);
+  const t = b.g.list.find(e => e.kind === 'remotebot' && e.alive), life = t.life; assert.ok(t && a.g.ents.get(t.id).alive); b.g.onDie(t, b.g.me, 0, false); await spin(hub, [a, b], 300); assert.equal(t.alive, false, 'an old state does not raise the dead');
+  await spin(hub, [a, b], 1300); assert.equal(t.alive, true); assert.equal(t.life, life); assert.equal(t.dead, 0); a.g.stop(); b.g.stop();
 });

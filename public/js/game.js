@@ -468,7 +468,10 @@ export class Game {
     if (s.length < 12 || s.some(v => !Number.isFinite(v))) return; e.peer = p; if (!e.buf) e.buf = [];
     const b = e.buf.length >= 24 ? e.buf.shift() : new Float64Array(8), f = s[5], last = e.buf[e.buf.length - 1];
     b[0] = t; b[1] = clamp(s[0], -2000, 2000); b[2] = clamp(s[1], -50, 1000); b[3] = clamp(s[2], -2000, 2000); b[4] = s[3] / 1000; b[5] = clamp(s[4] / 1000, -1.6, 1.6); b[6] = f; b[7] = s[10];
-    if (last && last[7] !== b[7]) { e.buf.length = 0; e.x = b[1]; e.y = b[2]; e.z = b[3]; this.leaveBody(e); e.dead = 0; } e.buf.push(b);
+    // News of a death overtakes the states sent before it, so "alive" is not believed at once. After a second it is: that death was only known
+    // to a host who left before telling the one who plays on.
+    const risen = !e.alive && f & F.alive && e.life === s[10] && e.dead > 0 && this.time - e.dead > 1; if (risen) e.alive = true;
+    if (risen || last && last[7] !== b[7]) { e.buf.length = 0; e.x = b[1]; e.y = b[2]; e.z = b[3]; this.leaveBody(e); e.dead = 0; } e.buf.push(b);
     this.A.handling?.(e, weaponId(s[6]), !!(f & F.reload), !!(f & F.scoped)); const w = weaponId(s[6]); if (w !== e.weapon) e.magout = e.magin = e.boltAt = 0; else if (f & F.reload && !e.reloading && !WEAPONS[w].shells) this.cue(e, w, WEAPONS[w].reload); e.weapon = w; e.hp = clamp(s[7], 0, 100); e.kills = s[8] | 0; e.deaths = s[9] | 0; if (e.life !== s[10] || !(f & F.alive)) e.alive = !!(f & F.alive); e.life = s[10]; e.team = clamp(s[11] | 0, 0, 2);
     e.protect = !!(f & F.protect); e.reloading = !!(f & F.reload); e.scoped = !!(f & F.scoped); e.walk = !!(f & F.walk); e.use = !!(f & F.use); if (s.length > 12) { e.armor = clamp(s[12] & 127, 0, 100); e.left = s[12] >> 7 & 7; }
   }
