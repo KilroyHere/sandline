@@ -120,7 +120,7 @@ export class Game {
     }
     this.elect(); if (!this.match) this.newMatch();
     if (this.match.mode) { let b = 0, o = 0; for (const e of this.list) if (e !== me && e.kind !== 'remotebot') e.team === 1 ? b++ : e.team === 2 && o++; me.team = b < o || b === o && this.match.mode !== 3 ? 1 : 2; } // the first one in bomb defusal attacks
-    if (watch) { this.remove(me); me.respawn = Infinity; } // an onlooker has a camera and nothing else: no body, no team, no score
+    if (watch) { this.remove(me); me.respawn = Infinity; const [x, y, z, , , , X, , Z] = this.world.map.shots[0]; Object.assign(this.cam, { x, y, z, yaw: Math.atan2(x - X, z - Z), pitch: 0 }); } // an onlooker has a camera and nothing else: no body, no team, no score
     if (this.host) this.balance();
     if (!watch) { this.spawn(me); this.view.setVisible(true); } this.R.fx.clear?.(); this.sim?.reset(); if (this.match.mode >= 2 && this.match.rs) this.sitOut(me);
     return true;

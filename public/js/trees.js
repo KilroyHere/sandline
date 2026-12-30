@@ -39,9 +39,9 @@ export function growTrees(trees, pos, nor, col) {
   const unit = () => { const y = r() * 2 - 1, a = r() * 6.2832, h = Math.sqrt(1 - y * y); return [Math.cos(a) * h, y, Math.sin(a) * h]; };
   const olive = (x, y, z, s, far = 0) => { // far: fewer and larger sprigs
     const c = crown(x, y, z, s); cut = CUT.sprig;
-    for (const [cx, cy, cz, R] of c.lumps) for (let i = 0, n = Math.round(R * (far ? 2.8 : 5.8)); i < n; i++) { // silver green, darker below and inside
+    for (const [cx, cy, cz, R] of c.lumps) for (let i = 0, n = Math.round(R * (far ? 3.6 : 8.4)); i < n; i++) { // silver green, darker below and inside
       const u = unit(), k = .5 + .5 * Math.sqrt(r()), p = [cx + u[0] * R * k, cy + u[1] * R * k * .72, cz + u[2] * R * k], t = (.62 + .5 * k) * (.84 + .2 * u[1]) * (.85 + r() * .3), v = unit(), d = [u[0] * .75 + v[0], u[1] * .4 + v[1] * .8 + .25, u[2] * .75 + v[2]], l = Math.hypot(...d) || 1, warm = r() * .03;
-      leaf(p, [d[0] / l, d[1] / l, d[2] / l], (far ? 24 : 13 + r() * 6) * s, (far ? 9.5 : 6 + r() * 1.8) * s, u, [(.135 + warm) * t, .155 * t, .095 * t], .35 + .2 * k);
+      leaf(p, [d[0] / l, d[1] / l, d[2] / l], (far ? 20 : 10 + r() * 5) * s, (far ? 8.4 : 5 + r() * 1.5) * s, u, [(.135 + warm) * t, .155 * t, .095 * t], .35 + .2 * k);
     }
     cut = CUT.none;
   };
