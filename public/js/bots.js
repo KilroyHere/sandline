@@ -221,7 +221,7 @@ export class BotBrain {
     this.state = ROAM; this.target = null; this.fresh = true;
     this.yaw = this.pitch = this.vyaw = this.vpitch = 0;
     this.route.length = 0; this.wp = 0; this.look = 0; this.goal = -1; this.goalLong = false; this.deadline = 0; this.retest = 0; this.pathAt = -9;
-    this.alert = -9; this.quiet = -9; this.scan = -1; this.holdUntil = 0; this.holdA = this.holdB = 0; this.holdLen = 0; this.holdDuck = false;
+    this.alert = -9; this.quiet = -9; this.scan = -1; this.holdUntil = 0; this.edge = 0; this.edgeAt = -9; this.holdA = this.holdB = 0; this.holdLen = 0; this.holdDuck = false;
     this.lost = -99; this.lx = this.ly = this.lz = 0; this.waitUntil = 0; this.huntUntil = 0; this.sure = false;
     this.sound = 0; this.sx = this.sy = this.sz = 0; this.gx = this.gy = this.gz = 0; this.glanceFrom = this.glanceTo = -9; this.glanceNext = 0; this.probe = 0; this.investigate = 0;
     this.err = 0; this.ex = this.ey = this.ex1 = this.ey1 = 0; this.errAt = 0; this.aimHead = false;
@@ -408,7 +408,7 @@ export class BotBrain {
     this.cover = -1; this.covers = 0;
   }
   lose(s) {
-    this.lx = s.x + s.pvx * 0.25; this.ly = s.y; this.lz = s.z + s.pvz * 0.25; this.sure = true; this.lost = this.t; this.goal = -1;
+    this.lx = s.x + s.pvx * 0.25; this.ly = s.y; this.lz = s.z + s.pvz * 0.25; this.sure = true; this.lost = this.t; this.goal = -1; this.edgeAt = -9;
     const patient = this.late ? 0.15 : this.care ? 0.65 : 0.45;
     this.waitUntil = this.t + (this.rnd() < patient ? this.range(0.8, 2.4) : this.range(0.1, 0.4)); // hold the angle, or go after them
     if (this.crossing) { this.crossing = false; this.waitUntil = this.huntUntil = this.t; this.nadeRoll = this.rnd(); return; }
@@ -426,12 +426,12 @@ export class BotBrain {
     if (d < 40 || d > reach || this.state === FIGHT || (this.state === HUNT && this.sure)) return;
     const fuzz = d * 0.09, x = this.sx + this.gauss() * fuzz, z = this.sz + this.gauss() * fuzz;
     if (d < 900) this.alert = t;
-    if (t > this.glanceTo + 0.8 && d < 1300) this.glance(x, this.sy + 58, z, t + SKILL.react[this.level] * 0.8, this.range(0.6, 1.3));
+    if (t > this.glanceTo + 0.8 && d < 1300) { const a = this.openView(b, Math.atan2(b.x - x, b.z - z), d - 60); this.glance(b.x - Math.sin(a) * d, this.sy + 58, b.z - Math.cos(a) * d, t + SKILL.react[this.level] * 0.8, this.range(0.6, 1.3)); }
     if (t > this.investigate) {
       this.investigate = t + this.range(3, 7);
       if (this.job && (this.job.anchor || d > 700)) return; // heard, but there is something to do: a look that way is enough
       if (this.rnd() < 0.25 + 0.6 * (1 - d / reach)) { this.suspect(x, this.sy, z, 3 + d / 160); if (d < 700 && this.rnd() < 0.2 + this.level * 0.12) this.quiet = t + this.range(1.5, 3); }
-      else if (d < 600 && this.state === ROAM && this.rnd() < 0.5) { this.state = HOLD; this.scan = -1; this.holdA = this.holdB = Math.atan2(-dx, -dz); this.holdLen = 0; this.holdUntil = t + this.range(1.2, 2.8); this.holdDuck = false; }
+      else if (d < 600 && this.state === ROAM && this.rnd() < 0.5) { this.state = HOLD; this.scan = -1; this.holdA = this.holdB = this.openView(b, Math.atan2(-dx, -dz), d - 60); this.holdLen = 0; this.holdUntil = t + this.range(1.2, 2.8); this.holdDuck = false; }
     }
   }
 
@@ -501,7 +501,7 @@ export class BotBrain {
     if (t < this.pauseUntil) { this.brake(b, speed); return; }
     if (this.state === HOLD) {
       if (this.scan >= 0) this.scanViews(b, eyeY);
-      if (t < this.holdUntil && !this.late) { c.duck = this.holdDuck && this.scan < 0; this.brake(b, speed); c.scope = !!SNIPER[me.weapon] && this.scan < 0 && this.holdLen > 700 && !me.reloading; return; }
+      if (t < this.holdUntil && !this.late) { if (this.holdDuck && this.scan < 0 && this.world.trace(b.x, b.y + 44, b.z, b.x - Math.sin(this.holdA) * 300, b.y + 44, b.z - Math.cos(this.holdA) * 300).f < 1) this.holdDuck = false; c.duck = this.holdDuck && this.scan < 0; this.brake(b, speed); c.scope = !!SNIPER[me.weapon] && this.scan < 0 && this.holdLen > 700 && !me.reloading; return; }
       this.state = ROAM; this.goal = -1;
     }
     if (this.state === HUNT) {
@@ -535,7 +535,7 @@ export class BotBrain {
     this.goal = -1; this.route.length = 0;
     if (this.job && !hunt) { // at the post: watch the way in, now and then the other views
       this.state = HOLD; this.holdDuck = this.rnd() < 0.2; this.holdUntil = t + this.range(3, 7); if (!(this.job.fx === this.job.fx) || this.rnd() < 0.25) { this.scan = 0; this.holdA = this.holdB = this.yaw; this.holdLen = 0; return; }
-      const dx = this.job.fx - b.x, dz = this.job.fz - b.z; this.scan = -1; this.holdA = Math.atan2(-dx, -dz); this.holdB = this.holdA + (this.rnd() < 0.5 ? 0.5 : -0.5); this.holdLen = Math.hypot(dx, dz); return;
+      const dx = this.job.fx - b.x, dz = this.job.fz - b.z; this.scan = -1; this.holdA = this.openView(b, Math.atan2(-dx, -dz), Math.hypot(dx, dz) - 60); this.holdB = this.openView(b, this.holdA + (this.rnd() < 0.5 ? 0.5 : -0.5)); this.holdLen = Math.hypot(dx, dz); return;
     }
     if (!this.late && (hunt || this.rnd() < (this.goalLong ? 0.75 : 0.35) + (this.care ? 0.2 : 0))) {
       this.state = HOLD; this.scan = 0; this.holdA = this.holdB = this.yaw; this.holdLen = 0; this.holdDuck = !hunt && this.rnd() < 0.2;
@@ -543,6 +543,15 @@ export class BotBrain {
     } else this.state = ROAM;
   }
 
+  // The direction nearest to a in which there is something to see: nobody guards a wall two steps away. A few rays, once per stop.
+  openView(b, a, need = 420) { // need: enough if one can see this far
+    const y = b.y + 60; let best = a, far = 0;
+    for (let i = 0; i < 9; i++) {
+      const q = a + (i & 1 ? 1 : -1) * ((i + 1) >> 1) * 0.24, f = this.world.trace(b.x, y, b.z, b.x - Math.sin(q) * 1200, y, b.z - Math.cos(q) * 1200).f * 1200;
+      if (f > Math.min(420, need)) return q; if (f > far) { far = f; best = q; }
+    }
+    return best;
+  }
   // Look for the best sight lines from here, one ray per call.
   scanViews(b, eyeY) {
     const i = this.scan++, a = i / 12 * TAU + 0.13;
@@ -583,7 +592,10 @@ export class BotBrain {
     if (t < this.away) { this.turn(this.awayYaw, 0, 12, SKILL.rate[L], 0, 0, dt); return; } // our own flash is about to pop
     let x = 0, y = 0, z = 0, has = false, brisk = t - this.alert < 3;
     if (t >= this.glanceFrom && t < this.glanceTo) { x = this.gx; y = this.gy; z = this.gz; has = true; }
-    else if (this.state === HUNT && this.sure && Math.hypot(this.lx - b.x, this.lz - b.z) > 110) { x = this.lx; y = this.ly + 62; z = this.lz; has = brisk = true; }
+    else if (this.state === HUNT && this.sure && Math.hypot(this.lx - b.x, this.lz - b.z) > 110) {
+      x = this.lx; y = this.ly + 62; z = this.lz; has = brisk = true;
+      if (t < this.waitUntil) { const d = Math.hypot(x - b.x, z - b.z); if (t > this.edgeAt) { this.edgeAt = t + 0.5; this.edge = this.openView(b, Math.atan2(b.x - x, b.z - z), d - 60); } x = b.x - Math.sin(this.edge) * d; z = b.z - Math.cos(this.edge) * d; } // the corner he will come round, not the wall he is behind
+    }
     else if (this.state === HOLD) {
       const flip = this.holdLen > 0 && Math.sin(t * 1.3 + this.phase) > 0.75, a = (flip ? this.holdB : this.holdA) + Math.sin(t * 0.9 + this.phase * 2) * 0.05;
       this.turn(wrap(a), 0.0, 6 + L, 5, 0, 0, dt); return;

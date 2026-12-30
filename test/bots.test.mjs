@@ -273,3 +273,12 @@ test('nine bots fit the frame budget', () => {
   }
   const us = total / calls * 1000; console.log(`  think: ${us.toFixed(1)} us mean, worst frame of nine ${peak.toFixed(2)} ms`); assert.ok(us < 120, us + ' us');
 });
+
+test('nobody guards a wall: a view through one moves to the nearest open direction, a clear view stays', () => {
+  const see = (b, a, l) => world.trace(b.x, b.y + 60, b.z, b.x - Math.sin(a) * l, b.y + 60, b.z - Math.cos(a) * l).f * l; let shut = 0, better = 0;
+  for (let n = 0; n < nav.count; n += 7) for (let k = 0; k < 6; k++) {
+    const b = { x: nav.x[n], y: nav.y[n], z: nav.z[n] }, a = k * 1.047, q = BotBrain.prototype.openView.call({ world }, b, a), f = see(b, a, 1200);
+    if (f > 421) assert.ok(Math.abs(q - a) < 1e-9); else { shut++; assert.ok(see(b, q, 1200) >= f - 1); if (see(b, q, 1200) > 400) better++; }
+  }
+  assert.ok(shut > 50 && better > shut * .6, `${better} of ${shut}`);
+});
