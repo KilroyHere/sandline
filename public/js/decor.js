@@ -48,7 +48,7 @@ export function decalAtlas(gl) {
 const OUT = { n: [0, -1], s: [0, 1], w: [-1, 0], e: [1, 0] };
 /** Fills m, a Builder of render.js, and returns { decals, shafts (or null): geometries, sway(tri): writes washing, cables and weeds into the leaf mesh }. */
 export function decorate({ map, brushes, world, m, light, LAYER }) {
-  const r = rng(map.bounds.x + map.name.length * 97), { x: X, z: Z } = map.bounds, pos = [], mark = [], idx = [], soft = []; // soft: what sways, for later
+  const r = rng(map.bounds.x + map.name.length * 97), { x: X, z: Z } = map.bounds, pos = [], mark = [], idx = [], soft = [], signs = [0, 1, 2, 3].sort(() => r() - .5); // soft: what sways, for later
   const things = brushes.filter(b => !b.fence && !b.unseen).map(b => [b.min[0], b.min[1], b.min[2], b.max[0], b.max[1], b.max[2]]);
   const free = (a, b) => { for (const t of things) if (a[0] < t[3] && b[0] > t[0] && a[1] < t[4] && b[1] > t[1] && a[2] < t[5] && b[2] > t[2]) return false; return true; };
   const ground = (x, y, z) => { if (Math.abs(x) > X || Math.abs(z) > Z) return null; const h = world.trace(x, y, z, x, -40, z); return h.startSolid || h.f === 1 || h.ny < .99 ? null : y + (-40 - y) * h.f; };
@@ -59,7 +59,7 @@ export function decorate({ map, brushes, world, m, light, LAYER }) {
   // a cable needs a wall one can see at its far end, and air (no post, no crown of a tree) all along where it hangs
   const crowns = [...map.palms.map(p => [p[0], p[1], 125]), ...(map.trees ?? []).map(t => [t[1], t[3], (t[0] === 'cypress' ? 34 : 105) * (t[4] ?? 1)])];
   const held = (p, nx, nz) => { const q = [p[0] + nx * 3, p[1], p[2] + nz * 3]; return !free([q[0] - 1, q[1] - 5, q[2] - 1], [q[0] + 1, q[1] + 5, q[2] + 1]); };
-  const open = (a, b, sag) => { for (let i = 1; i < 40; i++) { const t = i / 40, x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t - sag * 4 * t * (1 - t), z = a[2] + (b[2] - a[2]) * t; if (!free([x - 3, y - 3, z - 3], [x + 3, y + 3, z + 3]) || crowns.some(c => Math.hypot(c[0] - x, c[1] - z) < c[2])) return false; } return true; };
+  const open = (a, b, sag) => { const L = Math.hypot(a[0] - b[0], a[2] - b[2]); for (let i = 1; i < 40; i++) { const t = i / 40; if (Math.min(t, 1 - t) * L < 20) continue; const x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t - sag * 4 * t * (1 - t), z = a[2] + (b[2] - a[2]) * t; if (!free([x - 3, y - 3, z - 3], [x + 3, y + 3, z + 3]) || crowns.some(c => Math.hypot(c[0] - x, c[1] - z) < c[2])) return false; } return true; };
 
   // a house's side as a frame: u along it, d out of it
   for (const W of brushes.walls ?? []) {
@@ -88,9 +88,9 @@ export function decorate({ map, brushes, world, m, light, LAYER }) {
         const t = 24, y = 100, tint = [1, 1.4, .8, 1.6][r() * 4 | 0];
         box(u - t, u + t, g, g + y, 0, 4.6, LAYER.wood, 96, l, tint); for (const s of [-1, 1]) box(u + s * (t + 4.5) - 4.5, u + s * (t + 4.5) + 4.5, g, g + y + 9, 0, 7.5, LAYER.trim, 160, l); box(u - t, u + t, g + y, g + y + 9, 0, 7.5, LAYER.trim, 160, l); box(u - t - 12, u + t + 12, g, g + 4, 0, 15, LAYER.stone, 192, l);
         box(u + t - 8, u + t - 5, g + 44, g + 52, 4.6, 7, LAYER.iron, 90, l, .5); box(u - .7, u + .7, g + 5, g + y, 4.6, 5.1, LAYER.wood, 96, l, .45); const [x, z] = at(u, 40); lay(x, g, z, 90, 60, ns ? 0 : Math.PI / 2, 'damp', .3); claim(u - 38, u + 38, g, g + 112, 0, 20);
-        if (h - g > 190 && (!wins.length || sill - g > 160)) stick(u, g + 118, 104, 26, 'sign' + (r() * 3 | 0), .8);
+        if (h - g > 190 && (!wins.length || sill - g > 160)) { const i = signs.findIndex(v => v < 3); if (i >= 0) stick(u, g + 118, 104, 26, 'sign' + signs.splice(i, 1), .8); }
       } else if (pick < .40 && away(u, 20)) for (let k = 0, n = 1 + (r() * 3 | 0), first = r() * 4 | 0; k < n; k++) { const c = u + (k - (n - 1) / 2) * 30 + (r() - .5) * 4, y = g + 44 + (r() - .5) * 10; sheet(c, y, 21.5, 33, l); stick(c, y - 1.6, 26, 36.2, 'bill' + (first + k & 3), 1, .55); }
-      else if (pick < .52 && !wins.length && L > 230) stick(u, g + 98, 190, 47, 'sign' + (r() * 4 | 0), .72);
+      else if (pick < .52 && !wins.length && L > 230 && signs.length) stick(u, g + 98, 190, 47, 'sign' + signs.pop(), .72); // every sign once
     }
     // a small balcony under a window, too high to reach
     if (wins.length) { const c = wins[r() * wins.length | 0], g = foot(c), y = sill - 17; if (r() < .4 && g !== null && y - g > 112 && clear(c - 50, c + 50, y - 16, sill + 26, 9.5, 34)) {
@@ -105,7 +105,7 @@ export function decorate({ map, brushes, world, m, light, LAYER }) {
     for (let i = Math.round(L / 85 * r()); i > 0; i--) { const u = a + 14 + r() * (L - 28), g = foot(u); if (g === null) continue; const d = 4.5 + r() * 5, [x, z] = at(u, d); if (!clear(u - 6, u + 6, g + 1, g + 8, 5.5, 14)) continue;
       if (r() < .55) soft.push(['weed', [x, g, z], 5 + r() * 7, r() * 1e6 | 0]); else for (let k = 1 + r() * 3 | 0; k > 0; k--) { const [px, pz] = at(u + (r() - .5) * 26, d + r() * 12), s = 1.2 + r() * 2.2; m.lathe(px, pz, [[s, g - .4], [s * .82, g + s * .55], [0, g + s * .8]], 5, LAYER.stone, 60, light(px, g + 12, pz), .8 + r() * .3, r() * 6); } }
     // a cable across to whatever stands opposite
-    if (r() < .3 && L > 150) { const u = a + L * (.2 + r() * .6), y = h - 26 - r() * 14, [x, z] = at(u, 6), q = world.trace(x, y, z, x + nx * 760, y, z + nz * 760), g = foot(u), D = 760 * q.f, end = [x + nx * D, y - 6 + r() * 12, z + nz * D], sag = D * .035; if (!q.startSolid && q.f < 1 && D > 170 && g !== null && y - g > 170 && soft.filter(s => s[0] === 'cable').length < 9 && held(end, nx, nz) && open([x, y, z], end, sag)) soft.push(['cable', [x - nx * 5, y, z - nz * 5], end, sag]); }
+    if (r() < .8 && L > 110) for (let i = 0; i < 12; i++) { const u = a + L * (.1 + r() * .8), y = h - 26 - r() * 14 - (i >> 1) * 20, [x, z] = at(u, 6), q = world.trace(x, y, z, x + nx * 760, y, z + nz * 760), g = foot(u), D = 760 * q.f, end = [x + nx * D, y - 5 + r() * 5, z + nz * D], sag = D * .035; if (!q.startSolid && q.f < 1 && D > 170 && g !== null && y - g > 150 + sag && soft.filter(s => s[0] === 'cable').length < 9 && held(end, nx, nz) && open([x, y, z], end, sag)) soft.push(['cable', [x - nx * 5, y, z - nz * 5], end, sag]); else continue; break; }
   }
 
   // fallen leaves under the trees, on the bed they stand in and round it
@@ -123,7 +123,7 @@ export function decorate({ map, brushes, world, m, light, LAYER }) {
 
   const sway = tri => {
     const cord = (a, b, sag, n, c = [.05, .04, .035]) => { const at = t => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - sag * 4 * t * (1 - t), a[2] + (b[2] - a[2]) * t], w = t => .5 * Math.sqrt(Math.max(0, Math.sin(Math.PI * t))); for (let i = 0; i < n; i++) { const p = at(i / n), q = at((i + 1) / n), P = [p[0], p[1] + .9, p[2]], Q = [q[0], q[1] + .9, q[2]], s = w(i / n), t = w((i + 1) / n); tri(p, q, P, [...c, s], [...c, t], [...c, s]); tri(P, q, Q, [...c, s], [...c, t], [...c, t]); } return at; };
-    const CLOTH = [[.62, .59, .52], [.56, .50, .40], [.42, .27, .22], [.60, .57, .50], [.30, .33, .27]]; // no blue and no orange: those are the teams
+    const CLOTH = [[.62, .59, .52], [.56, .50, .40], [.42, .27, .22], [.60, .57, .50], [.38, .34, .23]]; // no blue and no orange: those are the teams
     for (const [kind, a, b, c, seed] of soft) {
       if (kind === 'cable') cord(a, b, c, 9);
       else if (kind === 'line') { const q = rng(seed), at = cord(a, b, c, 5), L = Math.hypot(b[0] - a[0], b[2] - a[2]); let u = 8 + q() * 8; while (u < L - 24) { const w = 11 + q() * 15, h = 15 + q() * 13, col = CLOTH[q() * 5 | 0], dark = col.map(v => v * .8), T = [0, .5, 1].map(t => at((u + w * t) / L)), z = 2 * (q() - .5), n = [(b[2] - a[2]) / L, (a[0] - b[0]) / L], low = T.map((p, i) => [p[0] + n[0] * (i === 1 ? 1.6 : z), p[1] - h - (i === 1 ? .8 : 0), p[2] + n[1] * (i === 1 ? 1.6 : z)]);

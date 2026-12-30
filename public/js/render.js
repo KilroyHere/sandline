@@ -23,7 +23,7 @@ precision highp float; precision highp int; precision highp sampler2DArray; prec
 const vec3 SUN = vec3(${vec(SUN)}), SUNC = vec3(${vec(SUN_COLOR)});
 uniform float uTime;
 `;
-const COMMON = HEAD + /* glsl */`
+const AIR = HEAD + /* glsl */`
 const float ${Object.entries(TONE).map(([k, v]) => `TONE_${k} = ${v.toFixed(6)}`).join(', ')};
 // clear sky without clouds, also used for haze and reflections
 vec3 skyBase(vec3 d) {
@@ -36,13 +36,14 @@ vec3 haze(vec3 col, vec3 dir, float dist) {
   float f = 1. - exp(-max(dist - 250., 0.) * .000085);
   return mix(col, skyBase(vec3(dir.x, max(dir.y, .015) * .5, dir.z)) * .92, f);
 }
-vec3 finish(vec3 c) {
+vec3 grade(vec3 c) {
   vec3 e = log2(max(c, vec3(1e-5))) * TONE_A, a = min(exp2(e) / (exp2(e * TONE_D) * TONE_B + TONE_C), vec3(1.)); // Lottes' filmic curve
   a = max(mix(vec3(dot(a, vec3(.2126, .7152, .0722))), a, 1.14), 0.);
-  a = mix(a * 12.92, 1.055 * pow(max(a, .0031308), vec3(1. / 2.4)) - .055, step(.0031308, a));
-  return a + (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5) / 255.; // dither against banding
+  return mix(a * 12.92, 1.055 * pow(max(a, .0031308), vec3(1. / 2.4)) - .055, step(.0031308, a));
 }
-`;
+`, DITHER = /* glsl */`
+vec3 dither(vec3 a) { return a + (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5) / 255.; } // against banding
+`, COMMON = AIR + DITHER + 'vec3 finish(vec3 c) { return dither(grade(c)); }\n';
 const SHADOW = /* glsl */`
 uniform sampler2DShadow uShadow; uniform mat4 uShadowM; uniform vec4 uShadowP; // size, 1/size, depth bias, normal offset
 float shadowTent(vec3 q, vec2 g) { // g: depth per unit of map, so every tap compares against the surface itself
@@ -215,20 +216,23 @@ void main() {
 }`;
 
 // ------------------------------------------------------------------ palms, trees and bunting: vertex colours, wind, two-sided light
-const LEAF_VS = HEAD + /* glsl */`
-precision highp sampler2DShadow;
-uniform mat4 viewMatrix, projectionMatrix, uShadowM; uniform sampler2DShadow uShadow; uniform vec4 uShadowP;
+const LEAF_VS = AIR + /* glsl */`
+uniform mat4 viewMatrix, projectionMatrix, uShadowM; uniform sampler2DShadow uShadow; uniform vec4 uShadowP; uniform vec3 cameraPosition;
 in vec3 position; in vec4 normal; in vec4 color; // a = how much the wind moves it, normal.w = how it is cut, see CUT in trees.js
-out vec3 vP, vN, vC; out float vS; out vec2 vB; flat out int vCut;
+out vec3 vC; out vec2 vB; flat out int vCut;
 void main() {
   vec3 p = position; float w = color.a * color.a * 9., ph = p.x * .011 + p.z * .013;
   p += vec3(sin(uTime * 1.3 + ph) + .4 * sin(uTime * 3.1 + ph * 5.), .7 * sin(uTime * 1.7 + ph * 2.), .8 * cos(uTime * 1.1 + ph)) * w;
-  vP = p; vN = normal.xyz; vC = color.rgb * color.rgb; vCut = int(normal.w * 127. + .5);
+  vCut = int(normal.w * 127. + .5);
   int k = gl_VertexID % 3; vB = k == 0 ? vec2(-1., 0.) : k == 1 ? vec2(1., 0.) : vec2(0., 1.); // no index: across the foot of the triangle, and up to its tip
-  #ifndef DEPTH
-    vS = textureLod(uShadow, (uShadowM * vec4(position + SUN * (vCut == 0 ? 3. : 18.), 1.)).xyz - vec3(0., 0., uShadowP.z), 0.); if (vCut != 0) vS = vS * .8 + .2; // shade once per corner is plenty for something this small
-  #endif
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
+  #ifndef DEPTH // lit once per corner, as they are small and lie many deep, and only where it can be seen
+    vC = vec3(0.); if (vCut != 0 && vCut != ${CUT.blade} && any(greaterThan(abs(gl_Position.xy), vec2(gl_Position.w + 120.)))) return; // no sprig reaches further than that
+    float s = textureLod(uShadow, (uShadowM * vec4(position + SUN * (vCut == 0 ? 3. : 18.), 1.)).xyz - vec3(0., 0., uShadowP.z), 0.); if (vCut != 0) s = s * .8 + .2;
+    vec3 alb = color.rgb * color.rgb, N = normalize(normal.xyz), d = p - cameraPosition, sun = SUNC * s; float dist = length(d); d /= dist; if (dot(N, d) > 0.) N = -N;
+    float nl = dot(N, SUN), thru = max(-nl, 0.) * .42, sheen = pow(max(dot(reflect(d, N), SUN), 0.), 12.) * .25;
+    vC = grade(haze(alb * (mix(vec3(.30, .28, .22), vec3(.42, .55, .74), N.y * .5 + .5) + sun * max(nl, 0.)) + alb * vec3(1.1, 1.12, .55) * sun * thru + sun * sheen * .12, d, dist));
+  #endif
 }`;
 // What is left of a triangle: above zero is leaf. cell.x tells the leaves of one sprig apart
 const LEAF_CUT = /* glsl */`
@@ -238,18 +242,13 @@ float leafCut(out float cell) {
   float c = (vB.y - x * (olive ? .66 : .62)) * (olive ? 4.6 : 8.) + side, f = abs(fract(c) - .5); cell = floor(c) + side * 7.;
   return max((olive ? .30 : .47) * pow(max(4. * q * (1. - q), 0.), olive ? .7 : .3) - f, (.05 - x) * 4.); // leaves on both sides of a stem
 }`;
-const LEAF_FS = COMMON + LEAF_CUT + /* glsl */`
-uniform vec3 cameraPosition; in vec3 vP, vN, vC; in float vS; out vec4 frag;
+const LEAF_FS = open => HEAD + DITHER + LEAF_CUT + /* glsl */`
+in vec3 vC; out vec4 frag;
 void main() {
-  float a = 1., tone = 1.; vec3 alb = vC;
-  if (vCut == ${CUT.sprig} || vCut == ${CUT.spray}) {
-    float cell, m = leafCut(cell); a = clamp(m / max(fwidth(m), 1e-4) + .7, 0., 1.); if (a < .1) discard; // the edge is smoothed by the samples of the pixel
-    tone = .86 + .28 * fract(sin(cell * 12.9 + vC.g * 91.) * 43.7);
-  } else if (vCut == ${CUT.blade}) tone = 1.04 - .16 * smoothstep(.0, .5, abs(vB.x));
-  vec3 N = normalize(vN), d = vP - cameraPosition; float dist = length(d); d /= dist; if (dot(N, d) > 0.) N = -N;
-  float nl = dot(N, SUN), thru = max(-nl, 0.) * .42, sheen = pow(max(dot(reflect(d, N), SUN), 0.), 12.) * .25; alb *= tone;
-  vec3 sun = SUNC * vS, c = alb * (mix(vec3(.30, .28, .22), vec3(.42, .55, .74), N.y * .5 + .5) + sun * max(nl, 0.)) + alb * vec3(1.1, 1.12, .55) * sun * thru + sun * sheen * .12;
-  frag = vec4(finish(haze(c, d, dist)), a);
+  float a = 1., tone = 1.;
+  ${open ? `float cell, m = leafCut(cell); a = clamp(m / max(fwidth(m), 1e-4) + .7, 0., 1.); if (a < .1) discard; // the edge is smoothed by the samples of the pixel
+  tone = .93 + .14 * fract(sin(cell * 12.9 + float(vCut)) * 43.7);` : `if (vCut == ${CUT.blade}) tone = 1.02 - .08 * smoothstep(.0, .5, abs(vB.x));`}
+  frag = vec4(dither(vC * tone), a);
 }`;
 const LEAF_DEPTH_FS = HEAD + LEAF_CUT + /* glsl */`out vec4 frag; void main() { float c; if ((vCut == ${CUT.sprig} || vCut == ${CUT.spray}) && leafCut(c) < 0.) discard; frag = vec4(1.); }`;
 
@@ -386,13 +385,14 @@ class Builder {
     face([x1, y0, z1], [0, 0, -Z], [0, Y, 0], [1, 0, 0], (q, s, t) => fit ? [s, t] : [q[2] / S, q[1] / S]); face([x0, y0, z0], [0, 0, Z], [0, Y, 0], [-1, 0, 0], (q, s, t) => fit ? [s, t] : [q[2] / S, q[1] / S]);
     face([x0, y1, z1], [X, 0, 0], [0, 0, -Z], [0, 1, 0], (q, s, t) => fit ? [s, t] : [q[0] / S, q[2] / S]); if (y0 > 0) face([x0, y0, z0], [X, 0, 0], [0, 0, Z], [0, -1, 0], (q, s, t) => fit ? [s, t] : [q[0] / S, q[2] / S]);
   }
-  geometry() {
+  parts() { // the arguments of worldGeometry
     const n = this.pos.length / 3, nl = new Int8Array(n * 4);
     for (let i = 0; i < n; i++) { for (let k = 0; k < 3; k++) nl[i * 4 + k] = Math.round(this.nor[i * 3 + k] * 127); nl[i * 4 + 3] = this.layer[i]; }
-    return worldGeometry(new Float32Array(this.pos), nl, new Float32Array(this.uv), new Uint8Array(this.light), new Uint32Array(this.idx));
+    return [new Float32Array(this.pos), nl, new Float32Array(this.uv), new Uint8Array(this.light), new Uint32Array(this.idx), new Uint16Array(n * 2).fill(64), new Uint16Array(n * 4).fill(65535)]; // a white corner of the light map, no edges
   }
+  geometry() { return worldGeometry(...this.parts()); }
 }
-function worldGeometry(pos, nl, uv, light, idx, lm = new Uint16Array(pos.length / 3 * 2).fill(64), edge = new Uint16Array(pos.length / 3 * 4).fill(65535)) { // left out: a white corner of the light map, no edges
+function worldGeometry(pos, nl, uv, light, idx, lm, edge) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('nl', new THREE.BufferAttribute(nl, 4));
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('light', new THREE.BufferAttribute(light, 4, true)); g.setAttribute('lm', new THREE.BufferAttribute(lm, 2, true)); g.setAttribute('edge', new THREE.BufferAttribute(edge, 4)); g.setIndex(new THREE.BufferAttribute(idx, 1));
@@ -440,19 +440,23 @@ async function staticWorld(brushes, world) {
   // Paving next to sand on the same level: how near the sand is, in the place of the tint (see WORLD_VS)
   const dunes = brushes.filter(b => b.top === MAT.sand && !b.smooth && !b.look && !b.lookTop && !b.unseen && !b.fence && !b.ramp);
   for (let i = 0; i < n; i++) if (nl[i * 4 + 3] === LAYER.pave) { let near = 0; if (g.nor[i * 3 + 1] > .9) { const x = g.pos[i * 3], y = g.pos[i * 3 + 1], z = g.pos[i * 3 + 2]; for (const b of dunes) if (Math.abs(b.y1 - y) < 1) near = Math.max(near, 1 - Math.hypot(Math.max(b.min[0] - x, 0, x - b.max[0]), Math.max(b.min[2] - z, 0, z - b.max[2])) / 130); } tinted[i * 4 + 3] = 127.5 + near * 127; }
-  // Sort triangles into a coarse grid. The chunks share one set of buffers and draw front to back, off-screen ones are skipped.
+  return { parts: [g.pos, nl, g.uv, tinted, g.idx, lm, g.edge], pos: g.pos, nor: g.nor, light, map: lightTexture(map, g.height) };
+}
+// The walls and what is fixed to them in one set of buffers, triangles sorted into a coarse grid. The chunks draw front to back, off-screen ones are skipped.
+function chunked(parts, extra, BOUNDS) {
+  const [pos, nl, uv, light, from, lm, edge] = parts.map((a, i) => { const b = extra[i], out = new a.constructor(a.length + b.length); out.set(a); out.set(b, a.length); if (i === 4) for (let k = a.length, n = parts[0].length / 3; k < out.length; k++) out[k] += n; return out; });
   const NX = 4, NZ = 3, bins = Array.from({ length: NX * NZ }, () => []), cell = (v, half, k) => Math.max(0, Math.min(k - 1, Math.floor((v + half) / (2 * half) * k)));
-  for (let t = 0; t < g.idx.length; t += 3) {
-    const a = g.idx[t] * 3, b = g.idx[t + 1] * 3, c = g.idx[t + 2] * 3;
-    bins[cell((g.pos[a] + g.pos[b] + g.pos[c]) / 3, BOUNDS.x, NX) + NX * cell((g.pos[a + 2] + g.pos[b + 2] + g.pos[c + 2]) / 3, BOUNDS.z, NZ)].push(g.idx[t], g.idx[t + 1], g.idx[t + 2]);
+  for (let t = 0; t < from.length; t += 3) {
+    const a = from[t] * 3, b = from[t + 1] * 3, c = from[t + 2] * 3;
+    bins[cell((pos[a] + pos[b] + pos[c]) / 3, BOUNDS.x, NX) + NX * cell((pos[a + 2] + pos[b + 2] + pos[c + 2]) / 3, BOUNDS.z, NZ)].push(from[t], from[t + 1], from[t + 2]);
   }
-  const idx = new Uint32Array(g.idx.length), all = worldGeometry(g.pos, nl, g.uv, tinted, idx, lm, g.edge), chunks = []; let o = 0;
+  const idx = new Uint32Array(from.length), all = worldGeometry(pos, nl, uv, light, idx, lm, edge), chunks = []; let o = 0;
   for (const bin of bins) {
     if (!bin.length) continue; idx.set(bin, o);
     const c = new THREE.BufferGeometry(); for (const k in all.attributes) c.setAttribute(k, all.attributes[k]); c.setIndex(all.index); c.setDrawRange(o, bin.length); o += bin.length;
-    const box = new THREE.Box3(), v = new THREE.Vector3(); for (const i of bin) box.expandByPoint(v.fromArray(g.pos, i * 3)); c.boundingBox = box; c.boundingSphere = box.getBoundingSphere(new THREE.Sphere()); chunks.push(c);
+    const box = new THREE.Box3(), v = new THREE.Vector3(); for (const i of bin) box.expandByPoint(v.fromArray(pos, i * 3)); c.boundingBox = box; c.boundingSphere = box.getBoundingSphere(new THREE.Sphere()); chunks.push(c);
   }
-  return { all, chunks, pos: g.pos, nor: g.nor, light, map: lightTexture(map, g.height) };
+  return { all, chunks };
 }
 
 // Deterministic random numbers so every client sees the same town.
@@ -511,6 +515,13 @@ function skyline(m, map) {
 }
 
 // Palm crowns and strings of pennants, all in one mesh that sways in the vertex shader.
+const tmpV = new THREE.Vector3(), tmpM = new THREE.Matrix4(), tmpF = new THREE.Frustum();
+// before leaves are drawn: only from the first strip in view to the last
+const inView = strips => function (gl, scene, camera) {
+  tmpF.setFromProjectionMatrix(tmpM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); let a = 0, b = 0;
+  for (let i = 0; i < strips.length; i++) if (tmpF.intersectsBox(strips[i].box)) { if (!b) a = strips[i].from; b = strips[i].to; }
+  this.geometry.setDrawRange(a, b - a);
+};
 function foliage({ palms, bunting = [], trees = [] }, extra) {
   const pos = [], nor = [], col = [], r = rng(9); let cut = CUT.none;
   const tri = (a, b, c, ca, cb, cc) => {
@@ -551,8 +562,14 @@ function foliage({ palms, bunting = [], trees = [] }, extra) {
     }
   }
   extra(tri);
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(nor), 4, true)); g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(col), 4, true));
-  return g;
+  // what is cut out goes last and gets a shader of its own: one that can discard makes the chip shade all that lies behind, too
+  const whole = [], open = []; for (let i = 0; i < pos.length / 3; i += 3) (nor[i * 4 + 3] === CUT.sprig || nor[i * 4 + 3] === CUT.spray ? open : whole).push(i, i + 1, i + 2);
+  const strip = i => Math.floor(pos[i * 3] / 160); for (const list of [whole, open]) list.sort((a, b) => strip(a - a % 3) - strip(b - b % 3) || a - b); // strips across the map, for inView
+  const order = [...whole, ...open], pick = (list, n, T) => { const out = new T(order.length * n); order.forEach((i, k) => { for (let c = 0; c < n; c++) out[k * n + c] = list[i * n + c]; }); return out; };
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pick(pos, 3, Float32Array), 3)); g.setAttribute('normal', new THREE.BufferAttribute(pick(nor, 4, Int8Array), 4, true)); g.setAttribute('color', new THREE.BufferAttribute(pick(col, 4, Uint8Array), 4, true));
+  const part = (from, count) => { if (!count) return null; const h = new THREE.BufferGeometry(); for (const k in g.attributes) h.setAttribute(k, g.attributes[k]); h.setDrawRange(from, count); return h; };
+  const strips = (list, start) => { const out = []; list.forEach((i, k) => { let t = out.at(-1); if (!t || t.id !== strip(i - i % 3)) out.push(t = { id: strip(i - i % 3), from: start + k, to: 0, box: new THREE.Box3() }); t.to = start + k + 1; t.box.expandByPoint(tmpV.fromArray(pos, i * 3)); }); for (const t of out) t.box.expandByScalar(12); return out; }; // the wind
+  return { all: g, whole: part(0, whole.length), open: part(whole.length, open.length), wholeStrips: strips(whole, 0), openStrips: strips(open, whole.length) };
 }
 
 // ------------------------------------------------------------------ baked light lookup
@@ -603,7 +620,8 @@ export async function createRenderer(canvas, world, onProgress = () => {}, { deb
     const sample = lightSampler(stat, world), lamp = {}, light = (x, y, z) => { sample(x, y, z, lamp); return [lamp.r, lamp.g, lamp.b]; };
     const near = dressing(brushes, map, light); map.dress?.({ m: near, LAYER }); const far = new Builder(); skyline(far, map);
     const decor = decorate({ map, brushes, world, m: near, light, LAYER }), leaf = foliage(map, decor.sway); // decor: things on walls go into the still mesh, what hangs or grows into the swaying one
-    return { map, stat, near: near.geometry(), far: far.geometry(), leaf, lamps: lanterns(map.lamps), sample, decals: decor.decals, shafts: decor.shafts };
+    Object.assign(stat, chunked(stat.parts, near.parts(), map.bounds)); stat.parts = null;
+    return { map, stat, far: far.geometry(), leaf, lamps: lanterns(map.lamps), sample, decals: decor.decals, shafts: decor.shafts };
   }
   onProgress(.02, `Laying out ${world.map.name.toLowerCase()}`); await breathe();
   let level = await shape(); const t1 = performance.now(); await breathe();
@@ -612,19 +630,20 @@ export async function createRenderer(canvas, world, onProgress = () => {}, { deb
   for (const t of [tex.color, tex.normal]) { gl.initTexture(t); await breathe(); }
 
   const lit = { uTex: U.uTex, uNrm: U.uNrm, uLightMap: { value: null }, uShadow: U.uShadow, uShadowM: U.uShadowM, uShadowG: U.uShadowG, uShadowP: U.uShadowP, uFlash: U.uFlash, uFlashC: U.uFlashC };
-  const worldMat = material(WORLD_VS, WORLD_FS, lit), leafMat = material(LEAF_VS, LEAF_FS, { uShadow: U.uShadow, uShadowM: U.uShadowM, uShadowP: U.uShadowP }, { side: THREE.DoubleSide, alphaToCoverage: true });
+  const worldMat = material(WORLD_VS, WORLD_FS, lit), [leafMat, sprigMat] = [false, true].map(open => material(LEAF_VS, LEAF_FS(open), { uShadow: U.uShadow, uShadowM: U.uShadowM, uShadowP: U.uShadowP }, { side: THREE.DoubleSide, alphaToCoverage: open }));
   const over = { transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending }, decalMat = material(DECAL_VS, DECAL_FS, { uMarks: { value: decalAtlas(gl) } }, { ...over, blendSrc: THREE.DstColorFactor, blendDst: THREE.SrcColorFactor, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
   const shaftMat = material(SHAFT_VS, SHAFT_FS, { uTex: U.uTex, uEye: U.uEye }, { ...over, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor });
   const lanternsNow = { mesh: null, glow: null }; let parts = [], waterMat = null; // meshes of this map, in both scenes
   function furnish() {
     const L = level, put = (g, mat, order, to = scene) => { const m = add(g, mat, order, to); m.frustumCulled = false; parts.push(m); return m; }; lit.uLightMap.value = L.stat.map;
     for (const c of L.stat.chunks) put(c, worldMat, 0).frustumCulled = true;
-    put(L.near, worldMat, 1); lanternsNow.mesh = put(L.lamps, worldMat, 1); put(L.far, worldMat, 3); put(L.leaf, leafMat, 2); put(L.decals, decalMat, 11); if (L.shafts) put(L.shafts, shaftMat, 24);
+    lanternsNow.mesh = put(L.lamps, worldMat, 1); put(L.far, worldMat, 3); put(L.leaf.whole, leafMat, 2).onBeforeRender = inView(L.leaf.wholeStrips); if (L.leaf.open) put(L.leaf.open, sprigMat, 4).onBeforeRender = inView(L.leaf.openStrips); // what discards goes after all that is whole
+     put(L.decals, decalMat, 11); if (L.shafts) put(L.shafts, shaftMat, 24).frustumCulled = true;
     if (L.map.water) { // a flat sheet, finer near the shore only as far as the shader goes
       const { x0, z0, x1, z1, y } = L.map.water, g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([x0, y, z0, x0, y, z1, x1, y, z1, x1, y, z0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
       waterMat ??= material(WATER_VS, WATER_FS, { uTex: U.uTex, uEye: U.uEye, uShore: { value: new THREE.Vector4() } }); waterMat.uniforms.uShore.value.set(x0, z0, x1, z1); put(g, waterMat, 4);
     }
-    for (const g of [L.stat.all, L.near]) put(g, depthMat, 0, shadowScene); put(L.leaf, leafDepthMat, 0, shadowScene);
+    put(L.stat.all, depthMat, 0, shadowScene); put(L.leaf.all, leafDepthMat, 0, shadowScene);
   }
   function clearOut() { for (const m of parts) { m.removeFromParent(); m.geometry.dispose(); } parts = []; level?.stat.map.dispose(); level = lit.uLightMap.value = null; }
   const tri = new THREE.BufferGeometry(); tri.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
@@ -709,7 +728,7 @@ export async function createRenderer(canvas, world, onProgress = () => {}, { deb
   async function setMap(progress = () => {}) {
     const t = performance.now(); clearOut(); fx.clear(); progress(.1); await breathe(); level = await shape(); progress(.7); await breathe();
     furnish(); glows(); drawShadow(quality.shadow); for (const m of parts) m.frustumCulled = false; await gl.compileAsync(scene, camera); render(0); // uploads all of it
-    for (const c of level.stat.chunks) parts.find(m => m.geometry === c).frustumCulled = true; stats.mapLoad = Math.round(performance.now() - t); pace.hold(1.5); progress(1);
+    for (const c of [...level.stat.chunks, level.shafts]) if (c) parts.find(m => m.geometry === c).frustumCulled = true; stats.mapLoad = Math.round(performance.now() - t); pace.hold(1.5); progress(1);
   }
 
   const m4 = new THREE.Matrix4(); let lastFrame = 0;

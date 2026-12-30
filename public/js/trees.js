@@ -37,17 +37,17 @@ export function growTrees(trees, pos, nor, col) {
   const unit = () => { const y = r() * 2 - 1, a = r() * 6.2832, h = Math.sqrt(1 - y * y); return [Math.cos(a) * h, y, Math.sin(a) * h]; };
   const olive = (x, y, z, s, far = 0) => { // far: fewer and larger sprigs
     const c = crown(x, y, z, s); cut = CUT.sprig;
-    for (const [cx, cy, cz, R] of c.lumps) for (let i = 0, n = Math.round(R * (far ? 3.6 : 8)); i < n; i++) { // silver green, darker below and inside
+    for (const [cx, cy, cz, R] of c.lumps) for (let i = 0, n = Math.round(R * (far ? 2.8 : 5.8)); i < n; i++) { // silver green, darker below and inside
       const u = unit(), k = .5 + .5 * Math.sqrt(r()), p = [cx + u[0] * R * k, cy + u[1] * R * k * .72, cz + u[2] * R * k], t = (.62 + .5 * k) * (.84 + .2 * u[1]) * (.85 + r() * .3), v = unit(), d = [u[0] * .75 + v[0], u[1] * .4 + v[1] * .8 + .25, u[2] * .75 + v[2]], l = Math.hypot(...d) || 1, warm = r() * .03;
-      leaf(p, [d[0] / l, d[1] / l, d[2] / l], (far ? 24 : 13 + r() * 6) * s, (far ? 9.5 : 5.6 + r() * 1.8) * s, u, [(.135 + warm) * t, .155 * t, .095 * t], .35 + .2 * k);
+      leaf(p, [d[0] / l, d[1] / l, d[2] / l], (far ? 24 : 13 + r() * 6) * s, (far ? 9.5 : 6 + r() * 1.8) * s, u, [(.135 + warm) * t, .155 * t, .095 * t], .35 + .2 * k);
     }
     cut = CUT.none;
   };
   const cypress = (x, y, z, s) => { // a tall flame of upright sprays round its trunk
     const H = 236 * s, R = 25 * s; cut = CUT.spray;
-    for (let i = 0; i < 900; i++) {
+    for (let i = 0; i < 620; i++) {
       const t = Math.pow(r(), .85), a = r() * 6.2832, wide = R * Math.min(1, (t + .05) * 7) * Math.pow(1 - t, .62) * (1 + .1 * Math.sin(a * 3 + t * 9)), k = .74 + .26 * r(), c = Math.cos(a), q = Math.sin(a), g = (.55 + .45 * k) * (.75 + r() * .45), up = 1.5 + r();
-      const l = Math.hypot(.42, up); leaf([x + c * wide * k, y + 8 + t * H, z + q * wide * k], [c * .42 / l, up / l, q * .42 / l], (20 + r() * 13) * s, (5.4 + r() * 2.4) * s, [c * .94, .34, q * .94], [(.046 + r() * .014) * g, .068 * g, .032 * g], .12 + .4 * t);
+      cut = k < .79 ? CUT.none : CUT.spray; const l = Math.hypot(.42, up); leaf([x + c * wide * k, y + 8 + t * H, z + q * wide * k], [c * .42 / l, up / l, q * .42 / l], (20 + r() * 13) * s, (5.4 + r() * 2.4) * s, [c * .94, .34, q * .94], [(.046 + r() * .014) * g, .068 * g, .032 * g], .12 + .4 * t);
     }
     cut = CUT.none;
   };
