@@ -28,6 +28,11 @@ test('the dead leave their best gun, the floor never overflows, and it is swept 
   const { g, run } = await solo({ bots: 5 }); run(.2); g.drops.clear(); const e = g.list.find(q => q.kind === 'bot' && q.alive), w = e.gun.slots[0]; e.protect = false; g.damage(e, g.me, 500, 1, 0, 0, 0, -1); assert.ok(g.drops.list.some(d => d.by === e.id && d.w === w));
   for (let i = 0; i < 30; i++) g.drops.put(g.me, 3, 1, 1, 0, 0, 0, 0); assert.equal(g.drops.list.length, MAX); for (const q of g.list) q.protectUntil = 1e9, q.protect = true; const old = new Set(g.drops.list.map(d => d.id)); run(21); assert.ok(!g.drops.list.some(d => old.has(d.id))); g.stop();
 });
+test('one key buys a sensible set, for the host and for a guest, and never when it would be wasted', async () => {
+  const { hub, a, b, cs, R } = await pair(), P = R.purse('a1'), Q = R.purse('b-two'), rifle = g => g.bomb.attacking(g.me) ? 0 : 1; P.money = Q.money = 5000; go(hub, cs, .5);
+  assert.ok(a.g.bomb.auto() >= 3); assert.ok(b.g.bomb.auto() >= 3); go(hub, cs, .5); assert.deepEqual([P.primary, Q.primary, P.helmet, Q.helmet], [rifle(a.g), rifle(b.g), true, true]); assert.ok(P.money >= 0 && Q.money >= 0); assert.equal(b.g.me.gun.slots[0], Q.primary);
+  P.primary = -1; P.money = 1800; a.g.match.round = 3; assert.equal(a.g.bomb.auto(), 0, 'better save'); a.g.match.rs = 1; P.money = 9000; assert.equal(a.g.bomb.auto(), 0, 'too late'); a.g.stop(); b.g.stop();
+});
 test('two computers: a gun thrown to a teammate moves once, with its rounds and its worth', async () => {
   const { hub, a, b, cs, R } = await pair(); const P = R.purse('a1'), Q = R.purse('b-two'); P.money = 9000; assert.equal(a.g.bomb.request(0), ''); a.g.match.end = a.g.time + .5; go(hub, cs, 1); assert.equal(a.g.match.rs, 1); put(a.g, ...OPEN); put(b.g, OPEN[0], OPEN[1] - 300); go(hub, cs, .4);
   a.g.me.gun.mag[0] = 9; assert.ok(a.g.drops.throwAway(a.g.me)); assert.equal(P.primary, -1); go(hub, cs, .5); assert.deepEqual(b.g.drops.list.map(d => [d.w, d.mag]), [[0, 9]], 'both see it'); const d = b.g.drops.list[0];

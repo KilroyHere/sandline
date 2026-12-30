@@ -13,7 +13,7 @@ import { createCommands, createConsole } from './console.js';
 const A = createAudio(); let R, game, net, input, view, world, state = 'loading', busy = false;
 const ui = createUI({
   onPlay: play, onResume: () => { A.unlock(); input.lock(); }, onLeave: leave, onLoadout: l => { game?.setLoadout({ ...l }); if (state === 'game') { ui.loadout(false); relock(); } },
-  onBuy: item => { const no = game?.bomb.request(item); A.play(no ? 'dry' : 'magin'); }, onSettings: apply, onChat: s => { game?.chat(s); if (state === 'game' && !input.locked) relock(); }, onHover: () => A.play('hover'), onClick: () => { A.unlock(); A.play('click'); }, busy: () => con?.open,
+  onBuy: item => { const no = game?.bomb.request(item); A.play(no ? 'dry' : 'magin'); }, onAuto: () => { const n = game?.bomb.auto() ?? 0; A.play(n ? 'magin' : 'dry'); return n; }, onSettings: apply, onChat: s => { game?.chat(s); if (state === 'game' && !input.locked) relock(); }, onHover: () => A.play('hover'), onClick: () => { A.unlock(); A.play('click'); }, busy: () => con?.open,
 });
 const commands = createCommands({ game: () => game, ui, leave: () => leave(), clear: () => con.clear() });
 const con = createConsole(ui.root, {
