@@ -12,10 +12,10 @@ const KITS = [
   { shirt: 0x9c7a58, shirt2: 0x795b41, pants: 0x786851, pants2: 0x594c39, vest: 0x4a3d2f, pouch: 0x584937, webbing: 0x3a2f25, helmet: 0x866547, accent: 0xff9022, mask: 0x4c3e31, lens: 0x2a1a0c },
 ];
 const COMMON = { boot: 0x50443a, sole: 0x24211e, skin: 0xb98361, glove: 0x5b5243, glovePad: 0x35312b, pad: 0x33342f, metal: 0x6d7278, polymer: 0x27292b, lace: 0x3b3022, liner: 0x1d1d1b };
-/** [material, gloss] per slot. */
+/** [material, gloss] per slot. Cloth carries the camouflage (render.js), so what marks the team must not be cloth. */
 const FINISH = {
   shirt: [M.cloth, 0.06], pants: [M.cloth, 0.06], vest: [M.nylon, 0.1], pouch: [M.nylon, 0.1], webbing: [M.nylon, 0.14], boot: [M.leather, 0.24], sole: [M.leather, 0.12], skin: [M.skin, 0.3], glove: [M.cloth, 0.12],
-  glovePad: [M.leather, 0.26], helmet: [M.cloth, 0.08], pad: [M.polymer, 0.3], lens: [M.glass, 0.95], accent: [M.cloth, 0.12], metal: [M.metal, 0.6], mask: [M.knit, 0.05], polymer: [M.polymer, 0.4], lace: [M.nylon, 0.1], shirt2: [M.cloth, 0.06], pants2: [M.cloth, 0.06], liner: [M.knit, 0.04],
+  glovePad: [M.leather, 0.26], helmet: [M.cloth, 0.08], pad: [M.polymer, 0.3], lens: [M.glass, 0.95], accent: [M.nylon, 0.12], metal: [M.metal, 0.6], mask: [M.knit, 0.05], polymer: [M.polymer, 0.4], lace: [M.nylon, 0.1], shirt2: [M.cloth, 0.06], pants2: [M.cloth, 0.06], liner: [M.knit, 0.04],
 };
 export const TEAMS = KITS.length, LODS = HEADER.lods.length;
 export const RIG = HEADER.bones, HAND_BONES = HEADER.hand.bones;

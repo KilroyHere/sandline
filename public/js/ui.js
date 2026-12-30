@@ -102,7 +102,7 @@ const HTML = `
   <div id="vit"><div class="hp pl">${iconHTML('health')}<span class="big"></span><div class="bar"><i></i></div></div><div class="ar pl">${iconHTML('armor')}<span class="big"></span><div class="bar"><i></i></div></div></div>
   <div id="slots"></div><div id="arm" class="pl"><div class="wi"></div><div class="am"><b class="big"></b><span></span></div></div>
   <div id="pick" hidden></div><div id="prot" hidden>${iconHTML('armor')}Spawn protection</div>
-  <div id="frz" hidden><span></span><b></b></div><div id="spec" hidden><span>Watching <b></b></span><i></i><span>Click for next, right click for previous</span></div>
+  <div id="frz" hidden><span></span><b></b></div><div id="spec" hidden><span>Watching <b></b></span><i></i><span>Click: next. Right click: previous</span></div>
   <div id="ban"><div class="in"><b></b><span></span></div></div>
   <div id="death" hidden><p></p><div class="who"><b></b><div class="wi"></div></div><ul></ul><div class="ft"><span></span><span></span></div><div class="bar"><i></i></div></div>
 </div>

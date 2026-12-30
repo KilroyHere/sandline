@@ -231,15 +231,15 @@ void main() {
 const ACTOR_VS = HEAD + /* glsl */`
 uniform mat3 uToWorld;
 in vec3 color; in float gloss; in float surface;
-out vec3 vP, vN, vC, vW, vB, vBN; out float vG; flat out int vM;
+out vec3 vP, vN, vC, vW, vB, vBN; out float vG; flat out int vM, vBody; // vBody: 1 on soldiers. three tells only the vertex shader about USE_SKINNING
 #ifdef USE_SKINNING
 uniform highp sampler2D boneTexture;
 mat4 bone(float i) { int s = textureSize(boneTexture, 0).x, j = int(i) * 4, x = j % s, y = j / s; return mat4(texelFetch(boneTexture, ivec2(x, y), 0), texelFetch(boneTexture, ivec2(x + 1, y), 0), texelFetch(boneTexture, ivec2(x + 2, y), 0), texelFetch(boneTexture, ivec2(x + 3, y), 0)); }
 #endif
 void main() {
-  vB = position; vBN = normal; vC = color; vG = gloss; vM = int(surface + .5);
+  vB = position; vBN = normal; vC = color; vG = gloss; vM = int(surface + .5); vBody = 0;
   #if defined(USE_SKINNING) // bones are already in world space
-    mat4 m = bone(skinIndex.x) * skinWeight.x + bone(skinIndex.y) * skinWeight.y + bone(skinIndex.z) * skinWeight.z + bone(skinIndex.w) * skinWeight.w;
+    vBody = 1; mat4 m = bone(skinIndex.x) * skinWeight.x + bone(skinIndex.y) * skinWeight.y + bone(skinIndex.z) * skinWeight.z + bone(skinIndex.w) * skinWeight.w;
   #elif defined(USE_INSTANCING)
     mat4 m = modelMatrix * instanceMatrix;
   #else
@@ -253,7 +253,7 @@ void main() {
 }`;
 const ACTOR_FS = COMMON + SHADOW + FLASH + DETAIL_GLSL + /* glsl */`
 uniform vec4 uLight; uniform vec3 uTint, uEye; uniform float uFade, uFirst; // uFirst = 1 in the first-person scene
-in vec3 vP, vN, vC, vW, vB, vBN; in float vG; flat in int vM; out vec4 frag;
+in vec3 vP, vN, vC, vW, vB, vBN; in float vG; flat in int vM, vBody; out vec4 frag;
 void main() {
   if (uFade < .999 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) >= uFade) discard;
   vec3 N = normalize(vN), G = N, V = uEye - vP; float dist = length(V); V /= max(dist, 1e-4);
@@ -268,9 +268,15 @@ void main() {
       float hair = texture(uDetail, vec2(vB.z * .05 + vB.y * .06, (vB.y * .8 + vB.x * .6) * 1.1)).b, worn = smoothstep(.74, .92, hair) * smoothstep(.48, .68, h.y);
       alb = mix(alb, vec3(.40, .385, .36), worn * .22); g = clamp(g * mix(.72, 1.18, smoothstep(.3, .7, h.y)) + worn * .05, 0., 1.);
     }
-    #ifdef USE_SKINNING // dust climbs boots and trouser legs
-      alb = mix(alb, vec3(.34, .25, .15), smoothstep(17., 0., vB.y) * smoothstep(.36, .72, h.y) * .55);
-    #endif
+    if (vBody == 1) {
+      if (mat == 1) { // uniforms: creases that run round the limb, and blotches of a darker and a lighter shade of the team's own colour
+        vec2 uv = side(vB, dSide, 1), gx = side(dFdx(vB), dSide, 1), gy = side(dFdy(vB), dSide, 1);
+        float fold = min(abs(textureGrad(uDetail, uv * vec2(.021, .062) + .11, gx * .062, gy * .062).a - .5), .16), q = textureGrad(uDetail, uv * vec2(.036, .038) + .63, gx * .038, gy * .038).a;
+        N = bump(N, vP, fold * 2.6 * (1. - smoothstep(.10, .30, length(gx)))); alb *= .92 + fold * 1.;
+        alb *= mix(1., .76, smoothstep(.555, .575, q)) * mix(1., 1.15, smoothstep(.475, .455, q));
+      }
+      alb = mix(alb, vec3(.34, .25, .15), smoothstep(17., 0., vB.y) * smoothstep(.36, .72, h.y) * .55); // dust climbs boots and trouser legs
+    }
   #endif
   bool cloth = mat == 1 || mat == 2 || mat == 9, skin = mat == 4, metal = mat == 5;
   float raw = dot(N, SUN), nv = max(dot(N, V), 0.), nl = skin ? max(raw * .8 + .2, 0.) : max(raw, 0.), up = N.y * .5 + .5;
